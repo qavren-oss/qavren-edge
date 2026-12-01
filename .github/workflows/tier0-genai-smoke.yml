@@ -22,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0, filter: 'tree:0' }
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with: { global-json-file: global.json }
       - run: dotnet run --project ${{ env.SMOKE }} -c Release
 
@@ -31,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0, filter: 'tree:0' }
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with: { global-json-file: global.json }
       - run: dotnet run --project ${{ env.SMOKE }} -c Release
 
@@ -43,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0, filter: 'tree:0' }
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with: { global-json-file: global.json }
       - run: dotnet workload install maui-windows --version 10.0.201
       - run: dotnet tool restore
@@ -58,7 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0, filter: 'tree:0' }
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with: { global-json-file: global.json }
       - uses: actions/setup-java@v6
         with: { distribution: microsoft, java-version: '21' }
@@ -98,7 +98,7 @@ jobs:
         with: { fetch-depth: 0, filter: 'tree:0' }
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with: { xcode-version: '26.2' }
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with: { global-json-file: global.json }
       - run: dotnet workload install maui --version 10.0.201
       - run: dotnet tool restore
@@ -126,7 +126,7 @@ jobs:
         with: { fetch-depth: 0, filter: 'tree:0' }
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with: { xcode-version: '26.2' }
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with: { global-json-file: global.json }
       - run: dotnet workload install maui --version 10.0.201
       - run: dotnet tool restore
