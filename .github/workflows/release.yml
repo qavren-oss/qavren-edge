@@ -179,7 +179,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "push failed for $($pkg.Name)" }
           }
 
-      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
