@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0    # the template's "edit this page" and last-updated read git history
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
       # Qavren.Edge.Maui has no net10.0 target; its API metadata is built as net10.0-android,

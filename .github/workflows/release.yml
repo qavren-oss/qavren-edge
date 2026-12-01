@@ -41,7 +41,7 @@ jobs:
           fetch-depth: 0        # MinVer derives the version from tags
           filter: tree:0
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
@@ -133,7 +133,7 @@ jobs:
       # For global.json only. Nothing from the checkout is built or run in this job.
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           global-json-file: global.json
 
