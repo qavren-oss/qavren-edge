@@ -21,6 +21,9 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "Microsoft.Extensions.*"
         update-types: ["version-update:semver-major"]
+      # MAUI 11 needs the .NET 11 move; the app is net10.0. Tracked in #103.
+      - dependency-name: "Microsoft.Maui.*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
