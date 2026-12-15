@@ -5,7 +5,7 @@
     <!-- OFF on purpose: a pinned transitive is promoted into the produced nuspec,
          silently widening the public dependency set of a shipped library. -->
     <CentralPackageTransitivePinningEnabled>false</CentralPackageTransitivePinningEnabled>
-    <MauiVersion>10.0.130</MauiVersion>
+    <MauiVersion>11.0.20</MauiVersion>
   </PropertyGroup>
 
   <ItemGroup>
