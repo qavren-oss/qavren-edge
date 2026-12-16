@@ -17,12 +17,14 @@ SHA3-256, so `fetch-sources.ps1` hashes with python rather than `Get-FileHash`.
 if `SQLITE_EXTRA_INIT`/`SQLITE_EXTRA_SHUTDOWN` are undefined, so chaining is mandatory,
 not stylistic.
 
-## Local (Windows x64 only)
+## Local
 
 ```powershell
 pwsh .\scripts\fetch-sources.ps1
 pwsh .\scripts\build-windows.ps1
 ```
 
-Apple, Android and Linux artifacts come from `.github/workflows/native.yml`; the
-development box has no NDK, clang or macOS.
+The Windows scripts above build the Windows x64 library. The other hosts use
+`scripts/build-linux.sh`, `scripts/build-apple.sh` and `scripts/build-android.sh`,
+the same scripts `.github/workflows/native.yml` runs (`BUILD_SHA` defaults to
+`local`; each script's positional arguments are in its first lines, and `build-android.sh` needs NDK r28 or newer in `ANDROID_NDK_ROOT`).

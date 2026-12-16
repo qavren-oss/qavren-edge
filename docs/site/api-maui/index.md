@@ -4,4 +4,4 @@ The public surface of `Qavren.Edge.Maui`, built as `net10.0-android`. `UseQavren
 
 | Namespace | Package |
 |---|---|
-| <xref:Qavren.Edge.Maui> | `Qavren.Edge.Core` |
+| <xref:Qavren.Edge.Maui> | `Qavren.Edge.Maui` |

@@ -17,7 +17,7 @@ graph. None of that reaches a consumer's app.
 ## The reader, and the package this project must never reference
 
 MEDI's own Markdown reader ships in `Microsoft.Extensions.DataIngestion.Markdig`, which depends on
-`Markdig.Signed`. The core, `Qavren.Edge.Ingestion`, depends on `Markdig` 1.3.2. Those are two
+`Markdig.Signed`. The core, `Qavren.Edge.Ingestion`, depends on `Markdig` 1.6.0. Those are two
 package ids that emit the **same assembly name**, `Markdig.dll`. Two ids producing one assembly name
 in one build graph is `MSB3277`, which `TreatWarningsAsErrors` turns into a build failure — and the
 alternatives (a silent last-writer-wins copy, or a binding mismatch at runtime) are worse than the

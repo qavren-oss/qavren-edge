@@ -98,7 +98,7 @@ await foreach (var update in chat.GetStreamingResponseAsync("what does the warra
                                             .OfType<CitationAnnotation>())
     foreach (var region in (citation.AnnotatedRegions ?? []).OfType<TextSpanAnnotatedRegion>())
     {
-        // StartIndex/EndIndex are int? on the shipped MEAI 10.10.0 surface.
+        // StartIndex/EndIndex are int? on the MEAI surface this suite pins.
         if (region.StartIndex is not { } start || region.EndIndex is not { } end) continue;
         Console.WriteLine($"\n[{citation.Title}] {citation.Url} -> {answer.ToString(start, end - start)}");
     }

@@ -11,37 +11,37 @@ compiled into the native library.
 | `Qavren.Edge.Maui` | android, ios, maccatalyst, windows | `UseQavrenEdge()`, platform lifecycle bridge, `FileSystem`-backed paths |
 | `Qavren.Edge.Sqlite` | net10.0 | `AddSqlite()`, `IEdgeDatabase`, migrations, vec/FTS helpers |
 | `Qavren.Edge.Sqlite.Provider` | net10.0, ios | Generated `SQLite3Provider_qedge : ISQLite3Provider` |
-| `Qavren.Edge.Sqlite.Native` | net10.0 + platform TFMs | Native libraries per RID, `UseSqliteNative()` |
-| `Qavren.Edge.Sqlite.Native.Cipher` | same | SQLCipher + libtomcrypt libraries, `UseSqliteNativeCipher()` |
+| `Qavren.Edge.Sqlite.Native` | net10.0, ios | Native libraries per RID, `UseSqliteNative()` |
+| `Qavren.Edge.Sqlite.Native.Cipher` | net10.0, ios | SQLCipher + libtomcrypt libraries, `UseSqliteNativeCipher()` |
 | `Qavren.Edge` | meta | One-line install for the common case |
 
 Dependency direction is strictly downward: Native to Sqlite to Core, and Native
 to Provider. Core never references MAUI or SQLite. Referencing both Native
 packages in one app is a configuration error caught at startup.
 
-## MAUI hosted-service limitation
+## MAUI hosted services
 
-`UseQavrenEdge()` calls `Services.RemoveAll<IHostedService>()` — the generic-host
-`EdgeHostedService` would block MAUI's launch path, so the platform lifecycle bridge
-calls `IEdgeHost.Start()` instead. A MAUI app that registers its own `IHostedService`
-implementations must skip `UseQavrenEdge()`, call `Services.AddQavrenEdge(...)`
-directly, and wire the lifecycle bridge itself.
+`UseQavrenEdge()` removes the suite's own `EdgeHostedService` registration — the
+generic-host service would block MAUI's launch path, so the platform lifecycle bridge
+calls `IEdgeHost.Start()` instead. Only that one registration goes: a MAUI app's own
+`IHostedService` implementations, and other libraries', are kept.
 
-## Building the native library locally (Windows x64 only)
+## Building the native library locally
 
 ```powershell
-pwsh C:\Users\steve\projects\qavren-edge\foundation\native\scripts\fetch-sources.ps1
-pwsh C:\Users\steve\projects\qavren-edge\foundation\native\scripts\build-windows.ps1
+pwsh foundation/native/scripts/fetch-sources.ps1
+pwsh foundation/native/scripts/build-windows.ps1
 ```
 
-Output lands in `foundation/native/artifacts/win-x64/qedge_sqlite3.dll`. Apple
-and Android artifacts are produced only by `.github/workflows/native.yml`;
-there is no NDK, clang, or macOS on the development box.
+Output lands in `foundation/native/artifacts/win-x64/qedge_sqlite3.dll`. Linux,
+Apple and Android have `build-linux.sh`, `build-apple.sh` and `build-android.sh`
+in the same folder (what `.github/workflows/native.yml` runs; `BUILD_SHA`
+defaults to `local`). See `foundation/native/README.md`.
 
 ## Running tests
 
 ```powershell
-dotnet run --project C:\Users\steve\projects\qavren-edge\foundation\tests\Qavren.Edge.Core.Tests\Qavren.Edge.Core.Tests.csproj -c Release
+dotnet run --project foundation/tests/Qavren.Edge.Core.Tests/Qavren.Edge.Core.Tests.csproj -c Release -f net10.0 -p:TargetFrameworks=net10.0
 ```
 
 The Sqlite tests additionally need the native library from the step above; the

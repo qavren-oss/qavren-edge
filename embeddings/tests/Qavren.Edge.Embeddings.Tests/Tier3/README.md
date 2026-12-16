@@ -4,7 +4,7 @@
   it to the directory holding `onnx/model_qint8_arm64.onnx` and `vocab.txt`; a developer sets it by
   hand to opt in. Unset, `ModelAvailable.Yes` is false and all three facts skip — evaluated at
   runtime, so a skipped lane loads no model and downloads nothing.
-- **Nightly, never on a PR.** The job runs on `schedule:` only and is not in `ci-gate`'s `needs`.
+- **Nightly, never on a PR.** The job runs on `schedule:` and manual dispatch only and is not in `ci-gate`'s `needs`.
   Every other lane — three host legs and four device lanes — takes the skip path.
 - **The cache key is the model's SHA-256**, `4278337fd0ff3c68bfb6291042cad8ab363e1d9fbc43dcb499fe91c871902474`
   for the graph and `07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3` for

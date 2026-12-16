@@ -72,7 +72,7 @@ builder.UseQavrenEdge(edge => edge
 Citations arrive **once**, on the final metadata update, and their spans
 index the accumulated answer, not any single update — so accumulate, then
 index your own buffer. `TextSpanAnnotatedRegion.StartIndex`/`EndIndex` are
-`int?` on the shipped MEAI 10.10.0 surface (measured), so a slice needs a
+`int?` on the MEAI surface this suite pins (measured), so a slice needs a
 null check even though `RagCitations.Build` always sets both:
 
 ```csharp
