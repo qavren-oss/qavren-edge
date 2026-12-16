@@ -114,7 +114,7 @@ platform callback thread when the app is about to background:
 
 1. **`IngestionLifecycleObserver`** (SP3) sets the stop flag, awaits the
    runner's next committed checkpoint within `SleepGraceBudget` (750 ms,
-   validated ≤ 2 s), then merges its own FTS5 sidecar. SP3's collection is
+   validated ≤ 2 s). SP3's collection is
    registered through SP2's `AddVectorCollectionMigration` (ADR 0012), so it
    is one of the collections the **next** observer merges — SP3 no longer
    runs a merge of its own.

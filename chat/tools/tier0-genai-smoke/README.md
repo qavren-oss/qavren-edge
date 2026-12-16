@@ -1,8 +1,8 @@
 # Tier 0 - the five-target link-and-generate smoke
 
-Spec 16.0 / spec 19 item 1. **THROWAWAY** - this whole `chat/tools/tier0-genai-smoke/` directory
-and `.github/workflows/tier0-genai-smoke.yml` exist only to answer three go/no-go questions once,
-before sub-project 4 has a single line of API, and both are deleted in the closing PR.
+Spec 16.0 / spec 19 item 1. Kept as the manual proof for an ORT/GenAI pin bump (see `docs/maintainers.md`) - this
+`chat/tools/tier0-genai-smoke/` directory and `.github/workflows/tier0-genai-smoke.yml` first
+answered three go/no-go questions before sub-project 4 had a single line of API.
 
 - `Tier0Smoke.cs` is the one shared smoke body, linked (never copied) into both projects below, so
   the console leg and the device leg cannot drift into proving different things.

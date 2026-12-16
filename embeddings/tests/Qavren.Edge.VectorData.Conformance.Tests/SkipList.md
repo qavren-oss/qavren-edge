@@ -1,6 +1,6 @@
 # Conformance skip list
 
-`Microsoft.Extensions.VectorData.ConformanceTests` 10.10.0 is the gate for
+`Microsoft.Extensions.VectorData.ConformanceTests` 10.11.1 is the gate for
 `Qavren.Edge.VectorData` (spec §3, §16.2). It runs against **both** record paths:
 `EdgeVectorStoreCollection<TKey, TRecord>` (the reflecting path, `EdgeBasicModelTests`,
 `EdgeFilterTests`, `EdgeDataTypeTests`, …) and `EdgeDynamicVectorStoreCollection` (the dynamic

@@ -167,7 +167,7 @@ package must not depend on a prerelease one); with the suffix target it packs
 - `ci.yml` runs on every PR, on every merge-queue group and on `main`: host test lanes on Windows, Ubuntu
   and macOS; device lanes for Android (emulator), iOS (simulator), Mac
   Catalyst and Windows; a trim smoke; and the `natives` job that calls
-  `native.yml`. `ci-gate` fans everything in and is the one required context.
+  `native.yml`. `ci-gate` fans everything in; with `natives / native-gate` it is one of the two required contexts.
 - `native.yml` builds the SQLite natives once per OS leg and caches them on a
   content key; a managed-only PR reuses the cache, and the `reuse` job repairs
   a missing cache entry from the last good run's artifact (it needs

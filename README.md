@@ -154,7 +154,7 @@ await foreach (var update in chat.GetStreamingResponseAsync("what does the warra
                                             .OfType<CitationAnnotation>())
     foreach (var region in (citation.AnnotatedRegions ?? []).OfType<TextSpanAnnotatedRegion>())
     {
-        // StartIndex/EndIndex are int? on the shipped MEAI 10.10.0 surface.
+        // StartIndex/EndIndex are int? on the MEAI surface this suite pins.
         if (region.StartIndex is not { } start || region.EndIndex is not { } end) continue;
         Console.WriteLine($"\n[{citation.Title}] {citation.Url} -> {answer.ToString(start, end - start)}");
     }
@@ -183,15 +183,15 @@ crosses sideways.
 | `Qavren.Edge.Sqlite.Native` | `net10.0`, `net10.0-ios` | `UseSqliteNative()`; one native per RID with `sqlite-vec` compiled in | none; built in this repository |
 | `Qavren.Edge.Sqlite.Native.Cipher` | `net10.0`, `net10.0-ios` | `UseSqliteNativeCipher()`; SQLCipher + libtomcrypt | none; built in this repository |
 | `Qavren.Edge.Onnx` | `net10.0`, `net10.0-android`, `-ios`, `-maccatalyst` | `AddOnnx()`: session factory, execution-provider policy, consent-gated model provisioning, resource monitor | `Microsoft.ML.OnnxRuntime` 1.30.0 |
-| `Qavren.Edge.Embeddings.Onnx` | same four | `AddOnnxEmbeddings()`, `IEmbeddingGenerator`, `EmbeddingPresets`, `IEdgeTokenizer` | `Microsoft.ML.Tokenizers` 2.0.0, `Microsoft.Extensions.AI` 10.10.0 |
-| `Qavren.Edge.VectorData` | `net10.0` | `AddVectorStore()`; a `VectorStore` over `vec0` + FTS5 with reciprocal rank fusion | `Microsoft.Extensions.VectorData.Abstractions` 10.10.0 |
-| `Qavren.Edge.Ingestion` | `net10.0` | `AddIngestion()`: document model, text and Markdown extractors, three chunkers, token budget, content hashing, incremental diff, runner | `Markdig` 1.4.0, `System.IO.Hashing`, `Microsoft.ML.Tokenizers` 2.0.0 |
+| `Qavren.Edge.Embeddings.Onnx` | same four | `AddOnnxEmbeddings()`, `IEmbeddingGenerator`, `EmbeddingPresets`, `IEdgeTokenizer` | `Microsoft.ML.Tokenizers` 2.0.1, `Microsoft.Extensions.AI` 10.11.1 |
+| `Qavren.Edge.VectorData` | `net10.0` | `AddVectorStore()`; a `VectorStore` over `vec0` + FTS5 with reciprocal rank fusion | `Microsoft.Extensions.VectorData.Abstractions` 10.11.1 |
+| `Qavren.Edge.Ingestion` | `net10.0` | `AddIngestion()`: document model, text and Markdown extractors, three chunkers, token budget, content hashing, incremental diff, runner | `Markdig` 1.6.0, `System.IO.Hashing`, `Microsoft.ML.Tokenizers` 2.0.1 |
 | `Qavren.Edge.Ingestion.Pdf` | `net10.0` | `AddPdfExtractor()`; page-at-a-time, stream-only | `PdfPig` 0.1.16 (**Apache-2.0**, which is why this is opt-in) |
 | `Qavren.Edge.Ingestion.OpenXml` | `net10.0` | `AddDocxExtractor()` | `DocumentFormat.OpenXml` 3.5.1 (MIT; separate for size) |
 | `Qavren.Edge.Ingestion.Onnx` | `net10.0` | `AddOnnxIngestion()`: the embedding preset's tokenizer as the chunk tokenizer, a throttle over the resource monitor | none new |
 | `Qavren.Edge.Ingestion.DataIngestion` | `net10.0` | The `Microsoft.Extensions.DataIngestion` shim, both directions. Prerelease only | `Microsoft.Extensions.DataIngestion.Abstractions` 10.10.0-preview |
-| `Qavren.Edge.Chat.Onnx` | `net10.0`, `net10.0-android`, `-ios`, `-maccatalyst` | `AddOnnxChat()`: an `IChatClient` over ONNX Runtime GenAI, KV-cache-aware memory budget, consent-gated provisioning, thermally paced streaming | `Microsoft.ML.OnnxRuntimeGenAI` 0.15.2, `Microsoft.Extensions.AI` 10.10.0 |
-| `Qavren.Edge.Rag` | `net10.0` | `UseRag()`, `AddVectorStoreRetriever()`, numbered context under a token budget, `[n]` citations, `ExtractiveChatClient` | `Microsoft.Extensions.AI` 10.10.0, `Microsoft.Extensions.VectorData.Abstractions` 10.10.0 |
+| `Qavren.Edge.Chat.Onnx` | `net10.0`, `net10.0-android`, `-ios`, `-maccatalyst` | `AddOnnxChat()`: an `IChatClient` over ONNX Runtime GenAI, KV-cache-aware memory budget, consent-gated provisioning, thermally paced streaming | `Microsoft.ML.OnnxRuntimeGenAI` 0.15.2, `Microsoft.Extensions.AI` 10.11.1 |
+| `Qavren.Edge.Rag` | `net10.0` | `UseRag()`, `AddVectorStoreRetriever()`, numbered context under a token budget, `[n]` citations, `ExtractiveChatClient` | `Microsoft.Extensions.AI` 10.11.1, `Microsoft.Extensions.VectorData.Abstractions` 10.11.1 |
 
 `Qavren.Edge.Chat.Onnx` has no Windows platform TFM on purpose: ONNX Runtime
 GenAI ships no Windows platform managed asset, so a Windows app binds the
@@ -277,7 +277,10 @@ app with search, ingest, chat and ask pages lives in
 dotnet build QavrenEdge.slnx -c Release
 ```
 
-The managed build needs no native artifacts. Running the SQLite tests needs the
+The managed build needs no native artifacts. The solution holds MAUI projects,
+so install the workloads first (`dotnet workload install maui --version 10.0.201`);
+the full solution builds on Windows or macOS only (NETSDK1147 on Linux). A single
+project builds with `-p:TargetFrameworks=net10.0`. Running the SQLite tests needs the
 native library for your host; see
 [`foundation/native/README.md`](foundation/native/README.md). Maintainer
 notes, including how releases are cut, are in

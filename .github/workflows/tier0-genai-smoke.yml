@@ -1,7 +1,7 @@
 name: tier0-genai-smoke
 
-# Spec 16.0 / spec 19 item 1. THROWAWAY and workflow_dispatch ONLY: it answers three go/no-go
-# questions once, before sub-project 4 has any API, and it is deleted in the closing PR. It is not
+# Spec 16.0 / spec 19 item 1. workflow_dispatch ONLY: kept as the manual proof for an ORT/GenAI pin bump
+# (see docs/maintainers.md); it first answered three go/no-go questions before sub-project 4 had any API. It is not
 # in ci.yml and it is not in ci-gate's needs, by construction - it cannot gate anything.
 on: workflow_dispatch
 
