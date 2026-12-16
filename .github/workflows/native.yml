@@ -7,8 +7,10 @@ on:
   # actions/cache key and the loser logged "Unable to reserve cache with key ...", leaving the
   # native tree with no saved Windows cache at all - which later hard-failed the `reuse` job on
   # a managed-only PR. Entry points are now exactly: ci.yml (push to the default branch,
-  # pull_request, merge_group and the nightly schedule), release.yml (tag push), benchmarks.yml, and a manual dispatch for a cache warm-up or a debug
-  # run. Each leg is therefore built exactly once per event.
+  # pull_request, merge_group, workflow_dispatch and the nightly schedule), release.yml (tag
+  # push and workflow_dispatch), benchmarks.yml (workflow_dispatch), and this file's own
+  # workflow_dispatch for a cache warm-up or a debug run. Each leg is therefore built
+  # exactly once per event.
   workflow_call:
   workflow_dispatch:
 
