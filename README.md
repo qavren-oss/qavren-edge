@@ -279,8 +279,8 @@ dotnet build QavrenEdge.slnx -c Release
 
 The managed build needs no native artifacts. The solution holds MAUI projects,
 so install the workloads first (`dotnet workload install maui --version 10.0.201`);
-the full solution builds on Windows or macOS only (NETSDK1147 on Linux). A single
-non-MAUI project builds without the workloads with `-p:TargetFrameworks=net10.0`. Running the SQLite tests needs the
+the full solution builds on Windows or macOS only (NETSDK1147 on Linux). A project
+with a net10.0 target builds without the workloads with `-p:TargetFrameworks=net10.0`. Running the SQLite tests needs the
 native library for your host; see
 [`foundation/native/README.md`](foundation/native/README.md). Maintainer
 notes, including how releases are cut, are in

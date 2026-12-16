@@ -27,4 +27,4 @@ pwsh .\scripts\build-windows.ps1
 The Windows scripts above build the Windows x64 library. The other hosts use
 `scripts/build-linux.sh`, `scripts/build-apple.sh` and `scripts/build-android.sh`,
 the same scripts `.github/workflows/native.yml` runs (`BUILD_SHA` defaults to
-`local`; each script's positional arguments are in its first lines, and the toolchain it needs is what the matching install step in `native.yml` puts on the runner).
+`local`; each script's positional arguments are in its first lines, and `build-android.sh` needs NDK r28 or newer in `ANDROID_NDK_ROOT`).
