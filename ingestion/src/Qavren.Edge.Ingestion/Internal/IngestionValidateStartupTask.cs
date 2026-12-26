@@ -45,15 +45,13 @@ internal sealed class IngestionValidateStartupTask(IServiceProvider services, In
 
         // 1. The tokenizer. There is deliberately NO chars/4 fallback - that is the prior art's
         //    hidden-truncation bug.
-        var tokenizer = services.GetService<IChunkTokenizer>()
-            ?? throw IngestionServiceResolution.TokenizerMissing();
+        var tokenizer = registration.ResolveTokenizerAsync is null
+            ? services.GetService<IChunkTokenizer>() ?? throw IngestionServiceResolution.TokenizerMissing()
+            : registration.Tokenizer;
 
         // 2. The generator SP3 itself calls in spec 9.5 step a1. Resolved, never invoked.
         var generator = IngestionServiceResolution.FindGenerator(services, options.StoreName)
             ?? throw IngestionServiceResolution.GeneratorMissing(options.StoreName);
-
-        // 3. The frozen budget. 6003 / 6153 land here, not on the first document.
-        var chunking = options.Chunking.Resolve(options.Model, tokenizer);
 
         // 4. The declared width, when the generator publishes one.
         var dimensions = options.Dimensions ?? options.Model.Dimensions;
@@ -75,6 +73,7 @@ internal sealed class IngestionValidateStartupTask(IServiceProvider services, In
         // 5. The 6011 DDL comparison. Both sides are pure string construction, so this costs
         //    microseconds and runs on every start.
         CompareDdl(registration);
+        registration.EmbeddingIdentity = options.Model.Identity(dimensions, options.DistanceFunction);
 
         // Composed the same way the pipeline composes it - from DI plus options.Extractors - so the
         // recipe's extractor set and the run's extractor set can never disagree. Resolving it here
@@ -82,9 +81,36 @@ internal sealed class IngestionValidateStartupTask(IServiceProvider services, In
         // document.
         _ = IngestionServiceResolution.BuildRegistry(services, options);
 
+        if (tokenizer is not null)
+        {
+            Prepare(registration, tokenizer);
+        }
+    }
+
+    internal static async ValueTask PrepareAsync(IngestionRegistration registration, CancellationToken ct)
+    {
+        if (registration.Recipe is null && registration.ResolveTokenizerAsync is { } resolve)
+        {
+            var tokenizer = await resolve(ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            lock (registration)
+            {
+                if (registration.Recipe is null)
+                {
+                    Prepare(registration, tokenizer);
+                }
+            }
+        }
+    }
+
+    private static void Prepare(IngestionRegistration registration, IChunkTokenizer tokenizer)
+    {
+        var options = registration.Options;
+        var chunking = options.Chunking.Resolve(options.Model, tokenizer);
+        var recipe = BuildRecipe(registration, tokenizer, chunking, options.Dimensions ?? options.Model.Dimensions);
         registration.Tokenizer = tokenizer;
         registration.Chunking = chunking;
-        registration.Recipe = BuildRecipe(registration, tokenizer, chunking, dimensions);
+        registration.Recipe = recipe;
     }
 
     private void CompareDdl(IngestionRegistration registration)
@@ -158,6 +184,9 @@ internal sealed class IngestionValidateStartupTask(IServiceProvider services, In
     {
         var options = registration.Options;
 
+        // Spec 9.2: the SELECTED extractor, never the registry. The selection is per document,
+        // so what is frozen here is the extractor-INDEPENDENT baseline and the runner
+        // substitutes the real fingerprint once an extractor is chosen (RecipeComposition).
         return new IngestionRecipe(
             IngestionRecipe.CurrentSchemaVersion,
             options.Model.Id,
@@ -171,11 +200,11 @@ internal sealed class IngestionValidateStartupTask(IServiceProvider services, In
             options.ChunkerId,
             ChunkerRecipeVersion(options.ChunkerId),
             chunking,
-            // Spec 9.2: the SELECTED extractor, never the registry. The selection is per document,
-            // so what is frozen here is the extractor-INDEPENDENT baseline and the runner
-            // substitutes the real fingerprint once an extractor is chosen (RecipeComposition).
             RecipeComposition.Baseline,
-            options.DistanceFunction);
+            options.DistanceFunction)
+        {
+            EmbeddingIdentity = registration.EmbeddingIdentity,
+        };
     }
 
     /// <summary>

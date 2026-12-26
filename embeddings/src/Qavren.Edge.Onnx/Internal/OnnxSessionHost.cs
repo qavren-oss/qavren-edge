@@ -77,6 +77,7 @@ internal sealed class OnnxSessionHost : IOnnxSessionHost, IDisposable
     private readonly IEdgeResourceMonitor _monitor;
     private readonly IEdgeModelPaths _modelPaths;
     private readonly IOptions<OnnxOptions> _options;
+    private readonly OnnxEnvironmentState _environment;
     private readonly ILogger<OnnxSessionHost> _logger;
     private readonly Dictionary<string, OnnxModelRegistration> _registrations;
     private readonly ConcurrentDictionary<string, SessionSlot> _slots = new(StringComparer.Ordinal);
@@ -89,6 +90,7 @@ internal sealed class OnnxSessionHost : IOnnxSessionHost, IDisposable
     /// <param name="modelPaths">The ORT cache root.</param>
     /// <param name="registrations">Every <c>AddOnnxModel</c> registration.</param>
     /// <param name="options">The process-wide ORT options.</param>
+    /// <param name="environment">Whether this host created the ORT environment.</param>
     /// <param name="logger">The logger.</param>
     public OnnxSessionHost(
         IEdgeHost host,
@@ -97,6 +99,7 @@ internal sealed class OnnxSessionHost : IOnnxSessionHost, IDisposable
         IEdgeModelPaths modelPaths,
         IEnumerable<OnnxModelRegistration> registrations,
         IOptions<OnnxOptions> options,
+        OnnxEnvironmentState environment,
         ILogger<OnnxSessionHost> logger)
     {
         ArgumentNullException.ThrowIfNull(registrations);
@@ -106,11 +109,24 @@ internal sealed class OnnxSessionHost : IOnnxSessionHost, IDisposable
         _monitor = monitor;
         _modelPaths = modelPaths;
         _options = options;
+        _environment = environment;
         _logger = logger;
 
         _registrations = new Dictionary<string, OnnxModelRegistration>(StringComparer.Ordinal);
         foreach (var registration in registrations)
         {
+            if (_registrations.TryGetValue(registration.ModelId, out var previous)
+                && (registration.SessionOptions.LocalOnly || previous.SessionOptions.LocalOnly))
+            {
+                if (previous.Manifest is null || registration.Manifest is null
+                    || !OnnxModelPlan.Matches(previous.Manifest, registration.Manifest))
+                {
+                    throw new ArgumentException("A shared embedding model ID requires identical manifests.", nameof(registrations));
+                }
+
+                registration.SessionOptions.LocalOnly = true;
+            }
+
             _registrations[registration.ModelId] = registration;
         }
     }
@@ -550,9 +566,9 @@ internal sealed class OnnxSessionHost : IOnnxSessionHost, IDisposable
         }
         else
         {
-            var provisioned = await _store
-                .EnsureAsync(registration.Manifest!, progress: null, cancellationToken)
-                .ConfigureAwait(false);
+            var provisioned = registration.SessionOptions.LocalOnly
+                ? await _store.ResolveLocalAsync(registration.Manifest!, cancellationToken).ConfigureAwait(false)
+                : await _store.EnsureAsync(registration.Manifest!, progress: null, cancellationToken).ConfigureAwait(false);
 
             graphPath = provisioned.GraphPath;
             graphSha = provisioned.GraphSha256;
@@ -565,7 +581,8 @@ internal sealed class OnnxSessionHost : IOnnxSessionHost, IDisposable
             registration.SessionOptions,
             _modelPaths.OrtCache,
             graphSha,
-            _options.Value,
+            // A preexisting OrtEnv may have no global pools.
+            _environment.EnvironmentCreated ? _options.Value : new OnnxOptions { ShareThreadPool = false },
             _registrations.Count,
             _logger);
 

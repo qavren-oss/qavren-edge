@@ -7,7 +7,7 @@ namespace Qavren.Edge.Onnx;
 /// Files already on disk, in the model root or an explicit directory. <c>AddOnnx</c> registers this
 /// one last, as the fallback every other source falls through to.
 /// </summary>
-public sealed class FileOnnxModelSource : IOnnxModelSource
+public sealed class FileOnnxModelSource : ILocalOnnxModelSource
 {
     private readonly IEdgeModelPaths _paths;
     private readonly string? _directoryOverride;

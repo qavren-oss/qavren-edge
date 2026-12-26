@@ -46,6 +46,17 @@ public sealed class ConformanceTests
     }
 
     [Fact]
+    public async Task A_different_MEDI_generator_fails_before_embedding()
+    {
+        using var host = await MediTestHost.StartAsync();
+        var other = new RecordingEmbeddingGenerator();
+        using var writer = new EdgeVectorStoreMediWriter(host.Collection, other, sourceId: "medi");
+        await Assert.ThrowsAsync<EdgeIngestionException>(() =>
+            writer.WriteAsync(AsyncEnumerable.Empty<IngestionChunk<string>>(), Token));
+        Assert.Equal(0, other.CallCount);
+    }
+
+    [Fact]
     public async Task A_real_MEDI_pipeline_writes_into_the_SP3_collection_and_SP2_finds_it()
     {
         using var host = await MediTestHost.StartAsync();

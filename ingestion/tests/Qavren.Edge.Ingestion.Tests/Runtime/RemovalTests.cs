@@ -154,7 +154,7 @@ public sealed class RemovalTests
             edge.Services.AddSingleton<IChunkTokenizer>(new FakeChunkTokenizer());
             edge.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(
                 new RecordingEmbeddingGenerator());
-            edge.AddIngestion(1);
+            edge.AddIngestion(1, o => o.Model = o.Model with { EmbeddingRevision = "recording-v1" });
             edge.Services.AddSingleton<IEdgeDatabase>(sp =>
             {
                 created = new SpyEdgeDatabase(sp.GetRequiredKeyedService<IEdgeDatabase>("(default)"));

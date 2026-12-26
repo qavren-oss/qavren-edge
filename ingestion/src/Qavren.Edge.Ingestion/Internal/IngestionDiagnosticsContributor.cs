@@ -82,6 +82,7 @@ internal sealed class IngestionDiagnosticsContributor(
         // the reader guess the very thing the key exists to settle.
         details[prefix + "tokensEmbeddedSource"] = registration.TokensEmbeddedSource ?? NoneYet;
         details[prefix + "recipeHash"] = registration.Recipe?.Hash;
+        details[prefix + "embeddingIdentity"] = registration.EmbeddingIdentity;
         details[prefix + "modelProfileId"] = options.Model.Id;
         details[prefix + "documentPrefixTokens"] = Number(chunking?.DocumentPrefixTokens);
         details[prefix + "chunkerId"] = options.ChunkerId;
@@ -142,7 +143,7 @@ internal sealed class IngestionDiagnosticsContributor(
         // Spec 12's scheduling rule reads recipeStaleDocuments == 0 && staleDocuments == 0 &&
         // lastRunOutcome == Completed as "nothing known is outstanding". Two of those three terms
         // are keys nobody else emits, so dropping this one would make the rule unreadable.
-        details[prefix + "recipeStaleDocuments"] = Number(counted?.RecipeStale) ?? Disabled;
+        details[prefix + "recipeStaleDocuments"] = registration.Recipe is null ? "pending" : Number(counted?.RecipeStale) ?? Disabled;
     }
 
     private string Extractors(IngestionOptions options)

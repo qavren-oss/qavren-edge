@@ -224,6 +224,9 @@ internal sealed class StubModelStore(string vocabularyPath) : IOnnxModelStore
             TimeSpan.Zero));
     }
 
+    public ValueTask<ProvisionedModel> ResolveLocalAsync(OnnxModelManifest manifest, CancellationToken cancellationToken = default)
+        => EnsureAsync(manifest, cancellationToken: cancellationToken);
+
     public bool IsProvisioned(OnnxModelManifest manifest) => true;
 
     public ProvisionedModel? TryGet(string modelId) => null;

@@ -1,5 +1,8 @@
+using System.Security.Cryptography;
+using Microsoft.Extensions.DependencyInjection;
 using Qavren.Edge.Chat.Internal;
 using Qavren.Edge.Chat.Tests.Fakes;
+using Qavren.Edge.Embeddings.Onnx;
 using Qavren.Edge.Onnx;
 using Qavren.Edge.Onnx.Internal;
 using Xunit;
@@ -47,6 +50,50 @@ public sealed class ProvisioningPlanTests : IDisposable
             Preset, options, store, paths, new RecordingLogger(), _ => freeDisk);
 
         return (provisioner, store, options);
+    }
+
+    [Fact]
+    public async Task Chat_approval_does_not_authorize_embedding_transfers()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var bytes = "fixture"u8.ToArray();
+        var manifest = Preset.Manifest with
+        {
+            ModelId = "chat-fixture",
+            Files = [new(Preset.Manifest.GraphFile, OnnxModelFileRole.Graph, bytes.Length,
+                Convert.ToHexStringLower(SHA256.HashData(bytes)))],
+        };
+        using var handler = new CountingHandler(bytes);
+        using var client = new HttpClient(handler);
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(client);
+        services.AddQavrenEdge(edge => edge
+            .UseModelPaths(new FakeModelPaths(_root))
+            .AddOnnxEmbeddings()
+            .AddOnnxChat(Preset with { Manifest = manifest }));
+        using var provider = services.BuildServiceProvider();
+        var chat = provider.GetRequiredService<IChatModelProvisioner>();
+        Assert.False(chat.IsProvisioned);
+        await chat.ProvisionAsync(cancellationToken: ct);
+        Assert.True(chat.IsProvisioned);
+        Assert.Equal(1, handler.Requests);
+        var embeddings = provider.GetRequiredService<IEmbeddingModelProvisioner>();
+        Assert.False(embeddings.Plan().IsProvisioned);
+        await Assert.ThrowsAsync<EdgeModelProvisioningException>(() =>
+            provider.GetRequiredService<IEdgeTokenizerProvider>().GetAsync(EmbeddingPresets.MiniLmL6V2Int8, ct).AsTask());
+        Assert.Equal(1, handler.Requests);
+    }
+
+    private sealed class CountingHandler(byte[] bytes) : HttpMessageHandler
+    {
+        public int Requests { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Requests++;
+            return Task.FromResult(new HttpResponseMessage { Content = new ByteArrayContent(bytes) });
+        }
     }
 
     [Fact]

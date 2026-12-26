@@ -1,4 +1,5 @@
 using System.Buffers;
+using Qavren.Edge.Onnx;
 
 namespace Qavren.Edge.Embeddings.Onnx;
 
@@ -267,26 +268,28 @@ public sealed class WordPieceTokenizerOptions
 }
 
 /// <summary>
-/// Builds the tokenizer on first use and caches it for the process. A provider rather than a
-/// directly-injected <see cref="IEdgeTokenizer"/>, because the vocab file is
-/// <c>OnnxModelFileRole.Vocabulary</c> inside the same manifest as the graph, and spec 10 keeps
-/// provisioning LAZY: on a first launch there is no vocab path at the moment DI constructs the
-/// generator, and DI factories cannot await a download. So the generator takes this, and the first
-/// <c>GenerateAsync</c> awaits it - the same call that already awaits
-/// <c>IOnnxSessionHost.AcquireAsync</c>, which provisions the same manifest. Construction parses
-/// the whole vocab, so it happens exactly once PER PRESET, behind a <c>SemaphoreSlim(1)</c>, and
-/// each built instance is reused for the process lifetime. Per preset, not once overall: the keyed
-/// <c>AddOnnxEmbeddings(name, ...)</c> overload exists so two presets can coexist in one process,
-/// and they differ in <see cref="EmbeddingPreset.LowerCase"/> and
+/// Resolves the vocabulary through local-only model resolution and builds the tokenizer on first
+/// use; it never downloads. A trusted local source, such as an app-bundled asset, may be staged.
+/// If the vocabulary is not available from existing files or a trusted local source, resolution
+/// fails with <see cref="EdgeErrorCode.ModelNotProvisioned"/>. Applications can explicitly
+/// provision the model, include a trusted local source, or supply verified local files.
+/// Construction parses the whole vocab, so it happens exactly once PER PRESET, behind a
+/// <c>SemaphoreSlim(1)</c>, and each built instance is reused for the process lifetime. Per preset,
+/// not once overall: the keyed <c>AddOnnxEmbeddings(name, ...)</c> overload exists so two presets
+/// can coexist in one process, and they differ in <see cref="EmbeddingPreset.LowerCase"/> and
 /// <see cref="EmbeddingPreset.MaxSequenceLength"/> - handing one preset's tokenizer to the other is
 /// a silent quality bug, never an exception.
 /// </summary>
 public interface IEdgeTokenizerProvider
 {
-    /// <summary>Provisions the vocabulary if needed and returns the cached tokenizer.</summary>
+    /// <summary>Builds or returns the cached tokenizer from already available local model files.</summary>
     /// <param name="preset">The preset whose manifest carries the vocabulary.</param>
     /// <param name="cancellationToken">Cancellation.</param>
     /// <returns>The process-wide tokenizer for this preset.</returns>
+    /// <exception cref="EdgeModelProvisioningException">
+    /// The preset's model cannot be resolved from existing files or a trusted local source; this
+    /// method does not download it.
+    /// </exception>
     ValueTask<IEdgeTokenizer> GetAsync(EmbeddingPreset preset, CancellationToken cancellationToken = default);
 
     /// <summary>

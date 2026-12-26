@@ -125,7 +125,11 @@ internal sealed class IntegrationHost : IDisposable
             edge.Services.AddSingleton(tokenizer);
             edge.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(recording);
             options.BeforeIngestion?.Invoke(edge);
-            edge.AddIngestion(options.MigrationVersion, options.Ingestion);
+            edge.AddIngestion(options.MigrationVersion, o =>
+            {
+                options.Ingestion?.Invoke(o);
+                o.Model = o.Model with { EmbeddingRevision = o.Model.EmbeddingRevision ?? "recording-v1" };
+            });
             options.AfterIngestion?.Invoke(edge);
 
             if (options.WrapDatabase is { } wrap)

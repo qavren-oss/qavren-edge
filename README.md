@@ -8,8 +8,10 @@
 On-device data and AI for .NET MAUI and .NET 10: **SQLite with `sqlite-vec`**,
 **ONNX Runtime embeddings**, a **`Microsoft.Extensions.VectorData` store**,
 **document ingestion**, and **local chat with retrieval-augmented generation**.
-Everything runs in-process on the device. There is no service to call, nothing
-leaves the phone, and nothing is downloaded without the user's consent.
+Everything runs in-process on the device. Application data stays local.
+The high-level embedding and chat APIs fetch model files only when the app
+explicitly provisions them. Low-level
+`AddOnnxModel` registrations have their own source and `LocalOnly` policy.
 
 Wired the way the rest of your app already is: `Microsoft.Extensions.*`
 dependency injection, options, logging and hosting abstractions, plus the
@@ -89,6 +91,30 @@ builder.UseQavrenEdge(edge => edge
 
 `AddIngestion` claims two consecutive migration versions, `N` for the
 collection and `N + 1` for the state tables it owns.
+
+With `AddOnnxEmbeddings`, startup, embedding generation, vector writes and
+ingestion use local files. Before the first model-dependent call, present
+the plan and ask the user to approve any download.
+
+```csharp
+var provisioner = services.GetRequiredService<IEmbeddingModelProvisioner>();
+var plan = provisioner.Plan();
+
+if (!plan.IsProvisioned)
+{
+    // ConfirmDownloadAsync is the app's consent dialog.
+    if (!plan.FitsOnDisk || !await ConfirmDownloadAsync(plan)) return;
+    await provisioner.ProvisionAsync(plan);
+}
+```
+
+The same host can use the model immediately after provisioning. If the user
+declines or the model is missing, SQLite and model-independent status operations
+remain available. Embedding-dependent calls report `ModelNotProvisioned`.
+An existing index with an unknown or different embedding identity needs
+a [separate rebuild](ingestion/README.md#rebuilding-after-a-model-change).
+Named embedding registrations use the keyed `IEmbeddingModelProvisioner`.
+Chat approval is separate and uses `IChatModelProvisioner`.
 
 `Qavren.Edge.Rag` retrieves through any `Microsoft.Extensions.VectorData`
 collection. `AddVectorStoreRetriever<TKey, TRecord>(collectionName, project)`
@@ -200,29 +226,54 @@ GenAI ships no Windows platform managed asset, so a Windows app binds the
 
 ## Supported platforms
 
-Every minimum below is the native dependency's own floor, not one this suite
-chose.
+Managed-only packages (`Qavren.Edge.Core`, `Qavren.Edge.Sqlite`,
+`Qavren.Edge.VectorData`, `Qavren.Edge.Ingestion` with external generators, and
+`Qavren.Edge.Rag`) target `net10.0`. Every OS floor below comes from the shipped
+native assets an app adopts, not a framework ceiling this suite chose.
 
 | Adopting | Android | iOS / Mac Catalyst | Why |
 |---|---|---|---|
-| SQLite and hosting only | 21 | 15.0 | The MAUI SDK defaults |
-| + embeddings, vector store, ingestion | **24** | **15.1** | ONNX Runtime 1.30.0's floors |
-| + chat | **24** | **15.4** | ONNX Runtime GenAI's managed asset targets iOS 15.4; Mac Catalyst inherits it |
+| SQLite and hosting only | 21 (`arm64-v8a`, `x86_64`, `armeabi-v7a`) | 15.0 | The MAUI SDK defaults and `foundation/native` builds |
+| + ONNX embeddings (`Onnx`, `Embeddings.Onnx`, `Ingestion.Onnx`) | **24** (`arm64-v8a`, `x86_64`, `armeabi-v7a`) | **15.1** | ONNX Runtime 1.30.0's AAR and xcframework floors |
+| + ONNX chat (`Chat.Onnx`) | **24** (`arm64-v8a`, `x86_64` only) | **15.4** | ONNX Runtime GenAI's managed asset targets iOS 15.4; Mac Catalyst inherits that xcframework slice |
 
-Windows x64 and arm64, Linux x64 and arm64, and macOS arm64 are supported for
-plain .NET 10. `osx-x64` is unsupported for anything that loads ONNX Runtime,
+For plain .NET 10, native SQLite (`Qavren.Edge.Sqlite.Native` and `.Cipher`)
+ships for `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-arm64` and
+`osx-x64`. `Qavren.Edge.Maui` targets `net10.0-windows10.0.19041.0` alongside
+the three mobile TFMs (the sample sets `SupportedOSPlatformVersion` `10.0.17763.0`
+on Windows). `osx-x64` is unsupported for anything that loads ONNX Runtime,
 which ships no `osx-x64` native; `Qavren.Edge.Onnx` reports
-`OnnxUnsupportedRuntime` (5006) at startup instead of failing later. Chat ships
+`OnnxUnsupportedRuntime` (5006) at startup instead of failing later, while
+SQLite-only and external-generator workloads still run on Intel macOS. Chat ships
 only `arm64-v8a` and `x86_64` on Android, so an `armeabi-v7a` device gets
-everything except chat and is told so at startup with `ChatUnsupportedRuntime`
-(7004).
+SQLite, embeddings, vector search and ingestion and is told at startup that chat
+is unavailable with `ChatUnsupportedRuntime` (7004).
+
+## Provisioning on-device embeddings
+
+The read-only embedding plan includes the model
+manifest and SPDX licence, total and estimated remaining bytes, partial and
+unverified files, free space when available, and the configured safety margin.
+`ProvisionAsync` rechecks the approved manifest, download policy, and disk
+space before moving bytes. Bundled or verified local model files also work
+offline. The embedding approval does not authorize chat downloads.
 
 ## On-device chat: what to expect
 
 - **Nothing downloads implicitly.** `IChatModelProvisioner.Plan()` reports the
   byte count and the SPDX licence of a preset so you can show a consent screen;
   only `ProvisionAsync` moves bytes. Model files are verified against pinned
-  SHA-256 digests.
+  SHA-256 digests:
+
+  ```csharp
+  var chatModels = services.GetRequiredService<IChatModelProvisioner>();
+  var chatPlan = chatModels.Plan();
+  if (!chatPlan.Provisioned)
+  {
+      if (!chatPlan.FitsOnDisk || !await ConfirmChatDownloadAsync(chatPlan)) return;
+      await chatModels.ProvisionAsync(progress, cancellationToken);
+  }
+  ```
 - **Memory is the constraint, not throughput.** The context window is sized
   from a KV-cache-aware budget and steps down on small devices. The smaller
   download is not the cheaper resident model: `Qwen3_600MInt4` is 495 MB on
@@ -268,8 +319,11 @@ The full documentation site, including the API reference, is at
 | Chat and RAG | [`chat/README.md`](chat/README.md) | [`chat/docs/adr/`](chat/docs/adr/) |
 
 Every package also carries its own README, shown on nuget.org. A sample MAUI
-app with search, ingest, chat and ask pages lives in
-[`foundation/samples/`](foundation/samples/).
+app with diagnostics, notes, embeddings, ingest, search, chat, ask, health and
+encryption pages lives in
+[`foundation/samples/Qavren.Edge.Sample/`](foundation/samples/Qavren.Edge.Sample/README.md).
+Upgrade instructions for `1.0.x` consumers are in
+[`docs/site/upgrading.md`](docs/site/upgrading.md).
 
 ## Building from source
 

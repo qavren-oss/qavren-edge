@@ -288,7 +288,10 @@ public static class EdgeVectorDataBuilderExtensions
             options,
             generator,
             query,
-            services.GetService<ILoggerFactory>());
+            services.GetService<ILoggerFactory>())
+        {
+            Guard = services.GetService<IEdgeVectorCollectionGuard>(),
+        };
     }
 
     private static void RegisterShared(EdgeBuilder builder)

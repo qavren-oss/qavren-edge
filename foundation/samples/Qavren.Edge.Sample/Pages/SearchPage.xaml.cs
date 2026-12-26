@@ -57,7 +57,28 @@ public partial class SearchPage : ContentPage
     private EdgeDynamicVectorStoreCollection Chunks =>
         _store.GetDynamicCollection(MauiProgram.ChunksCollectionName, MauiProgram.ChunkCollectionDefinition());
 
-    private async void OnSeed(object? sender, EventArgs e)
+    private async void OnSeed(object? sender, EventArgs e) => await RunAsync(SeedAsync);
+
+    private async void OnSearch(object? sender, EventArgs e) => await RunAsync(SearchAsync);
+
+    private async Task RunAsync(Func<Task> operation)
+    {
+        try
+        {
+            await operation();
+        }
+        catch (EdgeException ex) when (ex.Code is EdgeErrorCode.ModelNotProvisioned or EdgeErrorCode.ModelAssetMissing)
+        {
+            StatusLabel.Text = "Embedding model unavailable.";
+            await EmbeddingsPage.OfferProvisioningAsync();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            StatusLabel.Text = ex.Message;
+        }
+    }
+
+    private async Task SeedAsync()
     {
         StatusLabel.Text = "Seeding...";
 
@@ -74,7 +95,7 @@ public partial class SearchPage : ContentPage
         StatusLabel.Text = $"Seeded {SeedNotes.Length} notes.";
     }
 
-    private async void OnSearch(object? sender, EventArgs e)
+    private async Task SearchAsync()
     {
         var query = string.IsNullOrWhiteSpace(QueryEntry.Text) ? "water damage" : QueryEntry.Text;
         var keywords = query.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -145,6 +166,11 @@ public partial class SearchPage : ContentPage
             ChunkStatusLabel.Text = chunkRows.Count == 0
                 ? "No chunks. Ingest something on the Ingest page first."
                 : $"{chunkRows.Count} chunk(s) from {MauiProgram.ChunksCollectionName}.";
+        }
+        catch (EdgeIngestionException ex) when (ex.Code == EdgeErrorCode.IngestionRecipeChanged)
+        {
+            ChunkResults.ItemsSource = null;
+            ChunkStatusLabel.Text = ex.Remediation ?? ex.Message;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

@@ -438,6 +438,78 @@ internal sealed class IngestionStateStore
             [new SqliteParameter("$c", collection), new SqliteParameter("$s", sourceId)],
             cancellationToken);
 
+    internal static EdgeIngestionException Incompatible() =>
+        new(EdgeErrorCode.IngestionRecipeChanged,
+            "The collection has an unknown or incompatible embedding identity.")
+        {
+            Remediation = "Use the original generator or rebuild into a new collection with its own migration pair.",
+        };
+
+    private static string IdentityKey(string collection) => "active_embedding:" + collection;
+
+    // Read the marker and the legacy-data check in one SQLite snapshot.
+    public async Task<bool> CanSearchAsync(IngestionRegistration registration, CancellationToken ct)
+    {
+        var connection = await _database.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using (connection.ConfigureAwait(false))
+        {
+            var state = await connection.ScalarAsync<long>(
+                $"""
+                 SELECT CASE
+                   WHEN EXISTS(SELECT 1 FROM "{MetaTable}" WHERE "key"=$k AND "value"=$v) THEN 1
+                   WHEN EXISTS(SELECT 1 FROM "{MetaTable}" WHERE "key"=$k)
+                     OR EXISTS(SELECT 1 FROM "{registration.DataTable}")
+                     OR EXISTS(SELECT 1 FROM "{registration.VectorTable}") THEN -1
+                   ELSE 0 END
+                 """,
+                [new SqliteParameter("$k", IdentityKey(registration.CollectionName)),
+                 new SqliteParameter("$v", registration.EmbeddingIdentity ?? throw Incompatible())],
+                ct).ConfigureAwait(false);
+            return state < 0 ? throw Incompatible() : state == 1;
+        }
+    }
+
+    public Task ClaimAsync(IngestionRegistration registration, CancellationToken cancellationToken) =>
+        _database.ExecuteInTransactionAsync(async (connection, transaction, ct) =>
+        {
+            await ClaimAsync(registration, connection, transaction, ct).ConfigureAwait(false);
+            return 0;
+        }, cancellationToken);
+
+    private async Task ClaimAsync(IngestionRegistration registration, SqliteConnection connection,
+        SqliteTransaction transaction, CancellationToken ct)
+    {
+        var collection = registration.CollectionName;
+        var key = IdentityKey(collection);
+        var identity = registration.EmbeddingIdentity ?? throw new EdgeConfigurationException(
+            EdgeErrorCode.IngestionOptionsInvalid, "Set ChunkModelProfile.EmbeddingRevision for an external generator.");
+        // Claim an empty collection before any window can commit.
+        // A different writer can never replace a claim, even if the first run was interrupted.
+        var active = await ScalarAsync(connection, transaction,
+            $"""SELECT "value" FROM "{MetaTable}" WHERE "key"=$k""",
+            [new SqliteParameter("$k", key)], ct).ConfigureAwait(false);
+        if (active is null)
+        {
+            var claimed = await ExecuteAsync(connection, transaction,
+                $"""
+                 INSERT INTO "{MetaTable}" ("key","value")
+                 SELECT $k,$v WHERE NOT EXISTS(SELECT 1 FROM "{registration.DataTable}")
+                   AND NOT EXISTS(SELECT 1 FROM "{registration.VectorTable}")
+                   AND NOT EXISTS(SELECT 1 FROM "{DocumentTable}" WHERE "collection"=$c)
+                 """,
+                [new SqliteParameter("$k", key), new SqliteParameter("$v", identity),
+                 new SqliteParameter("$c", collection)], ct).ConfigureAwait(false);
+            if (claimed != 1)
+            {
+                throw Incompatible();
+            }
+        }
+        else if (!identity.Equals(active))
+        {
+            throw Incompatible();
+        }
+    }
+
     /// <summary>Inserts the run row at the start of a run.</summary>
     /// <remarks>
     /// <c>started_utc</c> is the only order the run table has - it is <c>WITHOUT ROWID</c> and
@@ -448,11 +520,14 @@ internal sealed class IngestionStateStore
     /// before, the newest one already recorded is recorded one tick after it instead.
     /// </remarks>
     public Task BeginRunAsync(
-        string collection, string runId, string sourceId, ContentHash recipeHash, DateTimeOffset startedUtc,
+        IngestionRegistration registration, string runId, string sourceId, ContentHash recipeHash, DateTimeOffset startedUtc,
         CancellationToken cancellationToken) =>
         _database.ExecuteInTransactionAsync(
             async (connection, transaction, ct) =>
             {
+                var collection = registration.CollectionName;
+                await ClaimAsync(registration, connection, transaction, ct).ConfigureAwait(false);
+
                 // "O" is fixed-width UTC, so the greatest string is the latest instant.
                 var newest = await ScalarAsync(
                     connection,
@@ -620,7 +695,7 @@ internal sealed class IngestionStateStore
 
         var staleClause = names.Length == 0
             ? "1"
-            : $"""CASE WHEN d."recipe_hash" IS NULL OR d."recipe_hash" NOT IN ({string.Join(",", names)}) THEN 1 ELSE 0 END""";
+            : $"""CASE WHEN (d."status" = $failed AND d."chunk_count" > 0) OR d."recipe_hash" IS NULL OR d."recipe_hash" NOT IN ({string.Join(",", names)}) THEN 1 ELSE 0 END""";
 
         var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using (connection.ConfigureAwait(false))

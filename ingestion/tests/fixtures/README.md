@@ -113,11 +113,42 @@ PR whose body says why the corpus changed.
 
 ## `realworld-corpus.json`
 
-Owner input for the real-world document lane (spec §14.5): documents produced by actual Word,
-LibreOffice and Acrobat, fetched by pinned SHA-256 by the nightly workflow and **never committed**
-— only their URL and digest live here. The `documents` array ships empty, which is a *declared*
-unfinished state: the nightly fetch annotates every run while it is empty, and the coverage test
-skips with the printed reason "spec 14.5 is owed".
+Manifest for the real-world document lane (spec §14.5): four third-party documents produced by
+Word, LibreOffice and Acrobat, fetched on demand by pinned SHA-256 and **never committed** to the
+repository. Only stable direct-download URLs, lowercase 64-hex SHA-256 digests and expected
+extracted phrases live in `realworld-corpus.json`:
+
+| `id` | `producer` | `sha256` (prefix) | Verified phrase |
+|---|---|---|---|
+| `word-mac14-python-docx-test.docx` | `word` | `fba1c76b66ff3098…` | `python-docx was here!` |
+| `libreoffice-5.4-writer-apache-license.pdf` | `libreoffice` | `151f071cb08feef5…` | `TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION` |
+| `acrobat-distiller-11-transport-sector-bids.pdf` | `acrobat` | `038126d57e3d9aad…` | `PUBLICATION OF AWARD OF CONTRACTS UNDER THE TRANSPORT SECTOR PROJECT (P102000)` |
+| `acrobat-distiller-2.1-mac-ssm2163-datasheet.pdf` | `acrobat` | `1765dbf8e54d17b5…` | `Information furnished by Analog Devices is believed to be accurate` |
+
+Two tier-1 suites validate the manifest offline on every pull request without touching the network:
+
+- `RealWorldCorpusManifestTests` checks JSON structure, non-empty fields, 64-char lowercase hex
+  digests, allowed producer names (`word`, `libreoffice`, `acrobat`), unique IDs and absolute
+  `http(s)` URLs.
+- `RealWorldCorpusCoverageTests` checks that all three producers appear at least once.
+
+Downloads and extraction assertions run in tier 3 (`RealWorldIngestionTests`), which stays skipped
+unless `QAVREN_EDGE_TIER3=1` and `QAVREN_EDGE_DOCS_DIR` are set. In CI, the nightly and manual
+`model-tests` job in `.github/workflows/ci.yml` downloads each entry into
+`$QAVREN_EDGE_DOCS_DIR/<id>` and checks its SHA-256 before starting the test binary. To run the
+lane locally, download one or more entries into a scratch directory outside the repository under
+their exact `id` filenames, verify their SHA-256 digests against `realworld-corpus.json`, and run:
+
+```powershell
+$env:QAVREN_EDGE_TIER3 = '1'
+$env:QAVREN_EDGE_DOCS_DIR = 'C:\temp\qedge-realworld-docs'
+dotnet run --project ingestion/tests/Qavren.Edge.Ingestion.Tests -c Release -f net10.0 -p:TargetFrameworks=net10.0
+```
+
+Unfetched entries in `QAVREN_EDGE_DOCS_DIR` are skipped individually with a printed message; every
+present file must resolve to `PdfTextExtractor` or `DocxTextExtractor`, contain its declared
+`phrase` in `ExtractedDocument.Text`, and complete `IIngestionPipeline.RunAsync` with zero
+failures.
 
 ## Golden generation
 

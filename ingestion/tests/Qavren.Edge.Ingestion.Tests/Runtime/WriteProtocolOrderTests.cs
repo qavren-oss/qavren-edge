@@ -156,7 +156,7 @@ public sealed class WriteProtocolOrderTests
                 edge.AddVectorStore();
                 edge.Services.AddSingleton<IChunkTokenizer>(new FakeChunkTokenizer());
                 edge.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(generator);
-                edge.AddIngestion(1);
+                edge.AddIngestion(1, o => o.Model = o.Model with { EmbeddingRevision = "recording-v1" });
                 edge.Services.AddSingleton<IEdgeDatabase>(sp =>
                 {
                     spy = new SpyEdgeDatabase(sp.GetRequiredKeyedService<IEdgeDatabase>("(default)"))

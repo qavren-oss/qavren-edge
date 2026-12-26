@@ -59,8 +59,7 @@ internal sealed class OnnxProvisioningStartupTask(IServiceProvider services, str
             manifest.GraphFile,
             $"'{modelId}' is not on disk at startup. ProvisionModelAtStartup verifies presence and " +
             "deliberately does not download: blocking IEdgeHost.Started on a transfer also blocks every " +
-            "IEdgeDatabase.OpenConnectionAsync. Bundle the model, side-load it, or drop this call and let " +
-            "the first AcquireAsync provision it lazily.")
+            "IEdgeDatabase.OpenConnectionAsync. Provision it explicitly before requiring it at startup.")
         {
             ExpectedBytes = manifest.TotalSizeBytes,
         };

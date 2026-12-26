@@ -84,7 +84,7 @@ internal sealed class EdgeTokenizerProvider : IEdgeTokenizerProvider, IDisposabl
             }
 
             var provisioned = await _store
-                .EnsureAsync(preset.Manifest, progress: null, cancellationToken)
+                .ResolveLocalAsync(preset.Manifest, cancellationToken)
                 .ConfigureAwait(false);
 
             if (!provisioned.Files.TryGetValue(preset.TokenizerFile, out var vocabPath))

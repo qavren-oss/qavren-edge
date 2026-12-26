@@ -1,5 +1,7 @@
 - name: Getting started
   href: getting-started.md
+- name: Upgrading
+  href: upgrading.md
 - name: Guides
   items:
     - name: Hosting core and SQLite

@@ -61,10 +61,10 @@ public sealed partial class CorpusRoundTripTests
         Assert.Equal(result.ChunksAdded, await Db.CountAsync(host.Database, Db.VectorTable));
         Assert.Equal(result.ChunksAdded, await Db.CountAsync(host.Database, Db.FullTextTable));
 
-        // And on the three state tables: one row per document, one run, two meta keys.
+        // And on the three state tables: one row per document, one run, two schema keys and the active embedding identity.
         Assert.Equal(TextCorpus.Length, await Db.CountAsync(host.Database, Db.DocumentTable));
         Assert.Equal(1, await Db.CountAsync(host.Database, Db.RunTable));
-        Assert.Equal(2, await Db.CountAsync(host.Database, Db.MetaTable));
+        Assert.Equal(3, await Db.CountAsync(host.Database, Db.MetaTable));
 
         // Every document's stored chunk_count is what the data table actually holds for it, and
         // the two empty fixtures hold nothing.

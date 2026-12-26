@@ -181,14 +181,8 @@ public sealed partial class IncrementalIndexTests
         }
     }
 
-    /// <summary>
-    /// Spec 9.2: a document whose recipe changed is dirty "regardless of its content hash". MiniLM
-    /// int8 to fp32 changes no chunk text - same dimensions, ceiling and pooling - so a diff keyed on
-    /// the text alone kept every int8 vector under the fp32 recipe and embedded nothing. Every chunk
-    /// is re-embedded, over its own key: no row lost, none duplicated, no vec0 row orphaned.
-    /// </summary>
     [Fact]
-    public async Task A_model_change_that_leaves_every_chunk_text_alone_still_re_embeds_every_chunk()
+    public async Task Equal_width_model_change_preserves_all_original_vectors()
     {
         var root = IntegrationHost.NewRoot();
         var corpus = CorpusRoundTripTests.Corpus(CorpusRoundTripTests.TextCorpus);
@@ -213,18 +207,19 @@ public sealed partial class IncrementalIndexTests
                 Ingestion = o => o.Model = ChunkModelProfile.MiniLmL6V2Fp32,
             });
 
-            var result = await second.Pipeline.RunAsync(corpus, cancellationToken: Token);
-            Assert.Equal(IngestionRunOutcome.Completed, result.Outcome);
-
-            // The same texts, so the same keys: nothing lost, nothing duplicated.
+            var vectors = await Db.VectorRowsAsync(second.Database);
+            var error = await Assert.ThrowsAsync<EdgeIngestionException>(() =>
+                second.Pipeline.RunAsync(corpus, cancellationToken: Token));
+            Assert.Equal(EdgeErrorCode.IngestionRecipeChanged, error.Code);
             Assert.Equal(keysBefore, await Db.KeysAsync(second.Database));
-            Assert.Equal(0, result.ChunksRemoved);
-
-            // And every one of them embedded again, under the new model.
-            Assert.Equal(0, result.ChunksUnchanged);
-            Assert.Equal(keysBefore.Count, result.ChunksAdded);
-            Assert.Equal(keysBefore.Count, second.Generator.Calls.Sum(c => c.Count));
-            Assert.Equal(keysBefore.Count, await Db.CountAsync(second.Database, Db.VectorTable));
+            Assert.Equal(0, second.Generator.CallCount);
+            var after = await Db.VectorRowsAsync(second.Database);
+            Assert.Equal(vectors.Count, after.Count);
+            for (var n = 0; n < vectors.Count; n++)
+            {
+                Assert.Equal(vectors[n].RowId, after[n].RowId);
+                Assert.Equal(vectors[n].Vector, after[n].Vector);
+            }
         }
         finally
         {

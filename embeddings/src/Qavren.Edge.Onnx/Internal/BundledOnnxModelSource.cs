@@ -13,7 +13,7 @@ namespace Qavren.Edge.Onnx;
 /// memory and degrades ORT's CoreML cache key from the model-URL hash to a hash of graph inputs and
 /// node outputs, which collides across quantization variants of one architecture.
 /// </remarks>
-public sealed class BundledOnnxModelSource : IOnnxModelSource
+public sealed class BundledOnnxModelSource : ILocalOnnxModelSource
 {
     private readonly IEdgeModelPaths _paths;
     private readonly Func<string, CancellationToken, ValueTask<Stream>> _openAsset;

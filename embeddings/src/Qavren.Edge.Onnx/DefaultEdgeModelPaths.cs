@@ -9,7 +9,7 @@ namespace Qavren.Edge.Onnx;
 /// <c>FileSystem.Current</c> each time; the desktop implementation keeps the same discipline so
 /// the two behave identically when a test swaps <see cref="IEdgePaths"/> underneath it.
 /// </remarks>
-public sealed class DefaultEdgeModelPaths : IEdgeModelPaths
+public sealed class DefaultEdgeModelPaths : IEdgeModelPaths, IOnnxModelPathPreview
 {
     private readonly IEdgePaths _paths;
 
@@ -22,7 +22,10 @@ public sealed class DefaultEdgeModelPaths : IEdgeModelPaths
     }
 
     /// <inheritdoc />
-    public string Models => Ensure(Path.Combine(_paths.Data, "models"));
+    public string Models => Ensure(ModelsPath);
+
+    /// <inheritdoc />
+    public string ModelsPath => Path.Combine(_paths.Data, "models");
 
     /// <inheritdoc />
     public string OrtCache => Ensure(Path.Combine(_paths.Data, "ort-cache"));

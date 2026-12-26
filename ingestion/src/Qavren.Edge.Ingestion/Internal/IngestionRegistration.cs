@@ -31,18 +31,30 @@ internal sealed class IngestionRegistration
 
     public string CollectionName => Options.CollectionName;
 
-    /// <summary>Frozen by the order-400 startup task.</summary>
+    public string? EmbeddingIdentity { get; set; }
+
+    // The ONNX satellite binds by store name. Other tokenizers are available synchronously.
+    public Func<CancellationToken, ValueTask<IChunkTokenizer>>? ResolveTokenizerAsync { get; set; }
+
+    // A cached tokenizer can outlive the model files.
+    public Func<CancellationToken, ValueTask>? EnsureModelAsync { get; set; }
+
+    /// <summary>Frozen when the tokenizer becomes available.</summary>
     public ResolvedChunkOptions? Chunking { get; set; }
 
-    /// <summary>Resolved by the order-400 startup task.</summary>
+    /// <summary>Resolved before the first run.</summary>
     public IChunkTokenizer? Tokenizer { get; set; }
 
     /// <summary>
-    /// The extractor-INDEPENDENT baseline recipe, computed once by the order-400 startup task. Its
+    /// The extractor-INDEPENDENT baseline recipe, computed once when the tokenizer is ready. Its
     /// <see cref="IngestionRecipe.ExtractorFingerprint"/> is <see cref="RecipeComposition.Baseline"/>;
     /// the runner substitutes the selected extractor's fingerprint per document (spec 9.2).
     /// </summary>
-    public IngestionRecipe? Recipe { get; set; }
+    public IngestionRecipe? Recipe
+    {
+        get => Volatile.Read(ref field);
+        set => Volatile.Write(ref field, value);
+    }
 
     /// <summary>
     /// Spec 9.5's <c>tokensEmbeddedSource</c>: <c>"usage"</c> when the last window's token count came

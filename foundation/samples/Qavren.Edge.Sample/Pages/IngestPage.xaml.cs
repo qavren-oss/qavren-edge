@@ -338,6 +338,15 @@ public partial class IngestPage : ContentPage
                 ? $"Run {result.Outcome} - {reason}."
                 : $"Run {result.Outcome}.";
         }
+        catch (EdgeIngestionException ex) when (ex.Code == EdgeErrorCode.IngestionRecipeChanged)
+        {
+            StatusLabel.Text = ex.Remediation ?? ex.Message;
+        }
+        catch (EdgeException ex) when (ex.Code is EdgeErrorCode.ModelNotProvisioned or EdgeErrorCode.ModelAssetMissing)
+        {
+            StatusLabel.Text = "Embedding model unavailable.";
+            await EmbeddingsPage.OfferProvisioningAsync();
+        }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             StatusLabel.Text = "Run threw: " + ex.Message;
@@ -476,8 +485,9 @@ public partial class IngestPage : ContentPage
             // recipeStaleDocuments + staleDocuments, labelled together (spec 12, 16): the ONLY sense
             // of "outstanding" that is cheap to compute. Content drift on disk is not in this number.
             var outstanding = s.RecipeStaleCount + s.StaleDocumentCount;
-            KnownOutstandingLabel.Text =
-                $"Known outstanding: {outstanding}   (recipe-stale {s.RecipeStaleCount} + stale {s.StaleDocumentCount})";
+            KnownOutstandingLabel.Text = s.RecipePending
+                ? "Recipe validation pending until the embedding model is ready."
+                : $"Known outstanding: {outstanding}   (recipe-stale {s.RecipeStaleCount} + stale {s.StaleDocumentCount})";
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

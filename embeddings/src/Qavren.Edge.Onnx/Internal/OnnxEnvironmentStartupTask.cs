@@ -27,6 +27,7 @@ internal sealed class OnnxEnvironmentState
 /// </summary>
 internal sealed class OnnxEnvironmentStartupTask(
     IOptions<OnnxOptions> options,
+    IEnumerable<OnnxModelRegistration> registrations,
     OnnxEnvironmentState state,
     ILogger<OnnxEnvironmentStartupTask> logger) : IEdgeStartupTask
 {
@@ -99,11 +100,15 @@ internal sealed class OnnxEnvironmentStartupTask(
             return Task.CompletedTask;
         }
 
+        var count = registrations.Select(static r => r.ModelId).Distinct(StringComparer.Ordinal).Count();
+        using var threads = SessionOptionsFactory.ShouldShareThreadPool(value.ShareThreadPool, count)
+            ? new OrtThreadingOptions() : null;
+        creationOptions.threadOptions = threads;
         try
         {
             OrtEnv.CreateInstanceWithOptions(ref creationOptions);
         }
-        catch (OnnxRuntimeException ex)
+        catch (OnnxRuntimeException ex) when (OrtEnv.IsCreated)
         {
             // Lost the race between IsCreated and the call. Another library winning is not our
             // failure to crash on.

@@ -205,7 +205,8 @@ internal static class Program
                 new MemoryStream(vocabulary, writable: false), ChunkSequenceLength, lowerCase: preset.LowerCase));
             edge.AddIngestion(IngestionMigrationVersion, o =>
             {
-                o.Model = new ChunkModelProfile("trim-smoke-fixture", Dimensions, ChunkSequenceLength, "Mean");
+                o.Model = new ChunkModelProfile("trim-smoke-fixture", Dimensions, ChunkSequenceLength, "Mean")
+                { EmbeddingRevision = "hidden-states-v1" };
                 o.CollectionName = ChunksCollectionName;
             });
 #if QEDGE_TRIM_SATELLITES
@@ -217,6 +218,21 @@ internal static class Program
         var provider = services.BuildServiceProvider();
         await using (provider.ConfigureAwait(false))
         {
+            var provisioner = provider.GetRequiredService<IEmbeddingModelProvisioner>();
+            var approval = provisioner.Plan();
+            if (!approval.FitsOnDisk)
+            {
+                return Fail($"the {approval.BytesToTransfer}-byte approved transfer does not fit on disk.");
+            }
+
+            var provisioned = await provisioner.ProvisionAsync(approval).ConfigureAwait(false);
+            if (!provisioner.Plan().IsProvisioned || !File.Exists(provisioned.GraphPath))
+            {
+                return Fail($"the explicitly provisioned model is not ready.");
+            }
+
+            Log($"[provision] approved and verified {provisioned.ModelId} from {provisioned.Source}");
+
             await provider.GetRequiredService<IEdgeHost>().EnsureStartedAsync().ConfigureAwait(false);
             Log("[2/10] host    started");
 
@@ -802,11 +818,13 @@ internal static class Program
     }
 
     /// <summary>The app and model roots, pointed at one scratch directory.</summary>
-    private sealed class ScratchPaths(string root) : IEdgePaths, IEdgeModelPaths
+    private sealed class ScratchPaths(string root) : IEdgePaths, IEdgeModelPaths, IOnnxModelPathPreview
     {
         public string Data => root;
 
         public string Cache => Ensure("cache");
+
+        public string ModelsPath => Path.Combine(root, "models");
 
         public string Models => Ensure("models");
 

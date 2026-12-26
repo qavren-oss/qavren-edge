@@ -64,8 +64,10 @@ public static class OnnxEmbeddingsEdgeBuilderExtensions
     /// <summary>
     /// Startup order <see cref="EdgeAiStartupOrder.SessionWarmUp"/> (220). Builds this
     /// registration's tokenizer, so the first user-visible call does not pay vocabulary parsing.
-    /// Off by default, because it forces provisioning and spec 10 keeps that lazy. Idempotent: a
-    /// second call for the same registration adds no second task.
+    /// It uses local-only resolution and never downloads; a trusted local source may stage bundled
+    /// assets. If the vocabulary cannot be resolved locally, this opted-in task fails with
+    /// <see cref="EdgeErrorCode.ModelNotProvisioned"/>. Provision the model before startup or
+    /// include a trusted local source. Off by default; idempotent for each registration.
     /// </summary>
     /// <param name="builder">The Qavren.Edge builder.</param>
     /// <param name="name">The keyed registration to warm, or null for the unkeyed one.</param>
@@ -209,6 +211,9 @@ public static class OnnxEmbeddingsEdgeBuilderExtensions
         // call with the same name from adding a second block for the same registration.
         if (FindRegistration(builder.Services, name) is null)
         {
+            var manifest = options.Preset.Manifest;
+            builder.Services.TryAddKeyedSingleton<IEmbeddingModelProvisioner>(name, (sp, _) =>
+                new EmbeddingModelProvisioner(sp.GetRequiredService<IOnnxModelStore>(), manifest));
             builder.Services.AddSingleton(new EmbeddingRegistration(name, options));
             builder.Services.AddSingleton<IEdgeDiagnosticsContributor>(sp =>
                 new EmbeddingsDiagnosticsContributor(
@@ -264,6 +269,7 @@ public static class OnnxEmbeddingsEdgeBuilderExtensions
     /// </summary>
     private static void ApplyEmbeddingSessionSettings(OnnxEmbeddingOptions options, OnnxSessionOptions session)
     {
+        session.LocalOnly = true;
         session.DropOnMemoryPressure = options.Session.DropOnMemoryPressure;
         session.MemoryHeadroomFactor = options.Session.MemoryHeadroomFactor;
         session.MemoryHeadroomBytes = options.Session.MemoryHeadroomBytes;

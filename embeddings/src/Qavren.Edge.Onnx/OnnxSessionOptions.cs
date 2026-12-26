@@ -3,6 +3,9 @@ namespace Qavren.Edge.Onnx;
 /// <summary>Per-model session settings. One instance per registered model.</summary>
 public sealed class OnnxSessionOptions
 {
+    /// <summary>Limit acquisition and warm-up to local files. Always enabled by AddOnnxEmbeddings.</summary>
+    public bool LocalOnly { get; set; }
+
     /// <summary>How this session picks and configures its execution providers.</summary>
     public OnnxExecutionProviderPolicy ExecutionProviders { get; } = new();
 

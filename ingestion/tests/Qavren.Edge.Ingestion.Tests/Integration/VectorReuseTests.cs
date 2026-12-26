@@ -176,8 +176,9 @@ public sealed class VectorReuseTests
             $"""UPDATE "{Db.DocumentTable}" SET "status" = '{IngestionDocumentStatus.Failed}' WHERE "document_id" = 'a.txt'""");
         var embedded = host.Generator.Calls.Sum(call => call.Count);
 
-        source.Add("b.txt", Text);
-        var second = await host.Pipeline.RunAsync(source, cancellationToken: Token);
+        // Use another source so the failed donor is still failed when the copy is attempted.
+        var second = await host.Pipeline.RunAsync(
+            new RecordingSource("copy").Add("b.txt", Text), cancellationToken: Token);
 
         Assert.Equal(1, second.DocumentsIndexed);
         Assert.Equal(Paragraphs, host.Generator.Calls.Sum(call => call.Count) - embedded);

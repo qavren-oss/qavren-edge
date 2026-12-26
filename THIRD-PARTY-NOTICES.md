@@ -1,6 +1,8 @@
 # Third-party notices
 
 Qavren.Edge is MIT licensed. It redistributes or derives from the following.
+Native C source versions are pinned in `foundation/native/versions.json`;
+managed NuGet dependency versions are pinned in `Directory.Packages.props`.
 
 ## SQLite (public domain)
 
@@ -36,9 +38,9 @@ header is retained in the vendored template at
 Package id `PdfPig` (upstream project `UglyToad.PdfPig`), version 0.1.16, licensed
 under the Apache License 2.0. https://github.com/UglyToad/PdfPig
 
-## Markdig (BSD-2-Clause)
+## Markdig (BSD-2-Clause) — Qavren.Edge.Ingestion only
 
-Package id `Markdig`, version 1.4.0, licensed under the BSD 2-Clause License.
+Package id `Markdig`, version 1.6.0, licensed under the BSD 2-Clause License.
 https://github.com/xoofx/markdig
 
 ## DocumentFormat.OpenXml (MIT) — Qavren.Edge.Ingestion.OpenXml only

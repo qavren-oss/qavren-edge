@@ -92,7 +92,7 @@ public sealed class OnnxSessionLease : IDisposable
 public interface IOnnxSessionHost
 {
     /// <summary>
-    /// Awaits <c>IEdgeHost.EnsureStartedAsync</c>, provisions the model if needed, checks the memory
+    /// Awaits <c>IEdgeHost.EnsureStartedAsync</c>, resolves the model under its local-only or configured source policy, checks the memory
     /// budget, creates the session on first call, and returns a lease. Concurrent callers for one
     /// model share one session and one in-flight load.
     /// </summary>

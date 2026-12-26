@@ -1,7 +1,7 @@
 # Qavren.Edge.Ingestion.Pdf
 
-PDF text extraction for `Qavren.Edge.Ingestion`, over [PdfPig](https://github.com/UglyToad/PdfPig)
-0.1.16. **PdfPig is licensed under Apache-2.0**, which is why this extractor ships as a separate,
+PDF text extraction for `Qavren.Edge.Ingestion`, over [PdfPig](https://github.com/UglyToad/PdfPig).
+**PdfPig is licensed under Apache-2.0**, which is why this extractor ships as a separate,
 opt-in package rather than inside the MIT core: a consumer who never indexes a PDF never takes the
 Apache-2.0 term, and one who does takes it knowingly. The notice is reproduced in the repository's
 `THIRD-PARTY-NOTICES.md`.
@@ -58,8 +58,9 @@ passed, extraction stops there, the document is recorded `Failed` with
 Nothing from that attempt is indexed. The pages parsed before the budget ran out are discarded
 with the ones never started: a document recorded `Failed` that was quietly searchable up to page
 212 would be a truncation nobody was told about. Whatever an earlier, successful run indexed for
-the document stays as it was. The failure is remembered against the file's hash like any other, so
-after raising the budget re-run with `IngestionRunOptions.Force` — an unchanged file is otherwise
+the document stays as it was, and a failed refresh with retained chunks remains retryable. When a
+never-indexed file fails, the verdict is remembered against its hash, so after raising the budget
+re-run with `IngestionRunOptions.Force` — an unchanged file with zero indexed chunks is otherwise
 skipped on the hash gate and never sees the new value.
 
 It does **not** interrupt a page that has started. PdfPig's per-page surface is fully synchronous

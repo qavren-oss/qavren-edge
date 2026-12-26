@@ -16,8 +16,21 @@ services.AddQavrenEdge(edge => edge
 
 `AddOnnxEmbeddings()` and `AddOnnxChat()` call `AddOnnx()` for you; it is idempotent. Models and
 the ORT cache live under the suite's app paths by default; `UseModelPaths(IEdgeModelPaths)`
-overrides both locations. Nothing downloads implicitly: a provisioner's `Plan()` reports byte
-counts and licences before `ProvisionAsync` moves a byte. Error codes 5000-5299.
+overrides both locations.
+
+`AddOnnxEmbeddings()` marks its session local-only. Generation, tokenization and ingestion never
+start a download. Resolve `IEmbeddingModelProvisioner`, show its `Plan()` (including the licence,
+transfer estimate, free space and margin), and call `ProvisionAsync(plan)` only after approval.
+`AddOnnxChat()` has its own `IChatModelProvisioner`. Approving one model does not authorize the
+other. For a low-level `AddOnnxModel()` registration, set
+`OnnxSessionOptions.LocalOnly = true` when first-use resolution must not use a remote source.
+In a local-only embedding setup, a custom model source must implement
+`ILocalOnnxModelSource` to opt in as trusted local input. Local resolution skips other sources.
+Custom stores must implement `IOnnxModelStore.ResolveLocalAsync` for local use. Its default
+fails closed. Implement `IOnnxModelProvisioningStore` for explicit planning and approval.
+Custom `IEdgeModelPaths` implementations used with the built-in planner must also implement
+`IOnnxModelPathPreview` and return the model root without creating it.
+Error codes 5000-5299.
 
 Sub-project README: [embeddings/README.md](https://github.com/qavren-oss/qavren-edge/blob/main/embeddings/README.md).
 MIT licensed. https://github.com/qavren-oss/qavren-edge

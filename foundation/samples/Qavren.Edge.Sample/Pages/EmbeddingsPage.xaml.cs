@@ -14,14 +14,13 @@ namespace Qavren.Edge.Sample.Pages;
 public partial class EmbeddingsPage : ContentPage
 {
     private readonly IServiceProvider _services;
-    private readonly IOnnxModelStore _modelStore;
+    private CancellationTokenSource? _operation;
     private readonly IOnnxSessionHost _sessionHost;
 
-    public EmbeddingsPage(IServiceProvider services, IOnnxModelStore modelStore, IOnnxSessionHost sessionHost)
+    public EmbeddingsPage(IServiceProvider services, IOnnxSessionHost sessionHost)
     {
         InitializeComponent();
         _services = services;
-        _modelStore = modelStore;
         _sessionHost = sessionHost;
 
         PresetPicker.ItemsSource = EmbeddingPresets.All.Select(p => p.Id).ToArray();
@@ -39,6 +38,23 @@ public partial class EmbeddingsPage : ContentPage
             ? _services.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>()
             : _services.GetRequiredKeyedService<IEmbeddingGenerator<string, Embedding<float>>>(preset.Id);
 
+    internal static async Task OfferProvisioningAsync()
+    {
+        if (await Shell.Current.DisplayAlertAsync("Embedding model required",
+            "Open Embeddings to review the MiniLM int8 download?", "Open", "Cancel"))
+        {
+            await Shell.Current.GoToAsync("//EmbeddingsPage");
+        }
+    }
+
+    protected override void OnDisappearing()
+    {
+        _operation?.Cancel();
+        base.OnDisappearing();
+    }
+
+    private void OnCancel(object? sender, EventArgs e) => _operation?.Cancel();
+
     private async void OnEmbed(object? sender, EventArgs e)
     {
         if (PresetPicker.SelectedItem is not string presetId)
@@ -50,6 +66,15 @@ public partial class EmbeddingsPage : ContentPage
         var preset = EmbeddingPresets.ById(presetId);
         var text = string.IsNullOrWhiteSpace(InputEntry.Text) ? "a roof leak after the storm" : InputEntry.Text;
 
+        if (_operation is not null)
+        {
+            return;
+        }
+
+        using var operation = new CancellationTokenSource();
+        _operation = operation;
+        EmbedButton.IsEnabled = PresetPicker.IsEnabled = false;
+        CancelButton.IsVisible = true;
         ProvisionProgress.IsVisible = true;
         ProvisionProgress.Progress = 0;
         StatusLabel.Text = "Provisioning...";
@@ -58,12 +83,13 @@ public partial class EmbeddingsPage : ContentPage
         AcceptedLabel.Text = "-";
         SkippedList.ItemsSource = null;
 
-        // A determinate progress bar needs BytesTotal, which only the model store's own EnsureAsync
-        // reports (spec 18). IOnnxSessionHost.AcquireAsync - what GenerateAsync calls internally -
-        // takes no IProgress<T>, so provisioning is done explicitly first; once provisioned it is a
-        // cheap idempotent no-op the second time GenerateAsync triggers it.
         var progress = new Progress<ModelProvisioningProgress>(p =>
         {
+            if (_operation != operation || operation.IsCancellationRequested)
+            {
+                return;
+            }
+
             if (p.BytesTotal is { } total && total > 0)
             {
                 ProvisionProgress.Progress = (double)p.BytesCompleted / total;
@@ -77,11 +103,35 @@ public partial class EmbeddingsPage : ContentPage
 
         try
         {
-            await _modelStore.EnsureAsync(preset.Manifest, progress);
+            var provisioner = ReferenceEquals(preset, EmbeddingPresets.MiniLmL6V2Int8)
+                ? _services.GetRequiredService<IEmbeddingModelProvisioner>()
+                : _services.GetRequiredKeyedService<IEmbeddingModelProvisioner>(preset.Id);
+            var plan = provisioner.Plan();
+            if (!plan.IsProvisioned)
+            {
+                var free = plan.FreeDiskBytes is { } bytes ? $"{bytes:N0} bytes" : "unknown";
+                var details = $"{preset.Id} ({plan.Manifest.SpdxLicense})\n" +
+                    $"{plan.TotalBytes:N0} bytes total, about {plan.BytesToTransfer:N0} to download.\n" +
+                    $"{plan.PartialBytes:N0} partial, {plan.UnverifiedBytes:N0} unverified.\n" +
+                    $"Free space {free}. Safety margin {plan.FreeDiskMarginBytes:N0} bytes.";
+                if (!plan.FitsOnDisk)
+                {
+                    StatusLabel.Text = "Insufficient space. " + details;
+                    return;
+                }
+
+                if (!await DisplayAlertAsync("Download embedding model?", details, "Approve", "Decline"))
+                {
+                    StatusLabel.Text = "Download declined.";
+                    return;
+                }
+
+                await provisioner.ProvisionAsync(plan, progress, operation.Token);
+            }
 
             var generator = ResolveGenerator(preset);
             var stopwatch = Stopwatch.StartNew();
-            var result = await generator.GenerateAsync([text]);
+            var result = await generator.GenerateAsync([text], cancellationToken: operation.Token);
             stopwatch.Stop();
 
             DimensionsLabel.Text = result[0].Vector.Length.ToString();
@@ -106,12 +156,19 @@ public partial class EmbeddingsPage : ContentPage
 
             StatusLabel.Text = "Done.";
         }
+        catch (OperationCanceledException) when (operation.IsCancellationRequested)
+        {
+            StatusLabel.Text = "Cancelled. Run again to resume.";
+        }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             StatusLabel.Text = $"Failed: {ex.Message}";
         }
         finally
         {
+            _operation = null;
+            EmbedButton.IsEnabled = PresetPicker.IsEnabled = true;
+            CancelButton.IsVisible = false;
             ProvisionProgress.IsVisible = false;
         }
     }

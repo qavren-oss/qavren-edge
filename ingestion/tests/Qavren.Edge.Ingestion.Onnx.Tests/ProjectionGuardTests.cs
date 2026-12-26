@@ -10,6 +10,28 @@ namespace Qavren.Edge.Ingestion.Onnx.Tests;
 /// </summary>
 public sealed class ProjectionGuardTests
 {
+    [Fact]
+    public void Artifact_and_preprocessing_changes_invalidate_the_revision()
+    {
+        var preset = EmbeddingPresets.MiniLmL6V2Int8;
+        var files = preset.Manifest.Files.ToArray();
+        files[^1] = files[^1] with { Sha256 = new string('a', 64) };
+        var baseline = OnnxIngestionBuilderExtensions.Project(preset);
+        Assert.NotNull(baseline.EmbeddingRevision);
+        foreach (var other in new[]
+        {
+            preset with { Manifest = preset.Manifest with { Files = files } },
+            preset with { Normalize = !preset.Normalize },
+            preset with { LowerCase = !preset.LowerCase },
+            preset with { PostPoolLayerNorm = !preset.PostPoolLayerNorm },
+        })
+        {
+            Assert.NotEqual(baseline.EmbeddingRevision, OnnxIngestionBuilderExtensions.Project(other).EmbeddingRevision);
+        }
+
+        Assert.Equal("a5639977600dcc0b09452b05c5b98333273db75394612b7be18594eff7081aea", baseline.EmbeddingRevision);
+    }
+
     [Theory]
     [InlineData("Id")]
     [InlineData("Dimensions")]
@@ -42,26 +64,26 @@ public sealed class ProjectionGuardTests
     }
 
     [Fact]
-    public void A_pooling_difference_alone_is_not_guarded_because_the_spec_lists_five_fields()
+    public void A_pooling_difference_cannot_describe_the_same_embedding_space()
     {
         var typed = ChunkModelProfile.MiniLmL6V2Int8 with { Pooling = "Cls" };
         var options = new IngestionOptions { Model = typed };
 
-        OnnxIngestionBuilderExtensions.ApplyPreset(options, EmbeddingPresets.MiniLmL6V2Int8);
-
+        Assert.Throws<EdgeConfigurationException>(() =>
+            OnnxIngestionBuilderExtensions.ApplyPreset(options, EmbeddingPresets.MiniLmL6V2Int8));
         Assert.Same(typed, options.Model);
     }
 
     [Fact]
-    public void An_explicit_profile_that_matches_the_preset_by_value_is_kept_as_typed()
+    public void An_explicit_matching_profile_receives_the_artifact_revision()
     {
         var typed = new ChunkModelProfile("bge-small-en-v1.5", 384, 512, "Cls",
             QueryPrefix: "Represent this sentence for searching relevant passages: ");
         var options = new IngestionOptions { Model = typed };
 
         OnnxIngestionBuilderExtensions.ApplyPreset(options, EmbeddingPresets.BgeSmallEnV15);
-
-        Assert.Same(typed, options.Model);
+        Assert.NotNull(options.Model.EmbeddingRevision);
+        Assert.Equal(typed, options.Model with { EmbeddingRevision = null });
     }
 
     [Fact]
@@ -72,11 +94,13 @@ public sealed class ProjectionGuardTests
 
         OnnxIngestionBuilderExtensions.ApplyPreset(options, EmbeddingPresets.BgeSmallEnV15);
 
-        Assert.Equal(ChunkModelProfile.BgeSmallEnV15, options.Model);
+        Assert.NotNull(options.Model.EmbeddingRevision);
+        Assert.Equal(ChunkModelProfile.BgeSmallEnV15, options.Model with { EmbeddingRevision = null });
 
         // Idempotent: a second application compares the projection to itself.
         OnnxIngestionBuilderExtensions.ApplyPreset(options, EmbeddingPresets.BgeSmallEnV15);
-        Assert.Equal(ChunkModelProfile.BgeSmallEnV15, options.Model);
+        Assert.NotNull(options.Model.EmbeddingRevision);
+        Assert.Equal(ChunkModelProfile.BgeSmallEnV15, options.Model with { EmbeddingRevision = null });
     }
 
     [Fact]
@@ -103,7 +127,8 @@ public sealed class ProjectionGuardTests
 
         OnnxIngestionBuilderExtensions.ApplyPreset(options, EmbeddingPresets.NomicEmbedTextV15Int8);
 
-        Assert.Equal(ChunkModelProfile.NomicEmbedTextV15Int8, options.Model);
+        Assert.NotNull(options.Model.EmbeddingRevision);
+        Assert.Equal(ChunkModelProfile.NomicEmbedTextV15Int8, options.Model with { EmbeddingRevision = null });
     }
 
     [Fact]

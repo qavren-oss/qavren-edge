@@ -46,7 +46,7 @@ internal sealed class ChunkWriter(
     IEdgeDatabase database,
     MEVD.VectorStoreCollection<object, Dictionary<string, object?>> collection,
     IEmbeddingGenerator<string, Embedding<float>> generator,
-    IChunkTokenizer tokenizer,
+    IChunkTokenizer? tokenizer,
     string dataTable,
     ILogger logger)
 {
@@ -145,7 +145,7 @@ internal sealed class ChunkWriter(
             tokens = 0;
             for (var i = 0; i < window.Count; i++)
             {
-                tokens += tokenizer.CountTokens(texts[i].AsSpan());
+                tokens += tokenizer!.CountTokens(texts[i].AsSpan());
             }
 
             usageFromGenerator = false;

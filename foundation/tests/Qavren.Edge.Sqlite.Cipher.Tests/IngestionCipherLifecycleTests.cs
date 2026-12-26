@@ -78,7 +78,7 @@ public class IngestionCipherLifecycleTests
             Assert.Equal(chunks, await CountAsync(database, Collection + "_fts").ConfigureAwait(true));
             Assert.Equal(Fixtures.Length, await CountAsync(database, "qedge_ingest_document").ConfigureAwait(true));
             Assert.Equal(1L, await CountAsync(database, "qedge_ingest_run").ConfigureAwait(true));
-            Assert.Equal(2L, await CountAsync(database, "qedge_ingest_meta").ConfigureAwait(true));
+            Assert.Equal(3L, await CountAsync(database, "qedge_ingest_meta").ConfigureAwait(true));
 
             // RE-RUN unchanged: the hash gate, zero embeds.
             var callsBefore = generator.CallCount;
@@ -143,7 +143,11 @@ public class IngestionCipherLifecycleTests
             edge.AddVectorStore();
             edge.UseChunkTokenizer(_ => new WhitespaceChunkTokenizer());
             edge.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(generator);
-            edge.AddIngestion(migrationVersion: 1, o => o.CollectionName = Collection);
+            edge.AddIngestion(migrationVersion: 1, o =>
+            {
+                o.CollectionName = Collection;
+                o.Model = o.Model with { EmbeddingRevision = "cipher-fixture-v1" };
+            });
         });
 
         var sp = services.BuildServiceProvider();

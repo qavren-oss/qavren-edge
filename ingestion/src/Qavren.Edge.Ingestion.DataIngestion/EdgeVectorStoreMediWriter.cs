@@ -100,6 +100,11 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
     {
         ArgumentNullException.ThrowIfNull(chunks);
 
+        if (_collection is EdgeDynamicVectorStoreCollection managed)
+        {
+            await managed.ValidateWriterAsync(_generator, cancellationToken).ConfigureAwait(false);
+        }
+
         var documents = new Dictionary<string, DocumentState>(StringComparer.Ordinal);
         var createdUtc = _time.GetUtcNow();
 

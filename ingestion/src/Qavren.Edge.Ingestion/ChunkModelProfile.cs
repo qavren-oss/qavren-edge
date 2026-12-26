@@ -13,6 +13,36 @@ public sealed record ChunkModelProfile(
     string? QueryPrefix = null)
 {
     /// <summary>
+    /// Stable artifact and preprocessing revision. Required for external generators.
+    /// AddOnnxIngestion derives it from the resolved preset.
+    /// </summary>
+    public string? EmbeddingRevision { get; init; }
+
+    internal string? Identity(int width, string distance) =>
+        string.IsNullOrWhiteSpace(EmbeddingRevision) ? null : Fingerprint(writer =>
+        {
+            writer.Write("embedding-v1");
+            writer.Write(Id);
+            writer.Write(EmbeddingRevision);
+            writer.Write(width);
+            writer.Write(distance);
+            writer.Write(MaxSequenceLength);
+            writer.Write(Pooling);
+            writer.Write(DocumentPrefix ?? string.Empty);
+            writer.Write(QueryPrefix ?? string.Empty);
+        });
+
+    internal static string Fingerprint(Action<BinaryWriter> write)
+    {
+        using var bytes = new MemoryStream();
+        using var writer = new BinaryWriter(bytes);
+        write(writer);
+        writer.Flush();
+        return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+            bytes.GetBuffer().AsSpan(0, checked((int)bytes.Length))));
+    }
+
+    /// <summary>
     /// Defaults matching SP2's preset of the same name, FIELD FOR FIELD. The ids are the
     /// lower-case strings SP2 declares, and the id is not cosmetic: it feeds
     /// <see cref="IngestionRecipe.ModelProfileId"/>, so a cased copy would give the ONNX-free and

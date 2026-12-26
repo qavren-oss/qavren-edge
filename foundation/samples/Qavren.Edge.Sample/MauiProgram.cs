@@ -111,18 +111,6 @@ public static class MauiProgram
 #else
                 .UseSqliteNative()
 #endif
-                // WORKAROUND for an SP2 defect, measured on the Windows head 2026-09-11 (plan Task
-                // 8.2's hand run): with the four presets below registered, OnnxOptions.ShareThreadPool
-                // resolves to true (null -> "more than one model"), SessionOptionsFactory then calls
-                // DisablePerSessionThreads(), but OnnxEnvironmentStartupTask creates the OrtEnv
-                // WITHOUT OrtThreadingOptions (EnvironmentCreationOptions.threadOptions is never
-                // set), and ORT refuses EVERY session with "session_env.EnvCreatedWithGlobalThreadPools()
-                // was false ... the env must be created with the CreateEnvWithGlobalThreadPools API".
-                // Every embed in this app failed - the Search page's Seed crashed the process and
-                // SP3's run suspended with 6206 embed:failed. The fix belongs in Qavren.Edge.Onnx
-                // (pass threadOptions when sharing resolves true); until it lands the sample opts
-                // out of sharing so its pages work. Remove this line when SP2 is fixed.
-                .AddOnnx(o => o.ShareThreadPool = false)
                 // Diagnostics page toggle 1 of 2: off by default, applies to every session this
                 // policy governs (spec 9.2). Set BEFORE AddOnnxEmbeddings so the first model
                 // registration to resolve already sees it, though order does not matter here -

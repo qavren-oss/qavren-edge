@@ -30,7 +30,7 @@ public sealed class DiagnosticsContributorTests
     private static readonly string[] SpecKeys =
     [
         "collection", "database", "store", "dimensions", "distanceFunction", "fullTextIndexed",
-        "vectorTable", "fullTextTable", "tokensEmbeddedSource", "recipeHash", "modelProfileId",
+        "vectorTable", "fullTextTable", "tokensEmbeddedSource", "recipeHash", "modelProfileId", "embeddingIdentity",
         "documentPrefixTokens", "chunkerId", "maxTokens", "overlapTokens", "minTokens",
         "headingPathTokenBudget", "tokenizerId", "tokenizerMaxSequenceLength", "specialTokenOverhead",
         "extractors", "throttle", "lastThrottleReason", "writeBatchSize", "effectiveWriteBatchSize",
@@ -59,6 +59,7 @@ public sealed class DiagnosticsContributorTests
 
         var details = Describe(host);
 
+        Assert.Equal((await host.Pipeline.GetRecipeAsync(Token)).EmbeddingIdentity, details["embeddingIdentity"]);
         foreach (var key in SpecKeys)
         {
             Assert.True(details.ContainsKey(key), $"spec 12 names '{key}' and the report omits it");

@@ -147,7 +147,8 @@ public sealed class RegistrationTests : IDisposable
 
         var tokenizer = Assert.IsType<EdgeChunkTokenizer>(provider.GetRequiredService<IChunkTokenizer>());
 
-        Assert.Equal(ChunkModelProfile.BgeSmallEnV15, captured.Model);
+        Assert.NotNull(captured.Model.EmbeddingRevision);
+        Assert.Equal(ChunkModelProfile.BgeSmallEnV15, captured.Model with { EmbeddingRevision = null });
         Assert.Equal(512, tokenizer.MaxSequenceLength);
         Assert.Equal("wordpiece:512:uncased", tokenizer.Id);
         Assert.Same(tokenizer, provider.GetRequiredService<IChunkTokenizer>());
@@ -173,7 +174,8 @@ public sealed class RegistrationTests : IDisposable
 
         Assert.NotNull(unkeyed);
         Assert.NotNull(keyed);
-        Assert.Equal(ChunkModelProfile.MiniLmL6V2Fp32, unkeyed.Model);
+        Assert.NotNull(unkeyed.Model.EmbeddingRevision);
+        Assert.Equal(ChunkModelProfile.MiniLmL6V2Fp32, unkeyed.Model with { EmbeddingRevision = null });
         Assert.Same(ChunkModelProfile.MiniLmL6V2Int8, keyed.Model);
     }
 
@@ -232,7 +234,8 @@ public sealed class RegistrationTests : IDisposable
         await task.RunAsync(Token);
 
         Assert.NotNull(captured);
-        Assert.Equal(ChunkModelProfile.MiniLmL6V2Int8, captured.Model);
+        Assert.NotNull(captured.Model.EmbeddingRevision);
+        Assert.Equal(ChunkModelProfile.MiniLmL6V2Int8, captured.Model with { EmbeddingRevision = null });
         Assert.NotSame(ChunkModelProfile.MiniLmL6V2Int8, captured.Model);
         var built = task.Binding.Tokenizer;
         Assert.NotNull(built);

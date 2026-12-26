@@ -50,6 +50,9 @@ public sealed record IngestionRecipe(
     /// <summary>The version this build writes.</summary>
     public const int CurrentSchemaVersion = 1;
 
+    /// <summary>Identity shared by every document in the same embedding space.</summary>
+    public string? EmbeddingIdentity { get; init; }
+
     private string? _hash;
 
     /// <summary>Thirty-two lowercase hex, 0x1F-separated and order-stable.</summary>
@@ -101,6 +104,10 @@ public sealed record IngestionRecipe(
 
         Field(ExtractorFingerprint);
         Field(DistanceFunction);
+        if (EmbeddingIdentity is { } identity)
+        {
+            Field(identity);
+        }
 
         return new ContentHash(hasher.GetCurrentHashAsUInt128()).ToHex();
     }
