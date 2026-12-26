@@ -21,4 +21,8 @@
     <PackageReference Include="Microsoft.Extensions.Logging" />
     <ProjectReference Include="..\..\src\Qavren.Edge.Rag\Qavren.Edge.Rag.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\..\ingestion\tests\fixtures\retrieval-eval.json" LogicalName="fixtures/retrieval-eval.json" />
+  </ItemGroup>
 </Project>

@@ -5,3 +5,4 @@
 # is byte-for-byte what every platform checks out.
 corpus/** -text
 golden/** -text
+retrieval-*.json -text

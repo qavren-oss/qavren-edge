@@ -72,5 +72,7 @@
          the coverage test read it on every lane; the tier-3 lane reads what the fetch step
          produced from it. -->
     <EmbeddedResource Include="..\fixtures\realworld-corpus.json" LogicalName="fixtures/realworld-corpus.json" />
+    <EmbeddedResource Include="..\fixtures\retrieval-eval.json" LogicalName="fixtures/retrieval-eval.json" />
+    <EmbeddedResource Include="..\fixtures\retrieval-hand-ranked.json" LogicalName="fixtures/retrieval-hand-ranked.json" />
   </ItemGroup>
 </Project>

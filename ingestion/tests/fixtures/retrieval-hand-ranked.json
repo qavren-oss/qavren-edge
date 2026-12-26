@@ -1,0 +1,246 @@
+{
+  "revision": "2026-12-26.hand.1",
+  "rationale": "Tiny model-free fixture for deterministic metric parity tests: covers the [B, A, C] worked example at K=2, graded multi-anchor tie-breaking, duplicate passage hits, empty results, out-of-scope isolation failures regardless of rank, empty scopes, and no-answer queries.",
+  "documents": [
+    {
+      "sourceId": "src-main",
+      "documentId": "doc-a.txt",
+      "mediaType": "text/plain",
+      "text": "Primary recovery step: drain node alpha before rotating cluster certificates.\nSecondary note: verify standby quorum health after certificate reload."
+    },
+    {
+      "sourceId": "src-main",
+      "documentId": "doc-b.txt",
+      "mediaType": "text/plain",
+      "text": "Cafeteria lunch service runs from noon until two o'clock on weekdays."
+    },
+    {
+      "sourceId": "src-main",
+      "documentId": "doc-c.txt",
+      "mediaType": "text/plain",
+      "text": "Fallback procedure: restart the ingress proxy if TLS handshakes stall after rotation."
+    },
+    {
+      "sourceId": "src-other",
+      "documentId": "doc-d.txt",
+      "mediaType": "text/plain",
+      "text": "External tenant note: drain node alpha only during scheduled weekend maintenance."
+    }
+  ],
+  "queries": [
+    {
+      "id": "hq-bac",
+      "queryClass": "paraphrase",
+      "split": "dev",
+      "text": "steps to rotate cluster TLS certificates safely",
+      "answerable": true,
+      "rationale": "Binary relevance across doc-a and doc-c for the [B, A, C] worked example at K=2.",
+      "passages": [
+        {
+          "id": "a-primary",
+          "sourceId": "src-main",
+          "documentId": "doc-a.txt",
+          "grade": 1,
+          "startChar": 0,
+          "endChar": 77,
+          "anchor": "Primary recovery step: drain node alpha before rotating cluster certificates."
+        },
+        {
+          "id": "c-fallback",
+          "sourceId": "src-main",
+          "documentId": "doc-c.txt",
+          "grade": 1,
+          "startChar": 0,
+          "endChar": 85,
+          "anchor": "Fallback procedure: restart the ingress proxy if TLS handshakes stall after rotation."
+        }
+      ]
+    },
+    {
+      "id": "hq-multi-anchor",
+      "queryClass": "near-duplicate",
+      "split": "dev",
+      "text": "certificate reload and node drain sequence",
+      "answerable": true,
+      "rationale": "Two graded anchors in doc-a (grades 2 and 1) to verify highest-grade credit and zero-gain duplicate consumption.",
+      "passages": [
+        {
+          "id": "a-high",
+          "sourceId": "src-main",
+          "documentId": "doc-a.txt",
+          "grade": 2,
+          "anchor": "drain node alpha before rotating cluster certificates."
+        },
+        {
+          "id": "a-low",
+          "sourceId": "src-main",
+          "documentId": "doc-a.txt",
+          "grade": 1,
+          "anchor": "verify standby quorum health after certificate reload."
+        }
+      ]
+    },
+    {
+      "id": "hq-tie-anchors",
+      "queryClass": "near-duplicate",
+      "split": "dev",
+      "text": "equal grade tie break check",
+      "answerable": true,
+      "rationale": "Two equal-grade anchors inside doc-a to verify deterministic tie-breaking by stable anchor ID.",
+      "passages": [
+        {
+          "id": "anchor-b",
+          "sourceId": "src-main",
+          "documentId": "doc-a.txt",
+          "grade": 2,
+          "anchor": "verify standby quorum health"
+        },
+        {
+          "id": "anchor-a",
+          "sourceId": "src-main",
+          "documentId": "doc-a.txt",
+          "grade": 2,
+          "anchor": "drain node alpha"
+        }
+      ]
+    },
+    {
+      "id": "hq-scoped",
+      "queryClass": "cross-source-similar",
+      "split": "dev",
+      "text": "when to drain node alpha",
+      "scope": {
+        "sourceIds": [
+          "src-main"
+        ]
+      },
+      "answerable": true,
+      "rationale": "Scoped to src-main; any hit from src-other fails isolation even past rank K.",
+      "passages": [
+        {
+          "id": "a-scoped",
+          "sourceId": "src-main",
+          "documentId": "doc-a.txt",
+          "grade": 2,
+          "anchor": "drain node alpha before rotating cluster certificates."
+        }
+      ]
+    },
+    {
+      "id": "hq-empty-scope",
+      "queryClass": "empty-scope",
+      "split": "dev",
+      "text": "when to drain node alpha",
+      "scope": {
+        "sourceIds": []
+      },
+      "answerable": false,
+      "rationale": "Explicit empty scope permits zero results; any returned hit violates scope isolation.",
+      "passages": []
+    },
+    {
+      "id": "hq-no-answer",
+      "queryClass": "no-answer",
+      "split": "held_out",
+      "text": "orbital inclination of Ganymede",
+      "answerable": false,
+      "rationale": "Topic absent from all documents; reported separately from answerable retrieval denominators.",
+      "passages": []
+    }
+  ],
+  "cases": [
+    {
+      "id": "worked-bac-k2",
+      "queryId": "hq-bac",
+      "k": 2,
+      "hits": [
+        {
+          "sourceId": "src-main",
+          "documentId": "doc-b.txt",
+          "text": "Cafeteria lunch service runs from noon until two o'clock on weekdays.",
+          "score": 0.15
+        },
+        {
+          "sourceId": "src-main",
+          "documentId": "doc-a.txt",
+          "text": "Primary recovery step: drain node alpha before rotating cluster certificates.",
+          "score": 0.22
+        },
+        {
+          "sourceId": "src-main",
+          "documentId": "doc-c.txt",
+          "text": "Fallback procedure: restart the ingress proxy if TLS handshakes stall after rotation.",
+          "score": 0.31
+        }
+      ],
+      "expectedIsolationPassed": true,
+      "expectedScopeViolations": 0,
+      "expectedPassageRecall": 0.5,
+      "expectedPassageMrr": 0.5,
+      "expectedDocumentRecall": 0.5,
+      "expectedDocumentMrr": 0.5
+    },
+    {
+      "id": "duplicate-consumes-rank-k2",
+      "queryId": "hq-bac",
+      "k": 2,
+      "hits": [
+        {
+          "sourceId": "src-main",
+          "documentId": "doc-a.txt",
+          "text": "Primary recovery step: drain node alpha before rotating cluster certificates.",
+          "score": 0.10
+        },
+        {
+          "sourceId": "src-main",
+          "documentId": "doc-a.txt",
+          "text": "Primary recovery step: drain node alpha before rotating cluster certificates.",
+          "score": 0.12
+        },
+        {
+          "sourceId": "src-main",
+          "documentId": "doc-c.txt",
+          "text": "Fallback procedure: restart the ingress proxy if TLS handshakes stall after rotation.",
+          "score": 0.20
+        }
+      ],
+      "expectedIsolationPassed": true,
+      "expectedScopeViolations": 0,
+      "expectedPassageRecall": 0.5,
+      "expectedPassageMrr": 1.0,
+      "expectedDocumentRecall": 1.0,
+      "expectedDocumentMrr": 1.0
+    },
+    {
+      "id": "out-of-scope-beyond-k",
+      "queryId": "hq-scoped",
+      "k": 2,
+      "hits": [
+        {
+          "sourceId": "src-main",
+          "documentId": "doc-a.txt",
+          "text": "Primary recovery step: drain node alpha before rotating cluster certificates.",
+          "score": 0.10
+        },
+        {
+          "sourceId": "src-main",
+          "documentId": "doc-b.txt",
+          "text": "Cafeteria lunch service runs from noon until two o'clock on weekdays.",
+          "score": 0.40
+        },
+        {
+          "sourceId": "src-other",
+          "documentId": "doc-d.txt",
+          "text": "External tenant note: drain node alpha only during scheduled weekend maintenance.",
+          "score": 0.45
+        }
+      ],
+      "expectedIsolationPassed": false,
+      "expectedScopeViolations": 1,
+      "expectedPassageRecall": 1.0,
+      "expectedPassageMrr": 1.0,
+      "expectedDocumentRecall": 1.0,
+      "expectedDocumentMrr": 1.0
+    }
+  ]
+}

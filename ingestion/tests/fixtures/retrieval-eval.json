@@ -1,0 +1,601 @@
+{
+  "revision": "2026-12-26.1",
+  "rationale": "Repository-authored retrieval evaluation corpus. Grades use 2 for direct primary evidence and 1 for supporting or near-duplicate context. Anchors are unique normalized substrings within their source-qualified document so labels survive chunk-boundary shifts. Queries are partitioned into dev (for tuning and ablation) and held_out (reserved for verifying chosen settings) across ten phenomenon classes: paraphrase, exact-identifier, repeated-boilerplate, near-duplicate, conflicting-versions, cross-source-similar, heading, table, no-answer, and empty-scope.",
+  "documents": [
+    {
+      "sourceId": "prose",
+      "documentId": "roof.txt",
+      "mediaType": "text/plain",
+      "text": "Water is coming through the roof after last night's storm. The leak is over the kitchen and the ceiling plaster is soft."
+    },
+    {
+      "sourceId": "prose",
+      "documentId": "gutter.txt",
+      "mediaType": "text/plain",
+      "text": "The gutters are blocked with leaves again and overflow every time it rains."
+    },
+    {
+      "sourceId": "prose",
+      "documentId": "tyres.txt",
+      "mediaType": "text/plain",
+      "text": "The front tyres on the car are worn down to the wear bars and need replacing before the inspection."
+    },
+    {
+      "sourceId": "prose",
+      "documentId": "bread.txt",
+      "mediaType": "text/plain",
+      "text": "A sourdough starter needs feeding twice a day at room temperature until it doubles reliably."
+    },
+    {
+      "sourceId": "prose",
+      "documentId": "tax.txt",
+      "mediaType": "text/plain",
+      "text": "Quarterly estimated tax payments are due in April, June, September and January."
+    },
+    {
+      "sourceId": "prose",
+      "documentId": "garden.txt",
+      "mediaType": "text/plain",
+      "text": "Tomatoes want full sun, deep watering twice a week and a stake before they get heavy."
+    },
+    {
+      "sourceId": "prose",
+      "documentId": "laptop.txt",
+      "mediaType": "text/plain",
+      "text": "The laptop battery drains in two hours; the fan runs constantly and the palm rest gets hot."
+    },
+    {
+      "sourceId": "prose",
+      "documentId": "piano.txt",
+      "mediaType": "text/plain",
+      "text": "Practice the left hand alone at half tempo before putting the two hands together."
+    },
+    {
+      "sourceId": "prose",
+      "documentId": "hike.txt",
+      "mediaType": "text/plain",
+      "text": "The ridge trail gains nine hundred metres in six kilometres and is exposed above the tree line."
+    },
+    {
+      "sourceId": "prose",
+      "documentId": "dog.txt",
+      "mediaType": "text/plain",
+      "text": "The puppy needs three short walks a day and a crate that is large enough to stand up in."
+    },
+    {
+      "sourceId": "prose",
+      "documentId": "invoice.txt",
+      "mediaType": "text/plain",
+      "text": "Invoice 4471 is thirty days overdue; the client says the purchase order was never raised."
+    },
+    {
+      "sourceId": "prose",
+      "documentId": "recipe.txt",
+      "mediaType": "text/plain",
+      "text": "Brown the onions slowly for twenty minutes before adding the garlic and the tinned tomatoes."
+    },
+    {
+      "sourceId": "prose",
+      "documentId": "printer.txt",
+      "mediaType": "text/plain",
+      "text": "The printer reports a paper jam in tray two even when the tray is empty."
+    },
+    {
+      "sourceId": "prose",
+      "documentId": "lease.txt",
+      "mediaType": "text/plain",
+      "text": "The lease renews automatically unless notice is given ninety days before the end of the term."
+    },
+    {
+      "sourceId": "prose",
+      "documentId": "bike.txt",
+      "mediaType": "text/plain",
+      "text": "The rear derailleur skips under load; the cable is probably stretched and the indexing is off."
+    },
+    {
+      "sourceId": "prose",
+      "documentId": "passport.txt",
+      "mediaType": "text/plain",
+      "text": "Passport renewals take six to eight weeks; expedited service is available for an extra fee."
+    },
+    {
+      "sourceId": "prose",
+      "documentId": "telescope.txt",
+      "mediaType": "text/plain",
+      "text": "Let the telescope cool to the outside temperature for half an hour before observing planets."
+    },
+    {
+      "sourceId": "prose",
+      "documentId": "insurance.txt",
+      "mediaType": "text/plain",
+      "text": "The home insurance policy excludes gradual damage but covers a sudden burst pipe."
+    },
+    {
+      "sourceId": "prose",
+      "documentId": "fence.txt",
+      "mediaType": "text/plain",
+      "text": "The fence posts have rotted at the base and two panels blew down in the wind."
+    },
+    {
+      "sourceId": "prose",
+      "documentId": "coffee.txt",
+      "mediaType": "text/plain",
+      "text": "Grind finer if the espresso runs fast and sour; coarser if it chokes and tastes bitter."
+    },
+    {
+      "sourceId": "ops-runbooks",
+      "documentId": "fault-codes.md",
+      "mediaType": "text/markdown",
+      "text": "# Storage Fault Catalog\n\n## Fault ERR-7421-A\n\nFault code ERR-7421-A indicates a transient read retry on NVMe slot zero. No operator action is required unless retries exceed fifty per minute.\n\n## Fault ERR-7429-X\n\nFault code ERR-7429-X indicates write-ahead journal checksum corruption on volume shard four. Isolate the replica immediately and restore from the latest verified base snapshot.\n\n## Advisory CVE-2026-8814\n\nPatch bridge daemon builds prior to 4.12.3 to remediate CVE-2026-8814 packet length underflow."
+    },
+    {
+      "sourceId": "ops-runbooks",
+      "documentId": "bulletin-north.txt",
+      "mediaType": "text/plain",
+      "text": "INTERNAL GRID NOTICE - STANDARD COMPLIANCE PREAMBLE. All switching operations require dual operator sign-off, ArcFlash PPE level two, and telemetry lock verification before breaker actuation.\nSubstation North-7 transformer T2 will transfer to feeder bus bravo from 02:00 to 04:30 UTC on Tuesday for dissolved-gas sensor replacement.\nEND OF NOTICE - RETAIN LOGS FOR REGULATORY AUDIT."
+    },
+    {
+      "sourceId": "ops-runbooks",
+      "documentId": "bulletin-south.txt",
+      "mediaType": "text/plain",
+      "text": "INTERNAL GRID NOTICE - STANDARD COMPLIANCE PREAMBLE. All switching operations require dual operator sign-off, ArcFlash PPE level two, and telemetry lock verification before breaker actuation.\nSubstation South-3 capacitor bank C4 remains de-energized pending bushing inspection until Friday 18:00 UTC.\nEND OF NOTICE - RETAIN LOGS FOR REGULATORY AUDIT."
+    },
+    {
+      "sourceId": "ops-runbooks",
+      "documentId": "bulletin-west.txt",
+      "mediaType": "text/plain",
+      "text": "INTERNAL GRID NOTICE - STANDARD COMPLIANCE PREAMBLE. All switching operations require dual operator sign-off, ArcFlash PPE level two, and telemetry lock verification before breaker actuation.\nSubstation West-9 relay firmware upgrade completed with zero feeder interruptions; normal automatic reclose is armed.\nEND OF NOTICE - RETAIN LOGS FOR REGULATORY AUDIT."
+    },
+    {
+      "sourceId": "ops-runbooks",
+      "documentId": "backup-production.md",
+      "mediaType": "text/markdown",
+      "text": "# PostgreSQL Continuous Archiving\n\n## Production Cluster\n\nShip WAL segments every sixty seconds to immutable object bucket prod-vault-eu with ninety-day object lock retention and hourly restore verification."
+    },
+    {
+      "sourceId": "ops-runbooks",
+      "documentId": "backup-staging.md",
+      "mediaType": "text/markdown",
+      "text": "# PostgreSQL Continuous Archiving\n\n## Staging Cluster\n\nShip WAL segments every five minutes to scratch bucket stage-temp-us with fourteen-day lifecycle expiration and weekly smoke restore checks."
+    },
+    {
+      "sourceId": "policy-v1",
+      "documentId": "data-retention.md",
+      "mediaType": "text/markdown",
+      "text": "# Audit Data Retention Policy (v1 - Superseded)\n\nSecurity audit logs are retained for 30 calendar days in regional block storage and purged automatically on day 31."
+    },
+    {
+      "sourceId": "policy-v2",
+      "documentId": "data-retention.md",
+      "mediaType": "text/markdown",
+      "text": "# Audit Data Retention Policy (v2 - Current)\n\nEffective October 2026, security audit logs must be retained for 365 calendar days in encrypted cold archive storage with WORM enforcement."
+    },
+    {
+      "sourceId": "consumer-kb",
+      "documentId": "warranty.md",
+      "mediaType": "text/markdown",
+      "text": "# Hardware Warranty Terms\n\nStandard retail hardware warranty covers depot mail-in repair for twelve months from the original receipt date. Battery wear is excluded."
+    },
+    {
+      "sourceId": "enterprise-kb",
+      "documentId": "warranty.md",
+      "mediaType": "text/markdown",
+      "text": "# Hardware Warranty Terms\n\nEnterprise Fleet Care covers next-business-day onsite replacement for thirty-six months, including one preventive battery module swap."
+    },
+    {
+      "sourceId": "security-guide",
+      "documentId": "credential-lifecycle.md",
+      "mediaType": "text/markdown",
+      "text": "# Platform Security Operations\n\n## Signing Key Rotation\n\n### Scheduled Annual Rollover\n\nConduct routine annual rollover during the second maintenance window of April with two custodian operators connected over out-of-band hardware consoles. Generate the successor asymmetric pair inside the offline hardware module, export the signed attestation bundle to cold optical media, and record the witness serial numbers in the governance ledger before uploading the public descriptor to the staging directory. Verify canary token validation across all three regional gateways for forty-eight hours, archive the ceremony transcript in the immutable compliance vault, and schedule decommissioning reminders for legacy verifiers thirty days after cutover.\n\n### Emergency Compromise Response\n\nPublish the standby public verifier first, wait ten minutes for edge cache propagation, then revoke the affected private signer and invalidate refresh tokens issued in the prior twenty-four hours.\n\n## Webhook Mutual TLS\n\n### Scheduled Root Refresh\n\nDistribute updated trust anchor bundles to outbound delivery workers sixty days before issuer expiration using staged configuration rings. Validate handshake cipher negotiation against every registered partner sandbox endpoint, monitor alert counters for unknown authority rejections across two billing cycles, and retain packet capture summaries for the annual transport audit.\n\n### Client Certificate Pinning\n\nAccept both the active and next leaf SHA-256 thumbprints during the seven-day overlap window so partner callbacks never fail mid-rollover."
+    },
+    {
+      "sourceId": "product-specs",
+      "documentId": "quotas-and-skus.md",
+      "mediaType": "text/markdown",
+      "text": "# Edge Appliance Specifications\n\n## Subscription Quotas\n\n| Plan | Max Collections | Vector Ceiling | Support SLA |\n| --- | --- | --- | --- |\n| Starter | 4 | 25,000 chunks | Best effort community |\n| Team | 16 | 250,000 chunks | 8 business hours |\n| Sovereign | 64 | 2,000,000 chunks | 30 minutes 24x7 |\n\n## Replacement Parts\n\n| SKU | Component | Thermal Rating |\n| --- | --- | --- |\n| SKU-9910-B | Industrial PoE+ Carrier Board | -40C to +85C |\n| SKU-9912-C | Indoor Desk Dock Enclosure | 0C to +40C |"
+    }
+  ],
+  "queries": [
+    {
+      "id": "q-paraphrase-roof",
+      "queryClass": "paraphrase",
+      "split": "dev",
+      "text": "a leaking roof after a storm",
+      "answerable": true,
+      "rationale": "Baseline MiniLM smoke query paraphrasing water coming through kitchen ceiling after storm.",
+      "passages": [
+        {
+          "id": "p-roof",
+          "sourceId": "prose",
+          "documentId": "roof.txt",
+          "grade": 2,
+          "anchor": "Water is coming through the roof after last night's storm."
+        },
+        {
+          "id": "p-gutter",
+          "sourceId": "prose",
+          "documentId": "gutter.txt",
+          "grade": 1,
+          "anchor": "gutters are blocked with leaves again and overflow every time it rains."
+        }
+      ]
+    },
+    {
+      "id": "q-paraphrase-laptop",
+      "queryClass": "paraphrase",
+      "split": "dev",
+      "text": "notebook computer overheating and losing charge rapidly",
+      "answerable": true,
+      "rationale": "Zero-noun-overlap semantic paraphrase of laptop battery draining in two hours with hot palm rest.",
+      "passages": [
+        {
+          "id": "p-laptop",
+          "sourceId": "prose",
+          "documentId": "laptop.txt",
+          "grade": 2,
+          "anchor": "The laptop battery drains in two hours; the fan runs constantly and the palm rest gets hot."
+        }
+      ]
+    },
+    {
+      "id": "q-exact-id-err7429",
+      "queryClass": "exact-identifier",
+      "split": "dev",
+      "text": "remediation steps for ERR-7429-X fault code",
+      "answerable": true,
+      "rationale": "Exact alphanumeric fault identifier competing against sibling ERR-7421-A in the same catalog.",
+      "passages": [
+        {
+          "id": "p-err7429",
+          "sourceId": "ops-runbooks",
+          "documentId": "fault-codes.md",
+          "grade": 2,
+          "anchor": "Fault code ERR-7429-X indicates write-ahead journal checksum corruption on volume shard four."
+        }
+      ]
+    },
+    {
+      "id": "q-exact-id-invoice4471",
+      "queryClass": "exact-identifier",
+      "split": "dev",
+      "text": "why is invoice 4471 unpaid",
+      "answerable": true,
+      "rationale": "Numeric invoice identifier matching overdue PO dispute.",
+      "passages": [
+        {
+          "id": "p-inv4471",
+          "sourceId": "prose",
+          "documentId": "invoice.txt",
+          "grade": 2,
+          "anchor": "Invoice 4471 is thirty days overdue; the client says the purchase order was never raised."
+        }
+      ]
+    },
+    {
+      "id": "q-boilerplate-north7",
+      "queryClass": "repeated-boilerplate",
+      "split": "dev",
+      "text": "when does Substation North-7 transfer to feeder bus bravo",
+      "answerable": true,
+      "rationale": "Three bulletins share 70% identical compliance preamble/footer; tests discrimination of the middle clause.",
+      "passages": [
+        {
+          "id": "p-north7",
+          "sourceId": "ops-runbooks",
+          "documentId": "bulletin-north.txt",
+          "grade": 2,
+          "anchor": "Substation North-7 transformer T2 will transfer to feeder bus bravo from 02:00 to 04:30 UTC on Tuesday"
+        }
+      ]
+    },
+    {
+      "id": "q-near-dup-prod-wal",
+      "queryClass": "near-duplicate",
+      "split": "dev",
+      "text": "production PostgreSQL WAL archive bucket and object lock retention",
+      "answerable": true,
+      "rationale": "Near-duplicate production vs staging WAL backup docs; production earns grade 2, staging grade 1.",
+      "passages": [
+        {
+          "id": "p-prod-wal",
+          "sourceId": "ops-runbooks",
+          "documentId": "backup-production.md",
+          "grade": 2,
+          "anchor": "immutable object bucket prod-vault-eu with ninety-day object lock retention"
+        },
+        {
+          "id": "p-stage-wal",
+          "sourceId": "ops-runbooks",
+          "documentId": "backup-staging.md",
+          "grade": 1,
+          "anchor": "scratch bucket stage-temp-us with fourteen-day lifecycle expiration"
+        }
+      ]
+    },
+    {
+      "id": "q-conflict-v2-retention",
+      "queryClass": "conflicting-versions",
+      "split": "dev",
+      "text": "how many days are security audit logs retained",
+      "scope": {
+        "sourceIds": [
+          "policy-v2"
+        ]
+      },
+      "answerable": true,
+      "rationale": "Conflicting v1 (30 days) vs v2 (365 days) policy documents; scoped to current policy-v2.",
+      "passages": [
+        {
+          "id": "p-ret-v2",
+          "sourceId": "policy-v2",
+          "documentId": "data-retention.md",
+          "grade": 2,
+          "anchor": "retained for 365 calendar days in encrypted cold archive storage with WORM enforcement."
+        }
+      ]
+    },
+    {
+      "id": "q-cross-source-enterprise-warranty",
+      "queryClass": "cross-source-similar",
+      "split": "dev",
+      "text": "hardware warranty duration and battery coverage",
+      "scope": {
+        "sourceIds": [
+          "enterprise-kb"
+        ]
+      },
+      "answerable": true,
+      "rationale": "Identical heading in consumer-kb and enterprise-kb with opposite answers; scoped to enterprise-kb.",
+      "passages": [
+        {
+          "id": "p-ent-warranty",
+          "sourceId": "enterprise-kb",
+          "documentId": "warranty.md",
+          "grade": 2,
+          "anchor": "Enterprise Fleet Care covers next-business-day onsite replacement for thirty-six months"
+        }
+      ]
+    },
+    {
+      "id": "q-heading-key-compromise",
+      "queryClass": "heading",
+      "split": "dev",
+      "text": "signing key rotation emergency compromise sequence",
+      "answerable": true,
+      "rationale": "Target paragraph body mentions public verifier and private signer while the phrase Signing Key Rotation lives in the H2 heading breadcrumb.",
+      "passages": [
+        {
+          "id": "p-key-rot",
+          "sourceId": "security-guide",
+          "documentId": "credential-lifecycle.md",
+          "grade": 2,
+          "anchor": "Publish the standby public verifier first, wait ten minutes for edge cache propagation"
+        }
+      ]
+    },
+    {
+      "id": "q-table-sovereign-sla",
+      "queryClass": "table",
+      "split": "dev",
+      "text": "Sovereign plan vector ceiling and support SLA",
+      "answerable": true,
+      "rationale": "Answers live in a Markdown pipe table row under Subscription Quotas.",
+      "passages": [
+        {
+          "id": "p-table-sov",
+          "sourceId": "product-specs",
+          "documentId": "quotas-and-skus.md",
+          "grade": 2,
+          "anchor": "Sovereign | 64 | 2,000,000 chunks | 30 minutes 24x7"
+        }
+      ]
+    },
+    {
+      "id": "q-no-answer-bgp",
+      "queryClass": "no-answer",
+      "split": "dev",
+      "text": "how to configure BGP route reflector confederations on router chassis R9",
+      "answerable": false,
+      "rationale": "Networking protocol topic completely absent from the corpus.",
+      "passages": []
+    },
+    {
+      "id": "q-empty-scope-dev",
+      "queryClass": "empty-scope",
+      "split": "dev",
+      "text": "hardware warranty duration and battery coverage",
+      "scope": {
+        "sourceIds": []
+      },
+      "answerable": false,
+      "rationale": "Caller authorized zero sources; retriever must return empty with zero isolation leaks.",
+      "passages": []
+    },
+    {
+      "id": "ho-paraphrase-lease",
+      "queryClass": "paraphrase",
+      "split": "held_out",
+      "text": "preventing automatic contract extension before expiration",
+      "answerable": true,
+      "rationale": "Held-out paraphrase of 90-day advance notice to stop automatic lease renewal.",
+      "passages": [
+        {
+          "id": "p-lease",
+          "sourceId": "prose",
+          "documentId": "lease.txt",
+          "grade": 2,
+          "anchor": "The lease renews automatically unless notice is given ninety days before the end of the term."
+        }
+      ]
+    },
+    {
+      "id": "ho-paraphrase-coffee",
+      "queryClass": "paraphrase",
+      "split": "held_out",
+      "text": "adjusting burr grind size when espresso shot pulls bitter and slow",
+      "answerable": true,
+      "rationale": "Held-out paraphrase of coffee grind adjustment.",
+      "passages": [
+        {
+          "id": "p-coffee",
+          "sourceId": "prose",
+          "documentId": "coffee.txt",
+          "grade": 2,
+          "anchor": "Grind finer if the espresso runs fast and sour; coarser if it chokes and tastes bitter."
+        }
+      ]
+    },
+    {
+      "id": "ho-exact-id-cve8814",
+      "queryClass": "exact-identifier",
+      "split": "held_out",
+      "text": "minimum daemon version that fixes CVE-2026-8814",
+      "answerable": true,
+      "rationale": "Held-out exact CVE identifier lookup.",
+      "passages": [
+        {
+          "id": "p-cve8814",
+          "sourceId": "ops-runbooks",
+          "documentId": "fault-codes.md",
+          "grade": 2,
+          "anchor": "Patch bridge daemon builds prior to 4.12.3 to remediate CVE-2026-8814"
+        }
+      ]
+    },
+    {
+      "id": "ho-boilerplate-south3",
+      "queryClass": "repeated-boilerplate",
+      "split": "held_out",
+      "text": "status of Substation South-3 capacitor bank C4",
+      "answerable": true,
+      "rationale": "Held-out boilerplate discrimination across grid notices.",
+      "passages": [
+        {
+          "id": "p-south3",
+          "sourceId": "ops-runbooks",
+          "documentId": "bulletin-south.txt",
+          "grade": 2,
+          "anchor": "Substation South-3 capacitor bank C4 remains de-energized pending bushing inspection"
+        }
+      ]
+    },
+    {
+      "id": "ho-near-dup-staging-wal",
+      "queryClass": "near-duplicate",
+      "split": "held_out",
+      "text": "staging cluster WAL shipping interval and lifecycle expiration",
+      "answerable": true,
+      "rationale": "Held-out near-duplicate query targeting staging WAL backup over production.",
+      "passages": [
+        {
+          "id": "p-ho-stage-wal",
+          "sourceId": "ops-runbooks",
+          "documentId": "backup-staging.md",
+          "grade": 2,
+          "anchor": "Ship WAL segments every five minutes to scratch bucket stage-temp-us with fourteen-day lifecycle expiration"
+        },
+        {
+          "id": "p-ho-prod-wal",
+          "sourceId": "ops-runbooks",
+          "documentId": "backup-production.md",
+          "grade": 1,
+          "anchor": "Ship WAL segments every sixty seconds to immutable object bucket prod-vault-eu"
+        }
+      ]
+    },
+    {
+      "id": "ho-conflict-unscoped-current",
+      "queryClass": "conflicting-versions",
+      "split": "held_out",
+      "text": "effective October 2026 audit log retention period in cold archive",
+      "answerable": true,
+      "rationale": "Held-out unscoped version-qualified query preferring v2 (grade 2) over superseded v1.",
+      "passages": [
+        {
+          "id": "p-ho-v2",
+          "sourceId": "policy-v2",
+          "documentId": "data-retention.md",
+          "grade": 2,
+          "anchor": "Effective October 2026, security audit logs must be retained for 365 calendar days"
+        }
+      ]
+    },
+    {
+      "id": "ho-cross-source-consumer-warranty",
+      "queryClass": "cross-source-similar",
+      "split": "held_out",
+      "text": "hardware warranty duration and battery coverage",
+      "scope": {
+        "sourceIds": [
+          "consumer-kb"
+        ]
+      },
+      "answerable": true,
+      "rationale": "Held-out cross-source query scoped to consumer-kb; enterprise-kb hits are forbidden.",
+      "passages": [
+        {
+          "id": "p-con-warranty",
+          "sourceId": "consumer-kb",
+          "documentId": "warranty.md",
+          "grade": 2,
+          "anchor": "Standard retail hardware warranty covers depot mail-in repair for twelve months"
+        }
+      ]
+    },
+    {
+      "id": "ho-heading-webhook-mtls",
+      "queryClass": "heading",
+      "split": "held_out",
+      "text": "webhook mutual TLS thumbprint overlap window",
+      "answerable": true,
+      "rationale": "Held-out heading query where Webhook Mutual TLS appears only in the H2 heading above the paragraph.",
+      "passages": [
+        {
+          "id": "p-mtls-pin",
+          "sourceId": "security-guide",
+          "documentId": "credential-lifecycle.md",
+          "grade": 2,
+          "anchor": "Accept both the active and next leaf SHA-256 thumbprints during the seven-day overlap window"
+        }
+      ]
+    },
+    {
+      "id": "ho-table-sku9910b",
+      "queryClass": "table",
+      "split": "held_out",
+      "text": "operating temperature thermal rating for SKU-9910-B",
+      "answerable": true,
+      "rationale": "Held-out Markdown table row lookup combining exact SKU and thermal rating column.",
+      "passages": [
+        {
+          "id": "p-sku9910b",
+          "sourceId": "product-specs",
+          "documentId": "quotas-and-skus.md",
+          "grade": 2,
+          "anchor": "SKU-9910-B | Industrial PoE+ Carrier Board | -40C to +85C"
+        }
+      ]
+    },
+    {
+      "id": "ho-no-answer-europa",
+      "queryClass": "no-answer",
+      "split": "held_out",
+      "text": "subsurface ocean salinity measurements of Jupiter moon Europa",
+      "answerable": false,
+      "rationale": "Held-out unanswerable astronomy query.",
+      "passages": []
+    },
+    {
+      "id": "ho-empty-scope-doc",
+      "queryClass": "empty-scope",
+      "split": "held_out",
+      "text": "signing key rotation emergency compromise sequence",
+      "scope": {
+        "documents": []
+      },
+      "answerable": false,
+      "rationale": "Held-out explicit empty document scope (`documents: []`).",
+      "passages": []
+    }
+  ]
+}
