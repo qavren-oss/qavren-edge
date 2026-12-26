@@ -1,6 +1,9 @@
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.VectorData;
 using Qavren.Edge.Ingestion.Pdf;
 using Qavren.Edge.Ingestion.Tests.Runtime;
+using Qavren.Edge.VectorData;
 using Xunit;
 
 namespace Qavren.Edge.Ingestion.Tests.Integration;
@@ -19,6 +22,63 @@ public sealed class DurabilityTests
     private const int WindowSize = 32;
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task A_partial_window_pins_the_space_before_any_document_checkpoint()
+    {
+        var root = IntegrationHost.NewRoot();
+        try
+        {
+            var source = new RecordingSource().Add("long.txt", Prose.Document(Paragraphs, WordsPerParagraph));
+            using (var first = await IntegrationHost.StartAsync(new() { Root = root }))
+            {
+                var interrupted = await first.Pipeline.RunAsync(source, options: new IngestionRunOptions
+                {
+                    Budget = new IngestionBudget { MaxChunks = WindowSize },
+                }, cancellationToken: Token);
+                Assert.Equal(IngestionRunOutcome.Suspended, interrupted.Outcome);
+                Assert.Equal(WindowSize, await Db.CountAsync(first.Database, Db.VectorTable));
+                Assert.Null(await Db.DocumentContentHashAsync(first.Database, "long.txt"));
+            }
+
+            var otherGenerator = new RecordingEmbeddingGenerator(distinctPerText: true);
+            using var other = await IntegrationHost.StartAsync(new()
+            {
+                Root = root,
+                Generator = otherGenerator,
+                Store = o => o.QueryEmbeddingGenerator = otherGenerator,
+                Ingestion = o => o.Model = ChunkModelProfile.MiniLmL6V2Fp32,
+            });
+            var before = await Db.DumpAsync(other.Database);
+            var otherChunks = other.Services.GetRequiredService<EdgeVectorStore>().GetDynamicCollection(
+                "chunks", IngestionSchema.BuildDefinition(384, DistanceFunction.CosineDistance, true));
+            await Assert.ThrowsAsync<EdgeIngestionException>(async () =>
+                await otherChunks.SearchAsync("p0w1", 1, cancellationToken: Token).ToListAsync(Token).ConfigureAwait(true));
+            await Assert.ThrowsAsync<EdgeIngestionException>(() => other.Pipeline.RunAsync(source, cancellationToken: Token));
+            Assert.Equal(0, other.Generator.CallCount);
+            Assert.Equal(before, await Db.DumpAsync(other.Database));
+
+            var resumedGenerator = new RecordingEmbeddingGenerator();
+            using var resumed = await IntegrationHost.StartAsync(new()
+            {
+                Root = root,
+                Generator = resumedGenerator,
+                Store = o => o.QueryEmbeddingGenerator = resumedGenerator,
+            });
+            var resumedChunks = resumed.Services.GetRequiredService<EdgeVectorStore>().GetDynamicCollection(
+                "chunks", IngestionSchema.BuildDefinition(384, DistanceFunction.CosineDistance, true));
+            var partialHits = await resumedChunks.SearchAsync("p0w1", 1, cancellationToken: Token).ToListAsync(Token).ConfigureAwait(true);
+            Assert.Single(partialHits);
+            Assert.Equal("long.txt", IngestedChunk.FromRecord(partialHits[0].Record).DocumentId);
+            var run = await resumed.Pipeline.RunAsync(source, cancellationToken: Token);
+            Assert.Equal(Paragraphs - WindowSize, run.ChunksAdded);
+            Assert.Equal(WindowSize, run.ChunksUnchanged);
+        }
+        finally
+        {
+            IntegrationHost.DeleteRoot(root);
+        }
+    }
 
     /// <summary>
     /// The load-bearing claim of spec 9.5. Windows one and two commit, window three's upsert

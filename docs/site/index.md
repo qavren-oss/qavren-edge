@@ -8,8 +8,9 @@ title: On-device data and AI for .NET
 On-device data and AI for .NET MAUI and .NET 10: SQLite with `sqlite-vec`,
 ONNX Runtime embeddings, a `Microsoft.Extensions.VectorData` store, document
 ingestion, and local chat with retrieval-augmented generation. Everything runs
-in-process on the device. There is no service to call, nothing leaves the
-phone, and nothing is downloaded without the user's consent.
+in-process on the device. The embedding and chat APIs work with local models.
+Each has its own [explicit download approval](getting-started.md#upgrading-from-first-use-downloads).
+Low-level ONNX registrations have a separate `LocalOnly` setting.
 
 ## Install
 
@@ -29,6 +30,8 @@ suite's own version — add it with `--prerelease`.
 
 - [Getting started](getting-started.md): the whole stack composed once, then
   index, search and ask.
+- [Upgrading](upgrading.md): package combinations, explicit model provisioning,
+  rebuilding pre-identity indexes and rollback boundaries.
 - Guides: [hosting core and SQLite](../../foundation/README.md),
   [embeddings and the vector store](../../embeddings/README.md),
   [ingestion](../../ingestion/README.md), [chat and RAG](../../chat/README.md).
@@ -40,12 +43,18 @@ suite's own version — add it with `--prerelease`.
 
 ## Supported platforms
 
-| Adopting | Android | iOS / Mac Catalyst |
-|---|---|---|
-| SQLite and hosting only | 21 | 15.0 |
-| + embeddings, vector store, ingestion | 24 | 15.1 |
-| + chat | 24 | 15.4 |
+Managed-only packages (`Qavren.Edge.Core`, `Qavren.Edge.Sqlite`, `Qavren.Edge.VectorData`,
+`Qavren.Edge.Ingestion` with external generators, and `Qavren.Edge.Rag`) target `net10.0`.
+Platform minimums come from the native libraries your app adopts:
 
-Windows x64 and arm64, Linux x64 and arm64 and macOS arm64 are supported for
-plain .NET 10. Source, issues and releases:
-[github.com/qavren-oss/qavren-edge](https://github.com/qavren-oss/qavren-edge).
+| Adopting | Android | iOS / Mac Catalyst | Desktop .NET 10 RIDs |
+|---|---|---|---|
+| SQLite and hosting (`Qavren.Edge`, `Qavren.Edge.Maui`) | API 21 (`arm64-v8a`, `x86_64`, `armeabi-v7a`) | 15.0 | `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-arm64`, `osx-x64` |
+| + ONNX embeddings (`Qavren.Edge.Onnx`, `Embeddings.Onnx`, `Ingestion.Onnx`) | API 24 (`arm64-v8a`, `x86_64`, `armeabi-v7a`) | 15.1 | `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-arm64` (`osx-x64` fails at startup with 5006) |
+| + ONNX chat (`Qavren.Edge.Chat.Onnx`) | API 24 (`arm64-v8a`, `x86_64` only; `armeabi-v7a` fails at startup with 7004) | 15.4 | `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-arm64` |
+
+`Qavren.Edge.Maui` targets `net10.0-android`, `net10.0-ios`, `net10.0-maccatalyst` and
+`net10.0-windows10.0.19041.0`. Intel macOS (`osx-x64`) has native SQLite (`sqlite-vec` and
+SQLCipher) but no ONNX Runtime native library; Android `armeabi-v7a` has native SQLite and ONNX
+embeddings, while ONNX Runtime GenAI ships `arm64-v8a` and `x86_64` only. Source, issues and
+releases: [github.com/qavren-oss/qavren-edge](https://github.com/qavren-oss/qavren-edge).

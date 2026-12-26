@@ -63,10 +63,13 @@ internal sealed class FakeModelStore : IOnnxModelStore
 
 /// <summary>Sub-project 2's model paths, pointed at a temp directory.</summary>
 /// <param name="root">The root both properties hang off.</param>
-internal sealed class FakeModelPaths(string root) : IEdgeModelPaths
+internal sealed class FakeModelPaths(string root) : IEdgeModelPaths, IOnnxModelPathPreview
 {
     /// <inheritdoc />
-    public string Models => Ensure(Path.Combine(root, "models"));
+    public string Models => Ensure(ModelsPath);
+
+    /// <inheritdoc />
+    public string ModelsPath => Path.Combine(root, "models");
 
     /// <inheritdoc />
     public string OrtCache => Ensure(Path.Combine(root, "ort-cache"));

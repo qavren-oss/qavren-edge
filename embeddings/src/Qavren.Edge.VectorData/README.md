@@ -31,6 +31,12 @@ await foreach (var hit in notes.HybridSearchAsync("water damage", ["roof", "leak
     Console.WriteLine($"{hit.Record.Title} {hit.Score:F4}");
 ```
 
+For collections registered by `AddIngestion`, the DI store validates the
+embedding identity before vector search, hybrid search and upsert. Use the
+matching keyed store and query generator. Manually constructed stores and
+direct table access bypass this integration. Callers supplying raw vectors
+are responsible for their provenance.
+
 Distance functions: cosine, Euclidean and Manhattan (what `vec0` exposes). Collection-valued
 data properties and bit/int8 vectors are out of scope for v1.
 

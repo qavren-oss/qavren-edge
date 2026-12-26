@@ -206,8 +206,11 @@ public static class OnnxEdgeBuilderExtensions
     /// <summary>
     /// Startup order 220. Creates the session so the first real call pays neither graph optimisation
     /// nor a CoreML compile. Loads only - it runs no inference, because a batch needs a tokenizer and
-    /// a generator and both live in <c>Qavren.Edge.Embeddings.Onnx</c>. Off by default, because it
-    /// forces provisioning and spec 10 keeps that lazy.
+    /// a generator and both live in <c>Qavren.Edge.Embeddings.Onnx</c>. It follows the registered
+    /// model's <see cref="OnnxSessionOptions.LocalOnly"/> policy without changing it: a local-only
+    /// registration with no available local model fails with
+    /// <see cref="EdgeErrorCode.ModelNotProvisioned"/>, while a registration that permits
+    /// provisioning can use its configured sources. Off by default.
     /// </summary>
     /// <param name="builder">The Qavren.Edge builder.</param>
     /// <param name="modelId">The model to load.</param>
@@ -241,6 +244,11 @@ public static class OnnxEdgeBuilderExtensions
     /// <summary>
     /// Replaces <see cref="IEdgeModelPaths"/>. Tests point it at a temp directory.
     /// </summary>
+    /// <remarks>
+    /// If the application calls <see cref="IOnnxModelProvisioningStore.Plan(OnnxModelManifest)"/>,
+    /// the supplied paths must also implement <see cref="IOnnxModelPathPreview"/> so planning can
+    /// inspect the model root without invoking the directory-creating <see cref="IEdgeModelPaths.Models"/> getter.
+    /// </remarks>
     /// <param name="builder">The Qavren.Edge builder.</param>
     /// <param name="paths">The replacement.</param>
     /// <returns>The same builder.</returns>

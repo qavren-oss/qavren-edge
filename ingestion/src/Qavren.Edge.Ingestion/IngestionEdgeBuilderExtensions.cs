@@ -88,6 +88,7 @@ public static partial class IngestionEdgeBuilderExtensions
 
         // ---- 4. TryAdd everything else. Every registration is guarded, because SP2 has two paths
         //         that are not and SP3 must not add a third.
+        builder.Services.TryAddSingleton<IEdgeVectorCollectionGuard, IngestionCollectionGuard>();
         builder.Services.TryAddSingleton<IngestionRunControl>();
         builder.Services.TryAddSingleton<IIngestionPipeline>(sp => new IngestionPipeline(
             sp,

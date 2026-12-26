@@ -46,7 +46,8 @@ public sealed class IngestionTestHost : IDisposable
     public static ServiceProvider Build(
         Action<EdgeBuilder>? configure = null,
         Action<IServiceCollection>? configureServices = null,
-        string? root = null)
+        string? root = null,
+        bool pooling = true)
     {
         root ??= Path.Combine(Path.GetTempPath(), "qedge-ingestion-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -62,6 +63,7 @@ public sealed class IngestionTestHost : IDisposable
             {
                 o.DatabaseName = "test.db";
                 o.Directory = root;
+                o.Pooling = pooling;
             });
             configure?.Invoke(edge);
         });
@@ -97,7 +99,11 @@ public sealed class IngestionTestHost : IDisposable
                 edge.Services.AddSingleton<IChunkTokenizer>(new FakeChunkTokenizer());
                 edge.Services.AddSingleton<Microsoft.Extensions.AI.IEmbeddingGenerator<string, Microsoft.Extensions.AI.Embedding<float>>>(generator);
                 configureBeforeIngestion?.Invoke(edge);
-                edge.AddIngestion(migrationVersion, configureIngestion);
+                edge.AddIngestion(migrationVersion, o =>
+                {
+                    configureIngestion?.Invoke(o);
+                    o.Model = o.Model with { EmbeddingRevision = o.Model.EmbeddingRevision ?? "recording-v1" };
+                });
                 configure?.Invoke(edge);
             },
             services =>

@@ -94,23 +94,51 @@ Each leg writes its tables to the job summary and uploads
 
 ## Results
 
-Four ShortRun measurements: two taken locally on 2026-09-23, one per int8
-kernel class the suite runs on locally, and two taken by the hosted legs of
-`benchmarks.yml` on 2026-09-24
-([run 35952566540](https://github.com/qavren-oss/qavren-edge/actions/runs/35952566540)).
-Treat all four as rough. ShortRun keeps three iterations, and the error
-column BenchmarkDotNet reports (half the 99.9% confidence interval) is often
-as large as the mean — on the hosted legs it is frequently larger than the
-mean. Every row says whether it was measured. The two hosted tables follow
-the two local ones below.
+All measurements on this page are **desktop and CI host-only** numbers. None is
+a phone or tablet measurement, and speed benchmarks do not measure retrieval
+ranking quality; ranking quality is evaluated separately in the tier-3
+retrieval suite
+([`RealModelRetrievalTests.cs`](https://github.com/qavren-oss/qavren-edge/blob/main/ingestion/tests/Qavren.Edge.Ingestion.Tests/Tier3/RealModelRetrievalTests.cs)).
 
-### AMD Ryzen 7 5825U (x64, AVX2)
+First below is the 2026-12-26 post-issue-#36 rerun of `VectorSearchBenchmarks`
+on the local Windows Ryzen host. Below it are the four full-suite ShortRun
+tables from 2026-09-23 and 2026-09-24 (two local, one per int8 kernel class,
+and two from `benchmarks.yml`
+[run 35952566540](https://github.com/qavren-oss/qavren-edge/actions/runs/35952566540)).
+In all four 2026-09 tables, the **`HybridSearchAsync` + filter row is
+historical (measured before the issue #36 `+f.rowid` residual-predicate fix)**;
+those rows are retained with an inline label where the original dedicated Mac
+Mini or hosted runner instance is unavailable here. Treat every ShortRun table
+as indicative: three iterations yield wide 99.9% confidence intervals (`Error`
+is half the 99.9% CI).
 
-AMD Ryzen 7 5825U, Zen 3, AVX2 without VNNI, Windows 11, .NET 10.0.401,
-2026-09-23, ShortRun. One run of the command above with both models staged.
-The encode row comes from a re-run of that one class the same day, after a fix
-to the throughput column. Other builds were running on the machine during the
-run, so this table is noisier than the Apple one.
+### Post-issue-#36 vector search rerun — AMD Ryzen 7 5825U (host-only, x64, AVX2)
+
+Host-only rerun on `AMD Ryzen 7 5825U` (8 physical / 16 logical cores, Zen 3,
+`x86-64-v3`, `HardwareIntrinsics=AVX2+BMI1+BMI2+F16C+FMA+LZCNT+MOVBE`,
+`VectorSize=256`, no AVX-512 VNNI), Windows 11 (`10.0.26300.10253`), .NET SDK
+`10.0.401` / runtime `10.0.12`, BenchmarkDotNet `v0.15.8`, `2026-12-26`,
+baseline commit `94f8abd`, `Job=ShortRun` (`-c Release -f net10.0 -p:TargetFrameworks=net10.0 -- --filter "*VectorSearch*"`),
+10 000 records, top 10. Local report artifacts:
+`artifacts/benchmarks/results/Qavren.Edge.Benchmarks.VectorData.VectorSearchBenchmarks-report-{github.md,csv,full.json}`.
+
+| Method | Parameters | Mean | Error (half 99.9% CI) | StdDev | Managed allocated | Measured |
+|---|---|---:|---:|---:|---:|---|
+| `SearchAsync` | 10 000 records | 19.53 ms | ± 38.93 ms | 2.13 ms | 12.33 KB | yes (host) |
+| `SearchAsync` + filter | 10 000 records (`Category == "c3"`) | 15.53 ms | ± 15.76 ms | 0.86 ms | 13.71 KB | yes (host) |
+| `HybridSearchAsync` | 10 000 records, 2 keywords | 19.30 ms | ± 8.71 ms | 0.48 ms | 17.62 KB | yes (host) |
+| `HybridSearchAsync` + filter | 10 000 records (`Category == "c3"`), 2 keywords | 17.12 ms | ± 1.81 ms | 0.10 ms | 20.55 KB | yes (host, post-#36) |
+
+### AMD Ryzen 7 5825U (host-only, x64, AVX2 — 2026-09-23 baseline)
+
+Host-only run on AMD Ryzen 7 5825U, Zen 3, AVX2 without VNNI, Windows 11,
+.NET 10.0.401, 2026-09-23, ShortRun. One run of the full command above with
+both models staged. The encode row comes from a re-run of that one class the
+same day, after a fix to the throughput column. Other builds were running on
+the machine during the run, so this table is noisier than the Apple one. **Note:**
+the `HybridSearchAsync` + filter row in this table is **historical (pre-issue-#36)**;
+use the 2026-12-26 rerun table above for current filtered hybrid latency on
+this host.
 
 | Area | Benchmark | Parameters | Mean | Throughput | Measured |
 |---|---|---|---:|---:|---|
@@ -130,7 +158,7 @@ run, so this table is noisier than the Apple one.
 | Vector store | `SearchAsync` | 10 000 records | 11.5 ms | | yes |
 | Vector store | `SearchAsync` + filter | 10 000 records | 10.6 ms | | yes |
 | Vector store | `HybridSearchAsync` | 10 000 records | 29.3 ms | | yes |
-| Vector store | `HybridSearchAsync` + filter | 10 000 records | 104.1 ms | | yes |
+| Vector store | `HybridSearchAsync` + filter *(historical, pre-#36)* | 10 000 records | 104.1 ms | superseded by 17.12 ms rerun above | historical |
 | Ingestion | plain-text extraction | 200 documents | 37.7 ms | 5 300 docs/s | yes |
 | Ingestion | Markdown extraction | 200 documents | 42.1 ms | 4 700 docs/s | yes |
 | Ingestion | plain chunker | 200 documents | 137 ms | 1 460 docs/s | yes |
@@ -145,10 +173,13 @@ run, so this table is noisier than the Apple one.
 | Chat | Qwen3 0.6B int4, 120-token prompt, 1-token answer | | 939 ms | about 130 prompt tokens/s | yes |
 | Chat | Qwen3 0.6B int4, 120-token prompt, 64-token answer | | 2 402 ms | 43 decode tokens/s | yes |
 
-### Apple M4 (arm64, NEON)
+### Apple M4 (host-only, arm64, NEON — 2026-09-23 baseline)
 
-Apple M4 (Mac Mini, 16 GB), macOS 27.0, .NET 10.0.401, 2026-09-23, ShortRun.
-This is the NEON int8 class the product ships on. One run of the same command.
+Host-only run on Apple M4 (Mac Mini, 16 GB), macOS 27.0, .NET 10.0.401,
+2026-09-23, ShortRun. This is the NEON int8 kernel class Apple Silicon and ARM
+devices use, measured on a desktop Mac Mini rather than a phone. **Note:** the
+`HybridSearchAsync` + filter row below is **historical (pre-issue-#36)**; the
+Mac Mini was unavailable for the 2026-12-26 rerun.
 
 | Area | Benchmark | Parameters | Mean | Throughput | Measured |
 |---|---|---|---:|---:|---|
@@ -168,7 +199,7 @@ This is the NEON int8 class the product ships on. One run of the same command.
 | Vector store | `SearchAsync` | 10 000 records | 3.68 ms | | yes |
 | Vector store | `SearchAsync` + filter | 10 000 records | 2.14 ms | | yes |
 | Vector store | `HybridSearchAsync` | 10 000 records | 4.29 ms | | yes |
-| Vector store | `HybridSearchAsync` + filter | 10 000 records | 14.1 ms | | yes |
+| Vector store | `HybridSearchAsync` + filter *(historical, pre-#36)* | 10 000 records | 14.1 ms | pre-issue-#36; machine unavailable | historical |
 | Ingestion | plain-text extraction | 200 documents | 16.3 ms | 12 300 docs/s | yes |
 | Ingestion | Markdown extraction | 200 documents | 23.3 ms | 8 600 docs/s | yes |
 | Ingestion | plain chunker | 200 documents | 65.3 ms | 3 060 docs/s | yes |
@@ -185,14 +216,15 @@ This is the NEON int8 class the product ships on. One run of the same command.
 
 The chat rows come from a second run of the chat class alone, a few minutes after the rest. The model finished staging on the Mini only after the main run had started.
 
-### GitHub-hosted ubuntu-24.04 (AMD EPYC 9V74, x64, AVX2)
+### GitHub-hosted ubuntu-24.04 (host-only, AMD EPYC 9V74, x64, AVX2 — 2026-09-24 baseline)
 
-AMD EPYC 9V74 2.87GHz, Ubuntu 24.04.5 LTS, 4 logical / 2 physical cores,
-.NET 10.0.401 SDK / 10.0.12 runtime, 2026-09-24, ShortRun, run
+Host-only CI run on AMD EPYC 9V74 2.87GHz, Ubuntu 24.04.5 LTS, 4 logical / 2
+physical cores, .NET 10.0.401 SDK / 10.0.12 runtime, 2026-09-24, ShortRun, run
 [35952566540](https://github.com/qavren-oss/qavren-edge/actions/runs/35952566540).
 The workflow reported this leg's int8 kernel flags as `avx2` (AVX2 without
 VNNI, the same class as the Ryzen above). A GitHub-hosted runner is shared
 hardware, not a dedicated machine, so treat these numbers as indicative.
+**Note:** the `HybridSearchAsync` + filter row below is **historical (pre-issue-#36)**.
 
 | Area | Benchmark | Parameters | Mean | Throughput | Measured |
 |---|---|---|---:|---:|---|
@@ -212,7 +244,7 @@ hardware, not a dedicated machine, so treat these numbers as indicative.
 | Vector store | `SearchAsync` | 10 000 records | 8.47 ms | | yes |
 | Vector store | `SearchAsync` + filter | 10 000 records | 4.96 ms | | yes |
 | Vector store | `HybridSearchAsync` | 10 000 records | 9.35 ms | | yes |
-| Vector store | `HybridSearchAsync` + filter | 10 000 records | 29.1 ms | | yes |
+| Vector store | `HybridSearchAsync` + filter *(historical, pre-#36)* | 10 000 records | 29.1 ms | pre-issue-#36 hosted run | historical |
 | Ingestion | plain-text extraction | 200 documents | 4.9 ms | 41 200 docs/s | yes |
 | Ingestion | Markdown extraction | 200 documents | 8.3 ms | 24 000 docs/s | yes |
 | Ingestion | plain chunker | 200 documents | 129.8 ms | 1 540 docs/s | yes |
@@ -227,13 +259,14 @@ hardware, not a dedicated machine, so treat these numbers as indicative.
 | Chat | Qwen3 0.6B int4, 120-token prompt, 1-token answer | | 1 013 ms | about 120 prompt tokens/s | yes |
 | Chat | Qwen3 0.6B int4, 120-token prompt, 64-token answer | | 2 265 ms | 50 decode tokens/s | yes |
 
-### GitHub-hosted macos-15 (Apple M1 virtual, arm64, NEON)
+### GitHub-hosted macos-15 (host-only, Apple M1 virtual, arm64, NEON — 2026-09-24 baseline)
 
-Apple M1 (Virtual), macOS Sequoia 15.7.9, 3 logical / 3 physical cores,
-.NET 10.0.401 SDK / 10.0.12 runtime, 2026-09-24, ShortRun, run
+Host-only CI run on Apple M1 (Virtual), macOS Sequoia 15.7.9, 3 logical / 3
+physical cores, .NET 10.0.401 SDK / 10.0.12 runtime, 2026-09-24, ShortRun, run
 [35952566540](https://github.com/qavren-oss/qavren-edge/actions/runs/35952566540).
 This is a virtualized M1 with 3 cores on shared GitHub-hosted hardware, not
-the dedicated M4 above, so treat these numbers as indicative.
+the dedicated M4 above, so treat these numbers as indicative. **Note:** the
+`HybridSearchAsync` + filter row below is **historical (pre-issue-#36)**.
 
 | Area | Benchmark | Parameters | Mean | Throughput | Measured |
 |---|---|---|---:|---:|---|
@@ -253,7 +286,7 @@ the dedicated M4 above, so treat these numbers as indicative.
 | Vector store | `SearchAsync` | 10 000 records | 8.98 ms | | yes |
 | Vector store | `SearchAsync` + filter | 10 000 records | 5.09 ms | | yes |
 | Vector store | `HybridSearchAsync` | 10 000 records | 9.99 ms | | yes |
-| Vector store | `HybridSearchAsync` + filter | 10 000 records | 26.9 ms | | yes |
+| Vector store | `HybridSearchAsync` + filter *(historical, pre-#36)* | 10 000 records | 26.9 ms | pre-issue-#36 hosted run | historical |
 | Ingestion | plain-text extraction | 200 documents | 43.4 ms | 4 600 docs/s | yes |
 | Ingestion | Markdown extraction | 200 documents | 49.5 ms | 4 000 docs/s | yes |
 | Ingestion | plain chunker | 200 documents | 168.3 ms | 1 190 docs/s | yes |
@@ -278,15 +311,14 @@ the dedicated M4 above, so treat these numbers as indicative.
 - **KNN cost is linear.** Past 10 000 rows a query scans about 2.6 million
   384-dimension rows per second on the M4 and about 0.8 million on the Ryzen.
   At 100 000 rows that is 39 ms and 116 to 122 ms per query.
-- **The filter makes hybrid search slower.** On both machines a LINQ filter
-  leaves `SearchAsync` no slower (on the M4 it is faster), but it makes
-  `HybridSearchAsync` 3.3 to 3.6 times slower: 14.1 ms against 4.3 ms on the
-  M4, and 104 ms against 29 ms on the Ryzen. Fixed after these tables were
-  measured (issue #36): the keyword lane's filter was offered to FTS5 as a
-  rowid constraint, so SQLite re-ran the whole `MATCH` once per filtered row.
-  With the filter kept as a residual predicate, the Ryzen ShortRun measures
-  10.8 ms filtered against 12.6 ms unfiltered. The tables above predate the
-  fix.
+- **Filtered hybrid search (issue #36 fix).** In the historical 2026-09-23/24
+  tables, a LINQ filter left `SearchAsync` faster or unchanged while making
+  `HybridSearchAsync` 2.7 to 3.6 times slower (`14.1 ms` vs `4.29 ms` on M4,
+  `104.1 ms` vs `29.3 ms` on Ryzen), because the keyword lane's filter was
+  pushed as an FTS5 rowid lookup and SQLite re-evaluated `MATCH` per candidate
+  row. Issue #36 kept `+f.rowid` as a residual predicate. On the 2026-12-26
+  Ryzen 7 5825U rerun (`94f8abd`), `HybridSearchAsync` + filter measures
+  `17.12 ms ± 1.81 ms` against `19.30 ms ± 8.71 ms` unfiltered (`0.88x` ratio).
 - **The token-window chunker costs 3.5 to 6 times** as much as the plain and
   heading chunkers on the same documents.
 - **Encoder batching.** Throughput peaks at batch 8 on both machines: 424

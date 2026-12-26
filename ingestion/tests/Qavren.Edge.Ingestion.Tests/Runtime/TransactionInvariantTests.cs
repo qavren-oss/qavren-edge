@@ -30,7 +30,11 @@ public sealed class TransactionInvariantTests
             edge.Services.AddSingleton<IChunkTokenizer>(new FakeChunkTokenizer());
             edge.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(
                 new RecordingEmbeddingGenerator());
-            edge.AddIngestion(1, o => o.RepairOrdinals = repairOrdinals);
+            edge.AddIngestion(1, o =>
+            {
+                o.RepairOrdinals = repairOrdinals;
+                o.Model = o.Model with { EmbeddingRevision = "recording-v1" };
+            });
             edge.Services.AddSingleton<IEdgeDatabase>(sp =>
             {
                 spy = new SpyEdgeDatabase(sp.GetRequiredKeyedService<IEdgeDatabase>("(default)"));
@@ -67,7 +71,7 @@ public sealed class TransactionInvariantTests
             edge.Services.AddSingleton<IChunkTokenizer>(new FakeChunkTokenizer());
             edge.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(
                 new RecordingEmbeddingGenerator());
-            edge.AddIngestion(1);
+            edge.AddIngestion(1, o => o.Model = o.Model with { EmbeddingRevision = "recording-v1" });
             edge.Services.AddSingleton<IEdgeDatabase>(sp =>
             {
                 spy = new SpyEdgeDatabase(sp.GetRequiredKeyedService<IEdgeDatabase>("(default)"));

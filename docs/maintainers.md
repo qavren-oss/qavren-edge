@@ -192,21 +192,30 @@ package must not depend on a prerelease one); with the suffix target it packs
 - `foundation/tools/ci-checks/assert-workflows.py` pins all of the above and
   fails when a workflow drifts. Run it locally after any workflow edit.
 - `foundation/tools/ci-checks/assert-packages.ps1` opens every packed
-  `.nupkg` and checks icon, README, MIT licence and area tags. The Windows
-  pack lane runs it on every PR.
+  `.nupkg`, checks icon, README, MIT licence and area tags, and reconciles
+  `docs/site/api/index.md` and `docs/site/api-maui/index.md` against the public
+  namespaces exported by the packed assemblies, documented dependency versions
+  in `README.md` and `THIRD-PARTY-NOTICES.md` against packed `.nuspec`
+  dependencies, and required sample/upgrade guide links. The Windows pack lane
+  runs it on every PR.
 - The Windows pack lane also re-packs the solution under
   `-p:MinVerVersionOverride=9.9.9` into `artifacts/packages-stable` and runs
   `assert-packages.ps1 -StableOverride 9.9.9` against it, proving a stable
   release tag will not fail `NU5104` (see "DataIngestion stays prerelease"
   above).
 
-Local gate before a PR that touches packaging or workflows:
+Local gate before a PR that touches packaging, documentation or workflows:
 
 ```
+dotnet tool restore
 dotnet restore QavrenEdge.slnx
 dotnet build QavrenEdge.slnx -c Release
 dotnet pack QavrenEdge.slnx -c Release -o artifacts/packages
-pwsh foundation/tools/ci-checks/assert-packages.ps1
+pwsh foundation/tools/ci-checks/assert-packages.ps1 -PackagesDir artifacts/packages
+dotnet pack QavrenEdge.slnx -c Release -o artifacts/packages-stable -p:MinVerVersionOverride=9.9.9
+pwsh foundation/tools/ci-checks/assert-packages.ps1 -PackagesDir artifacts/packages-stable -StableOverride 9.9.9
+dotnet docfx metadata docs/site/docfx.maui.json
+dotnet docfx docs/site/docfx.json --warningsAsErrors
 python foundation/tools/ci-checks/assert-workflows.py
 dotnet format QavrenEdge.slnx --verify-no-changes --no-restore
 ```
@@ -214,6 +223,48 @@ dotnet format QavrenEdge.slnx --verify-no-changes --no-restore
 `dotnet run -p:TargetFrameworks=net10.0` on a test project re-restores the
 projects it references for that single TFM; run `dotnet restore` on the
 solution again before `dotnet format`, or it reports `IDE0005` on every file.
+
+## Documentation facts and evidence refresh
+
+Never maintain parallel version lists in prose or scripts. Each published fact
+has one authoritative source in the tree:
+
+| Published fact | Authoritative source | Automated check |
+|---|---|---|
+| Package count, package IDs, TFMs and NuGet dependency versions | `src/*/*.csproj`, `Directory.Packages.props` and packed `.nupkg` `.nuspec` files | `assert-packages.ps1` (against `README.md` and `THIRD-PARTY-NOTICES.md`) |
+| Native SQLite, `sqlite-vec`, SQLCipher and LibTomCrypt versions | `foundation/native/versions.json` and `ISqliteNativeProvider.Describe()` | `Qavren.Edge.Provider.Tests`, `Qavren.Edge.Sqlite.Tests`, `Qavren.Edge.Sqlite.Cipher.Tests` |
+| Public namespace-to-package mappings | Packed `.dll` metadata inside `artifacts/packages/*.nupkg` and generated DocFX `.yml` UIDs | `assert-packages.ps1` and `dotnet docfx docs/site/docfx.json --warningsAsErrors` |
+| OS minimums, RIDs and Android ABIs | `<SupportedOSPlatformVersion>` in `src/*/*.csproj`, `ExecutionProviderPolicyResolver` (`5006`), `GenAiRuntimeSupport` (`7004`) | `ci.yml` managed-asset assertions and startup unit tests |
+| Error codes and ranges | `foundation/src/Qavren.Edge.Core/EdgeErrorCode.cs` and `foundation/docs/errors.md` | `Qavren.Edge.Core.Tests` error-range assertions and DocFX link checks |
+| Committed vs external ingestion test fixtures | `ingestion/tests/fixtures/manifest.json` and `ingestion/tests/fixtures/realworld-corpus.json` | `FixtureDriftTests`, `RealWorldCorpusManifestTests`, `RealWorldCorpusCoverageTests` |
+| Sample guide and consumer upgrade links | `foundation/samples/Qavren.Edge.Sample/README.md`, `docs/site/upgrading.md`, `docs/site/toc.yml`, `docs/site/docfx.json` | `assert-packages.ps1` and `dotnet docfx docs/site/docfx.json --warningsAsErrors` |
+
+### Refreshing benchmark and upgrade evidence
+
+1. **Performance changes:** When a change modifies SQL query shape, indexing,
+   chunking, tokenization, session setup or native pins, rerun the affected
+   BenchmarkDotNet filter locally (`dotnet run --project benchmarks/Qavren.Edge.Benchmarks -c Release -f net10.0 -p:TargetFrameworks=net10.0 -- --filter '*Target*'`)
+   or dispatch `benchmarks.yml` on comparable hardware. Record the commit SHA,
+   date, OS, SDK/runtime, CPU and SIMD/int8 kernel flags, job configuration
+   (`ShortRun` vs `--full`), mean and BenchmarkDotNet error bar (half the 99.9%
+   confidence interval) from `artifacts/benchmarks/results/`. State whether a
+   result was measured on a desktop/CI host or on a physical mobile device.
+2. **Historical exceptions:** Keep a historical table or row in
+   `docs/site/benchmarks.md` only when the original dedicated machine or runner
+   image is unavailable for a matched rerun. Label the table or row historical
+   at the point of use (naming the pre-fix date/revision and the superseding
+   fix) and publish a current rerun from an available host beside it. Never
+   leave an unlabelled pre-fix measurement in an active table.
+3. **Consumer upgrade rehearsals:** Before cutting a release that changes
+   startup, storage, model markers or migrations, rehearse an upgrade in a
+   disposable consumer outside the repository using the previous release's
+   packages and locally packed candidate packages (`artifacts/packages`) from
+   separate feeds. Back up the original database and any SQLCipher key before
+   running upgraded migrations, verify existing searches, compatibility guards
+   and recovery steps, and confirm restoring the backup works when downgrade is
+   unsupported.
+4. **Generated site output:** Leave `docs/site/_site/`,
+   `docs/site/api/reference/` and `docs/site/api-maui/reference/` untracked.
 
 ## Docs site
 

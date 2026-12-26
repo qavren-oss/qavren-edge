@@ -58,7 +58,7 @@ public class IngestionBenchmarks
             edge.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(generator);
             edge.UseChunkTokenizer(_ => EdgeTokenCounter.CreateWordPiece(
                 new MemoryStream(vocabulary, writable: false), ChunkModelProfile.MiniLmL6V2Int8.MaxSequenceLength));
-            edge.AddIngestion(1, o => o.Model = ChunkModelProfile.MiniLmL6V2Int8);
+            edge.AddIngestion(1, o => o.Model = ChunkModelProfile.MiniLmL6V2Int8 with { EmbeddingRevision = "benchmark-v1" });
         });
 
         _pipeline = _host.Services.GetRequiredService<IIngestionPipeline>();

@@ -319,6 +319,9 @@ public class EdgeVectorStoreCollection<TKey, TRecord>
             return;
         }
 
+        await ValidateWriterAsync(Model.VectorProperty.EmbeddingGenerator ?? _options.EmbeddingGenerator, cancellationToken)
+            .ConfigureAwait(false);
+
         var vectors = await ResolveVectorsAsync(materialised, cancellationToken).ConfigureAwait(false);
 
         var upsertSql = Schema.BuildUpsertSql();
@@ -871,6 +874,11 @@ public class EdgeVectorStoreCollection<TKey, TRecord>
         var includeVectors = options?.IncludeVectors ?? false;
         AssertVectorsReadable(includeVectors);
 
+        if (!await CanSearchAsync(searchValue, cancellationToken).ConfigureAwait(false))
+        {
+            return [];
+        }
+
         var query = await ResolveSearchVectorAsync(searchValue, cancellationToken).ConfigureAwait(false);
         var translation = options?.Filter is { } filter ? new EdgeFilterTranslator().Translate(filter, Model) : null;
 
@@ -955,6 +963,11 @@ public class EdgeVectorStoreCollection<TKey, TRecord>
 
         var includeVectors = options?.IncludeVectors ?? false;
         AssertVectorsReadable(includeVectors);
+
+        if (!await CanSearchAsync(searchValue, cancellationToken).ConfigureAwait(false))
+        {
+            return [];
+        }
 
         var query = await ResolveSearchVectorAsync(searchValue, cancellationToken).ConfigureAwait(false);
         var translation = options?.Filter is { } filter ? new EdgeFilterTranslator().Translate(filter, Model) : null;
@@ -1069,6 +1082,32 @@ public class EdgeVectorStoreCollection<TKey, TRecord>
                 throw Wrap(operation, ex);
             }
         }
+    }
+
+    /// <summary>Check the actual generator before producing vectors outside the collection.</summary>
+    /// <param name="generator">The document generator, or null for supplied vectors.</param>
+    /// <param name="cancellationToken">Cancels validation.</param>
+    /// <returns>A task that completes when the generator is accepted.</returns>
+    public async ValueTask ValidateWriterAsync(IEmbeddingGenerator? generator, CancellationToken cancellationToken = default)
+    {
+        if (_options.Guard is { } guard)
+        {
+            await guard.ValidateAsync(_database, Schema, Model.VectorProperty.DistanceFunction ?? MEVD.DistanceFunction.CosineDistance,
+                generator, true, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private ValueTask<bool> CanSearchAsync(object? value, CancellationToken ct)
+    {
+        if (_options.Guard is not { } guard)
+        {
+            return ValueTask.FromResult(true);
+        }
+
+        var generator = value is string && _options.QueryEmbeddingGenerator is IEmbeddingGenerator<string, Embedding<float>> query
+            ? query : Model.VectorProperty.EmbeddingGenerator ?? _options.EmbeddingGenerator;
+        return guard.ValidateAsync(_database, Schema, Model.VectorProperty.DistanceFunction ?? MEVD.DistanceFunction.CosineDistance,
+            RecordMapper.TryGetVector(value, out _) ? null : generator, false, ct);
     }
 
     private async Task<ReadOnlyMemory<float>> ResolveSearchVectorAsync(

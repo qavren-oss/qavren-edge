@@ -114,6 +114,35 @@ public class HttpModelSourceTests : IDisposable
     }
 
     [Fact]
+    public async Task ExplicitApprovalResumesAfterRestartAndDenialLeavesPartialBytesAlone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        const int Prefix = 12;
+        var manifest = Manifest();
+        using var handler = new QueuedHandler(_ => Partial(Body[Prefix..], Prefix, Body.Length));
+        var source = Source(handler);
+        var policy = new HttpOnnxModelSourceOptions { AllowDownload = false };
+        await File.WriteAllBytesAsync(PartPath(), Body[..Prefix], ct);
+        using (var disabled = new OnnxModelStore(_paths, [source], NullLogger<OnnxModelStore>.Instance, Options.Create(policy)))
+        {
+            var plan = disabled.Plan(manifest);
+            Assert.Equal(Prefix, plan.PartialBytes);
+            Assert.Equal(Body.Length - Prefix, plan.BytesToTransfer);
+            await Assert.ThrowsAsync<EdgeModelProvisioningException>(() =>
+                disabled.ProvisionAsync(manifest, plan, cancellationToken: ct).AsTask());
+            Assert.False(disabled.IsProvisioned(manifest));
+            Assert.Empty(handler.Requests);
+        }
+
+        using var restarted = new OnnxModelStore(_paths, [source], NullLogger<OnnxModelStore>.Instance);
+        var progress = new SyncProgress();
+        await restarted.ProvisionAsync(manifest, restarted.Plan(manifest), progress, ct);
+        Assert.Equal(Prefix, Assert.Single(handler.Requests).Headers.Range?.Ranges.Single().From);
+        Assert.Contains(progress.Reports, p => p.Resumed);
+        Assert.True(restarted.Plan(manifest).IsProvisioned);
+    }
+
+    [Fact]
     public async Task A206ResumesFromThePartialFileAndReportsResumedProgress()
     {
         const int Prefix = 12;

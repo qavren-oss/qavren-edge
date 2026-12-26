@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Qavren.Edge.Onnx.Internal;
 
@@ -166,7 +167,7 @@ internal sealed partial class ModelMarkerJsonContext : JsonSerializerContext;
 /// Spec 6.3's store. Owns the layout, the marker, the per-model provisioning lock and the CoreML
 /// cache purge; the sources own nothing but the bytes.
 /// </summary>
-internal sealed class OnnxModelStore : IOnnxModelStore, IDisposable
+internal sealed class OnnxModelStore : IOnnxModelProvisioningStore, IDisposable
 {
     private static readonly Action<ILogger, string, string, long, Exception?> s_provisioned =
         LoggerMessage.Define<string, string, long>(
@@ -180,6 +181,8 @@ internal sealed class OnnxModelStore : IOnnxModelStore, IDisposable
             new EventId(EdgeAiEventIds.OrtCachePurged, nameof(EdgeAiEventIds.OrtCachePurged)),
             "Purged the ORT cache subtree for model {ModelId} at {Directory}.");
 
+    private readonly HttpOnnxModelSourceOptions _http;
+    internal Func<string, long?> FreeSpace { get; init; } = OnnxModelLayout.FreeSpace;
     private readonly IEdgeModelPaths _paths;
     private readonly IOnnxModelSource[] _sources;
     private readonly ILogger<OnnxModelStore> _logger;
@@ -194,15 +197,18 @@ internal sealed class OnnxModelStore : IOnnxModelStore, IDisposable
     /// called before the source a consumer actually wants probed first.
     /// </param>
     /// <param name="logger">The logger.</param>
+    /// <param name="http">Shared download switch and disk margin.</param>
     public OnnxModelStore(
         IEdgeModelPaths paths,
         IEnumerable<IOnnxModelSource> sources,
-        ILogger<OnnxModelStore> logger)
+        ILogger<OnnxModelStore> logger,
+        IOptions<HttpOnnxModelSourceOptions>? http = null)
     {
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentNullException.ThrowIfNull(sources);
         ArgumentNullException.ThrowIfNull(logger);
 
+        _http = http?.Value ?? new HttpOnnxModelSourceOptions();
         _paths = paths;
         _logger = logger;
 
@@ -232,16 +238,98 @@ internal sealed class OnnxModelStore : IOnnxModelStore, IDisposable
     {
         ArgumentNullException.ThrowIfNull(manifest);
 
-        var directory = OnnxModelLayout.DirectoryFor(_paths.Models, manifest);
-        return File.Exists(Path.Combine(directory, OnnxModelLayout.MarkerFileName)) &&
-               OnnxModelLayout.LengthsMatch(directory, manifest);
+        return Ready(OnnxModelLayout.DirectoryFor(_paths.Models, manifest), manifest);
+    }
+
+    private static bool Ready(string directory, OnnxModelManifest manifest)
+    {
+        var path = Path.Combine(directory, OnnxModelLayout.MarkerFileName);
+        if (!File.Exists(path) || !OnnxModelLayout.LengthsMatch(directory, manifest))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var stream = File.OpenRead(path);
+            var marker = JsonSerializer.Deserialize(stream, ModelMarkerJsonContext.Default.ModelMarker);
+            return marker?.ModelId == manifest.ModelId && marker?.GraphFile == manifest.GraphFile
+                && marker?.Files is { } files && files.Count == manifest.Files.Count
+                && files.Select(static f => f is null ? null : new OnnxModelFile(f.RelativePath, f.Role, f.SizeBytes, f.Sha256))
+                    .SequenceEqual(manifest.Files);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException)
+        {
+            return false;
+        }
     }
 
     /// <inheritdoc />
-    public async ValueTask<ProvisionedModel> EnsureAsync(
+    public OnnxModelPlan Plan(OnnxModelManifest manifest)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        if (_paths is not IOnnxModelPathPreview preview)
+        {
+            throw new NotSupportedException(
+                $"Planning requires {_paths.GetType().Name} to implement {nameof(IOnnxModelPathPreview)}. " +
+                $"Its {nameof(IEdgeModelPaths.Models)} getter creates directories and cannot be used for a read-only plan.");
+        }
+
+        var snapshot = manifest with { Files = Array.AsReadOnly(manifest.Files.ToArray()) };
+        return Inspect(snapshot, preview.ModelsPath);
+    }
+
+    private OnnxModelPlan Inspect(OnnxModelManifest manifest, string root)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(_http.FreeDiskMarginBytes);
+        var directory = OnnxModelLayout.DirectoryFor(root, manifest);
+        var ready = Ready(directory, manifest);
+        long complete = 0, partial = 0;
+        if (!ready)
+        {
+            foreach (var file in manifest.Files)
+            {
+                var path = OnnxModelLayout.FilePath(directory, file.RelativePath);
+                var placed = new FileInfo(path);
+                var staged = new FileInfo(OnnxModelLayout.PartPath(path));
+                if (placed.Exists && placed.Length == file.SizeBytes)
+                {
+                    complete += file.SizeBytes;
+                }
+                else if (staged.Exists && staged.Length <= file.SizeBytes)
+                {
+                    partial += staged.Length;
+                }
+            }
+        }
+
+        return new OnnxModelPlan(manifest, ready, complete, partial,
+            FreeSpace(directory), _http.FreeDiskMarginBytes);
+    }
+
+    /// <inheritdoc />
+    public ValueTask<ProvisionedModel> EnsureAsync(
         OnnxModelManifest manifest,
         IProgress<ModelProvisioningProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ResolveAsync(manifest, false, null, progress, cancellationToken);
+
+    /// <inheritdoc />
+    public ValueTask<ProvisionedModel> ResolveLocalAsync(OnnxModelManifest manifest, CancellationToken cancellationToken = default) =>
+        ResolveAsync(manifest, true, null, null, cancellationToken);
+
+    /// <inheritdoc />
+    public ValueTask<ProvisionedModel> ProvisionAsync(
+        OnnxModelManifest manifest, OnnxModelPlan approved,
+        IProgress<ModelProvisioningProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(approved);
+        return ResolveAsync(manifest, false, approved, progress, cancellationToken);
+    }
+
+    private async ValueTask<ProvisionedModel> ResolveAsync(
+        OnnxModelManifest manifest, bool localOnly, OnnxModelPlan? approved,
+        IProgress<ModelProvisioningProgress>? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(manifest);
 
@@ -249,22 +337,27 @@ internal sealed class OnnxModelStore : IOnnxModelStore, IDisposable
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var directory = OnnxModelLayout.DirectoryFor(_paths.Models, manifest);
-
-            if (_provisioned.TryGetValue(manifest.ModelId, out var cached) &&
-                string.Equals(cached.Directory, directory, StringComparison.Ordinal) &&
-                OnnxModelLayout.LengthsMatch(directory, manifest))
+            if (approved is not null)
             {
-                return cached;
+                manifest = manifest with { Files = Array.AsReadOnly(manifest.Files.ToArray()) };
+                if (!OnnxModelPlan.Matches(manifest, approved.Manifest))
+                {
+                    throw new EdgeModelProvisioningException(EdgeErrorCode.ModelNotProvisioned,
+                        manifest.ModelId, manifest.GraphFile, "The approved manifest changed. Request a new plan.");
+                }
             }
 
+            var directory = OnnxModelLayout.DirectoryFor(_paths.Models, manifest);
             var started = Stopwatch.GetTimestamp();
-
-            // The fast path. Full re-hashing on every launch is a startup tax paid for a case the
-            // provisioning-time verify already covers.
-            if (File.Exists(Path.Combine(directory, OnnxModelLayout.MarkerFileName)) &&
-                OnnxModelLayout.LengthsMatch(directory, manifest))
+            if (Ready(directory, manifest))
             {
+                if (_provisioned.TryGetValue(manifest.ModelId, out var cached) && cached.Directory == directory
+                    && cached.GraphSha256 == OnnxModelLayout.Graph(manifest).Sha256
+                    && cached.Files.Keys.SequenceEqual(manifest.Files.Select(static f => f.RelativePath)))
+                {
+                    return cached;
+                }
+
                 var present = new ProvisionedModel(
                     manifest.ModelId,
                     directory,
@@ -283,18 +376,24 @@ internal sealed class OnnxModelStore : IOnnxModelStore, IDisposable
             // the ones already copied.
             _ = OnnxModelLayout.Resolve(directory, manifest);
 
-            PurgeStaleRevisions(manifest);
-
-            // The marker says "every file here was verified". From this line until the new one is
-            // written that is no longer known, and a source that fails halfway must not leave the
-            // old claim standing over whatever it managed to write.
-            var staleMarker = Path.Combine(directory, OnnxModelLayout.MarkerFileName);
-            if (File.Exists(staleMarker))
+            if (approved is not null)
             {
-                File.Delete(staleMarker);
+                var current = Inspect(manifest, _paths.Models);
+                if (!current.FitsOnDisk)
+                {
+                    throw new EdgeModelProvisioningException(EdgeErrorCode.ModelInsufficientDiskSpace,
+                        manifest.ModelId, manifest.GraphFile, "Insufficient free space for the model and safety margin.")
+                    {
+                        ExpectedBytes = current.BytesToTransfer,
+                        ActualBytes = current.FreeDiskBytes,
+                    };
+                }
+
+                localOnly = !_http.AllowDownload;
             }
 
-            var model = await ProvisionAsync(manifest, directory, progress, cancellationToken).ConfigureAwait(false);
+            var model = await ProvisionAsync(manifest, directory, localOnly, progress, cancellationToken).ConfigureAwait(false);
+            PurgeStaleRevisions(manifest);
             await WriteMarkerAsync(directory, manifest, model, cancellationToken).ConfigureAwait(false);
 
             _provisioned[manifest.ModelId] = model;
@@ -355,20 +454,31 @@ internal sealed class OnnxModelStore : IOnnxModelStore, IDisposable
         _gates.Clear();
     }
 
+    private static EdgeModelProvisioningException Missing(OnnxModelManifest manifest) =>
+        new(EdgeErrorCode.ModelNotProvisioned, manifest.ModelId, manifest.GraphFile,
+            "Model unavailable locally. Approve a provisioning plan or supply verified local files.");
+
     private async ValueTask<ProvisionedModel> ProvisionAsync(
         OnnxModelManifest manifest,
         string directory,
+        bool localOnly,
         IProgress<ModelProvisioningProgress>? progress,
         CancellationToken cancellationToken)
     {
-        Directory.CreateDirectory(directory);
-
         EdgeModelProvisioningException? first = null;
         foreach (var source in _sources)
         {
-            if (!source.CanProvide(manifest))
+            if ((localOnly && source is not ILocalOnnxModelSource) || !source.CanProvide(manifest))
             {
                 continue;
+            }
+
+            if (first is null)
+            {
+                // Invalidate the old claim only when a source is about to write.
+                _provisioned.TryRemove(manifest.ModelId, out _);
+                Directory.CreateDirectory(directory);
+                File.Delete(Path.Combine(directory, OnnxModelLayout.MarkerFileName));
             }
 
             try
@@ -384,13 +494,7 @@ internal sealed class OnnxModelStore : IOnnxModelStore, IDisposable
             }
         }
 
-        throw first ?? new EdgeModelProvisioningException(
-            EdgeErrorCode.ModelNotProvisioned,
-            manifest.ModelId,
-            manifest.GraphFile,
-            $"No registered model source can provide '{manifest.ModelId}'. Register one with " +
-            "AddHuggingFaceModelSource, AddBundledModelSource or AddModelSource, or place the files " +
-            $"under the model root yourself at '{directory}'.");
+        throw first ?? Missing(manifest);
     }
 
     private void PurgeStaleRevisions(OnnxModelManifest manifest)
@@ -476,14 +580,22 @@ internal sealed class OnnxModelStore : IOnnxModelStore, IDisposable
         };
 
         var path = Path.Combine(directory, OnnxModelLayout.MarkerFileName);
-        var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 4096, useAsync: true);
-        await using (stream.ConfigureAwait(false))
+        var staging = OnnxModelLayout.PartPath(path);
+        try
         {
-            await JsonSerializer.SerializeAsync(
-                stream,
-                marker,
-                ModelMarkerJsonContext.Default.ModelMarker,
-                cancellationToken).ConfigureAwait(false);
+            var stream = new FileStream(staging, FileMode.Create, FileAccess.Write, FileShare.None, 4096, useAsync: true);
+            await using (stream.ConfigureAwait(false))
+            {
+                await JsonSerializer.SerializeAsync(
+                    stream, marker, ModelMarkerJsonContext.Default.ModelMarker, cancellationToken).ConfigureAwait(false);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(staging, path, overwrite: true);
+        }
+        finally
+        {
+            File.Delete(staging);
         }
     }
 }

@@ -68,6 +68,10 @@ public sealed class PipelineStartupTests
             edge.Services.AddSingleton<IChunkTokenizer>(new FakeChunkTokenizer());
             edge.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(
                 new RecordingEmbeddingGenerator());
-            edge.AddIngestion(1, configureIngestion);
+            edge.AddIngestion(1, o =>
+            {
+                o.Model = o.Model with { EmbeddingRevision = "recording-v1" };
+                configureIngestion?.Invoke(o);
+            });
         });
 }

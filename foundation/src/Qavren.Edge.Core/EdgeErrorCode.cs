@@ -94,8 +94,11 @@ public enum EdgeErrorCode
     /// <remarks>Register the model before requesting it; check for a typo'd model or preset id.</remarks>
     ModelNotRegistered = 5051,
 
-    /// <summary>The model is registered, but its files have not yet been downloaded or staged to local storage.</summary>
-    /// <remarks>Provision the model explicitly, or let first-use auto-provisioning run, before using it.</remarks>
+    /// <summary>The model is registered, but its files are not available locally.</summary>
+    /// <remarks>
+    /// Stage trusted local files or use the registration's explicit provisioner. Low-level sessions may use
+    /// first-use provisioning only when their source and <c>LocalOnly</c> policy permit it.
+    /// </remarks>
     ModelNotProvisioned = 5052,
 
     /// <summary>Downloading the model's bytes failed — network failure, a non-2xx/206 response, or a server that ignored a <c>Range</c> request and forced a restart that then also failed.</summary>
@@ -222,9 +225,9 @@ public enum EdgeErrorCode
     /// <remarks>Await the active run's <c>IngestionRunResult</c> before starting another run or a removal on the same pipeline, or use a separate pipeline/collection.</remarks>
     IngestionRunAlreadyActive = 6008,
 
-    /// <summary>The recipe hash (chunking and extraction configuration) differs from the one the state store last recorded, and <c>StrictRecipe</c> is set.</summary>
-    /// <remarks>With the default <c>StrictRecipe = false</c> this is never thrown — affected documents are silently re-indexed and logged instead; with <c>StrictRecipe = true</c>, restore the prior configuration or accept the new recipe and re-run.</remarks>
-    IngestionRecipeChanged = 6009,   // StrictRecipe only
+    /// <summary>The embedding space is unknown or incompatible, or strict mode detected recipe drift.</summary>
+    /// <remarks>Rebuild a changed embedding space in a separate collection. StrictRecipe only controls same-space changes.</remarks>
+    IngestionRecipeChanged = 6009,
 
     /// <summary><c>AbortAfterConsecutiveErrors</c> (20) consecutive document failures were reached in one run.</summary>
     /// <remarks>Inspect the inner exception and the per-document failures in <c>IngestionRunResult.Documents</c> — twenty in a row usually means a systemic problem, not one bad file.</remarks>

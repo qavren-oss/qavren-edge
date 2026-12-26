@@ -85,6 +85,7 @@ internal sealed class IngestionPipeline : IIngestionPipeline
     {
         ArgumentNullException.ThrowIfNull(source);
 
+        await EnsureStartedAsync(cancellationToken).ConfigureAwait(false);
         var runner = Build(_registry.Resolve(collectionName));
         Enter(nameof(PruneAsync));
         try
@@ -103,6 +104,7 @@ internal sealed class IngestionPipeline : IIngestionPipeline
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceId);
 
+        await EnsureStartedAsync(ct).ConfigureAwait(false);
         var runner = Build(_registry.Resolve(collectionName));
         Enter(nameof(RemoveSourceAsync));
         try
@@ -122,6 +124,7 @@ internal sealed class IngestionPipeline : IIngestionPipeline
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceId);
         ArgumentException.ThrowIfNullOrWhiteSpace(documentId);
 
+        await EnsureStartedAsync(ct).ConfigureAwait(false);
         var runner = Build(_registry.Resolve(collectionName));
         Enter(nameof(RemoveDocumentAsync));
         try
@@ -140,26 +143,26 @@ internal sealed class IngestionPipeline : IIngestionPipeline
     {
         var registration = _registry.Resolve(collectionName);
         await EnsureStartedAsync(ct).ConfigureAwait(false);
-        var recipe = RequireRecipe(registration);
+        var recipe = registration.Recipe;
         var database = Database(registration);
         var state = new IngestionStateStore(database, registration.Options.StateTablePrefix);
         var latest = await state.LatestRunAsync(registration.CollectionName, ct).ConfigureAwait(false);
         var extractors = IngestionServiceResolution.BuildRegistry(_services, registration.Options);
         var counts = await state.CountAsync(
             registration.CollectionName,
-            RecipeComposition.CurrentHashes(recipe, extractors),
+            recipe is null ? [] : RecipeComposition.CurrentHashes(recipe, extractors),
             ct).ConfigureAwait(false);
         var chunks = await state.ChunkCountAsync(registration.CollectionName, ct).ConfigureAwait(false);
 
         return new IngestionStatus(
             registration.CollectionName,
-            recipe.Hash,
+            recipe?.Hash ?? string.Empty,
             counts.Documents,
             counts.Indexed,
             counts.Failed,
             counts.NoTextLayer,
             counts.Stale,
-            counts.RecipeStale,
+            recipe is null ? 0 : counts.RecipeStale,
             chunks,
             latest?.RunId,
             latest?.Outcome,
@@ -173,6 +176,7 @@ internal sealed class IngestionPipeline : IIngestionPipeline
         ct.ThrowIfCancellationRequested();
         var registration = _registry.Resolve(null);
         await EnsureStartedAsync(ct).ConfigureAwait(false);
+        await IngestionValidateStartupTask.PrepareAsync(registration, ct).ConfigureAwait(false);
         return RequireRecipe(registration);
     }
 
@@ -183,6 +187,12 @@ internal sealed class IngestionPipeline : IIngestionPipeline
         CancellationToken cancellationToken)
     {
         await EnsureStartedAsync(cancellationToken).ConfigureAwait(false);
+        if (registration.EnsureModelAsync is { } ensureModel)
+        {
+            await ensureModel(cancellationToken).ConfigureAwait(false);
+        }
+
+        await IngestionValidateStartupTask.PrepareAsync(registration, cancellationToken).ConfigureAwait(false);
         var runner = Build(registration);
 
         // The id is minted HERE, before the gate closes, so 6008 can name the run that is actually
@@ -279,10 +289,15 @@ internal sealed class IngestionPipeline : IIngestionPipeline
         var options = registration.Options;
         var database = Database(registration);
         var store = Store(options);
+        if (store.GetService(typeof(IEdgeDatabase)) is IEdgeDatabase actual && !ReferenceEquals(database, actual))
+        {
+            throw IngestionStateStore.Incompatible();
+        }
+
         var collection = store.GetDynamicCollection(options.CollectionName, registration.Definition);
         var schema = (EdgeVectorSchema?)collection.GetService(typeof(EdgeVectorSchema));
         var generator = RequireGenerator(options);
-        var tokenizer = registration.Tokenizer ?? RequireTokenizer();
+        var tokenizer = registration.Tokenizer;
         var throttle = _services.GetService<IIngestionThrottle>() ?? new FixedIngestionThrottle();
         var extractors = IngestionServiceResolution.BuildRegistry(_services, options);
         var logger = _loggerFactory.CreateLogger("Qavren.Edge.Ingestion");
@@ -292,7 +307,7 @@ internal sealed class IngestionPipeline : IIngestionPipeline
         var state = new IngestionStateStore(database, options.StateTablePrefix);
 
         return new IngestionRunner(
-            registration, state, database, writer, tokenizer, throttle, extractors,
+            registration, state, database, writer, throttle, extractors,
             _control, _time, logger, dataTable);
     }
 
@@ -309,9 +324,6 @@ internal sealed class IngestionPipeline : IIngestionPipeline
     private IEmbeddingGenerator<string, Embedding<float>> RequireGenerator(IngestionOptions options) =>
         IngestionServiceResolution.FindGenerator(_services, options.StoreName)
         ?? throw IngestionServiceResolution.GeneratorMissing(options.StoreName);
-
-    private IChunkTokenizer RequireTokenizer() =>
-        _services.GetService<IChunkTokenizer>() ?? throw IngestionServiceResolution.TokenizerMissing();
 
     private static IngestionRecipe RequireRecipe(IngestionRegistration registration) =>
         registration.Recipe

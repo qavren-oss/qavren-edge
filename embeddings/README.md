@@ -28,6 +28,7 @@ public sealed class Note
     public string? Embedding => Body;          // string source -> the generator fills it
 }
 
+// First complete the explicit provisioning step below if the model is unavailable locally.
 var notes = store.GetCollection<string, Note>("notes");
 await notes.UpsertAsync(new Note { Key = "n1", Title = "Roof leak", Body = "…" });
 await foreach (var hit in notes.HybridSearchAsync("water damage", ["roof", "leak"], top: 10))
@@ -39,6 +40,37 @@ hands the store a generator explicitly — `AddVectorStore`'s factory resolves
 the registered `IEmbeddingGenerator` from the container at collection-resolve
 time and uses it wherever a `Note` property's vector source is a `string`
 rather than a pre-computed embedding.
+
+## Explicit model provisioning
+
+`AddOnnxEmbeddings` uses local-only tokenizer and session resolution. Registering
+the generator does not download a model, and a first embedding, vector write,
+or ingestion run fails locally if the model is absent. Before model-dependent
+work, show the plan and ask the user to approve the transfer.
+
+```csharp
+var provisioner = services.GetRequiredService<IEmbeddingModelProvisioner>();
+var plan = provisioner.Plan();
+
+if (!plan.IsProvisioned)
+{
+    // ConfirmDownloadAsync is the app's consent dialog.
+    if (!plan.FitsOnDisk || !await ConfirmDownloadAsync(plan)) return;
+    await provisioner.ProvisionAsync(plan);
+}
+```
+
+After approval, the same running host can generate embeddings and ingest
+documents without a restart. If the model is bundled or already verified on
+disk, it resolves locally while offline. A named `AddOnnxEmbeddings` call has
+a keyed `IEmbeddingModelProvisioner`. Use `GetRequiredKeyedService<IEmbeddingModelProvisioner>(name)`
+with the same name as the generator. Reuse the plan only for that manifest.
+A changed revision or file digest requires a new plan and approval.
+
+`ProvisionModelAtStartup` requires the verified marker to exist. Both
+`WarmUpEmbeddingsAtStartup` and `WarmUpSessionAtStartup` for embedding models
+use local sources and fail startup when those sources cannot supply the model.
+Leave these opt-ins off when the app must open SQLite before approval.
 
 ## Supported platforms
 

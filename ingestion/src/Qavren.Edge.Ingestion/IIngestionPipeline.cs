@@ -181,9 +181,7 @@ public static class IngestionDocumentStatus
     public const string Failed = nameof(IngestionDocumentOutcome.Failed);
 
     /// <summary>
-    /// True for a status the next run may skip on an unchanged hash. <c>Failed</c> and
-    /// <c>NoTextLayer</c> rows are KEPT so the next run skips them rather than retrying a broken
-    /// file forever — and a recipe bump retries them automatically, which is the correct trigger.
+    /// A failed refresh with retained chunks must retry even if the source metadata matches.
     /// <para>
     /// <b>Internal.</b> Spec 11 declares <see cref="IngestionDocumentStatus"/> as four consts and
     /// nothing else, so this stays off the public surface the wave-9 API gate reads. The runner's
@@ -191,9 +189,10 @@ public static class IngestionDocumentStatus
     /// </para>
     /// </summary>
     /// <param name="status">The stored status.</param>
+    /// <param name="chunkCount">The number of retained chunks.</param>
     /// <returns>True when the status is terminal.</returns>
-    internal static bool IsTerminal(string? status) =>
-        status is Indexed or NoTextLayer or Unsupported or Failed;
+    internal static bool IsTerminal(string? status, int chunkCount) =>
+        status is Indexed or NoTextLayer or Unsupported || (status == Failed && chunkCount == 0);
 }
 
 /// <summary>What one document cost and produced.</summary>
@@ -283,9 +282,8 @@ public sealed record IngestionRunResult(
 /// source, so two sources feeding one collection do not make each other's documents stale.
 /// </param>
 /// <param name="RecipeStaleCount">
-/// Rows whose stored <c>recipe_hash</c> differs from the current recipe — one indexed COUNT, and
-/// the ONLY sense of "outstanding" that is cheap to compute. Content drift on disk is NOT counted:
-/// establishing it means opening and streaming every file, which is a run.
+/// Rows with a missing or obsolete recipe, plus failed refreshes with retained chunks.
+/// Changes on disk are discovered during a run.
 /// </param>
 /// <param name="ChunkCount">Rows in the collection's data table.</param>
 /// <param name="LastRunId">The newest run's id.</param>
@@ -305,4 +303,8 @@ public sealed record IngestionStatus(
     string? LastRunId,
     IngestionRunOutcome? LastOutcome,
     string? LastSuspendReason,
-    DateTimeOffset? LastRunUtc);
+    DateTimeOffset? LastRunUtc)
+{
+    /// <summary>When true the model is pending. RecipeHash is empty and RecipeStaleCount is unavailable.</summary>
+    public bool RecipePending => RecipeHash.Length == 0;
+}

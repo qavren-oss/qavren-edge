@@ -67,6 +67,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
+    <ProjectReference Include="..\..\..\embeddings\src\Qavren.Edge.Embeddings.Onnx\Qavren.Edge.Embeddings.Onnx.csproj" />
     <ProjectReference Include="..\..\src\Qavren.Edge.Chat.Onnx\Qavren.Edge.Chat.Onnx.csproj" />
     <!-- Spec 16.1's cross-package literal assertion needs a project that sees BOTH packages. The
          edge is created HERE and not in the skeleton, because waves 3 and 4 had one task writing

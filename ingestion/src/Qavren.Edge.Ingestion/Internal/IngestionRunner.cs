@@ -32,7 +32,6 @@ internal sealed class IngestionRunner
     private readonly IngestionStateStore _state;
     private readonly IEdgeDatabase _database;
     private readonly ChunkWriter _writer;
-    private readonly IChunkTokenizer _tokenizer;
     private readonly IIngestionThrottle _throttle;
     private readonly DocumentExtractorRegistry _extractors;
     private readonly IngestionRunControl _control;
@@ -46,7 +45,6 @@ internal sealed class IngestionRunner
         IngestionStateStore state,
         IEdgeDatabase database,
         ChunkWriter writer,
-        IChunkTokenizer tokenizer,
         IIngestionThrottle throttle,
         DocumentExtractorRegistry extractors,
         IngestionRunControl control,
@@ -58,7 +56,6 @@ internal sealed class IngestionRunner
         _state = state;
         _database = database;
         _writer = writer;
-        _tokenizer = tokenizer;
         _throttle = throttle;
         _extractors = extractors;
         _control = control;
@@ -130,9 +127,47 @@ internal sealed class IngestionRunner
         var consecutiveErrors = 0;
         var lastProgress = startTimestamp;
 
+        var filter = options.Filter;
         await _state.VerifyAsync(cancellationToken).ConfigureAwait(false);
+        if (opts.StrictRecipe && await _state.CanSearchAsync(_registration, cancellationToken).ConfigureAwait(false))
+        {
+            // A source can be one-shot. Buffer only handles, never content, before any mutation.
+            var pending = new List<DocumentSourceItem>();
+            await foreach (var item in Enumerate(source, unreadable, cancellationToken).ConfigureAwait(false))
+            {
+                liveIds.Add(item.DocumentId);
+                if (filter is not null && !filter(item))
+                {
+                    continue;
+                }
+
+                var prior = await _state.GetDocumentAsync(opts.CollectionName, source.Id, item.DocumentId, cancellationToken)
+                    .ConfigureAwait(false);
+                if (prior is not null && !prior.RecipeHash.IsZero)
+                {
+                    var current = DocumentRecipe(item, recipe, out _);
+                    if (prior.RecipeHash != current.HashValue)
+                    {
+                        throw new EdgeIngestionException(EdgeErrorCode.IngestionRecipeChanged,
+                            $"Stored recipe {prior.RecipeHash.ToHex()} differs from the current recipe {current.Hash}.")
+                        {
+                            RunId = runId,
+                            SourceId = source.Id,
+                            DocumentId = item.DocumentId,
+                            Remediation = "Restore the prior recipe or clear StrictRecipe to re-index in the same space.",
+                        };
+                    }
+                }
+
+                pending.Add(item);
+            }
+
+            source = IngestionSource.Items(pending, source.Id);
+            filter = null;
+        }
+
         await _state.BeginRunAsync(
-            opts.CollectionName, runId, source.Id, recipe.HashValue, startedUtc, cancellationToken)
+            _registration, runId, source.Id, recipe.HashValue, startedUtc, cancellationToken)
             .ConfigureAwait(false);
 
         _control.BeginRun();
@@ -159,7 +194,7 @@ internal sealed class IngestionRunner
                 // at the end of a completed run.
                 liveIds.Add(item.DocumentId);
 
-                if (options.Filter is { } filter && !filter(item))
+                if (filter is not null && !filter(item))
                 {
                     continue;
                 }
@@ -562,6 +597,13 @@ internal sealed class IngestionRunner
         return pruned;
     }
 
+    private IngestionRecipe DocumentRecipe(DocumentSourceItem item, IngestionRecipe baseline, out IDocumentExtractor? extractor)
+    {
+        _ = _extractors.TryResolve(item, out extractor);
+        return RecipeComposition.WithExtractor(baseline,
+            extractor is null ? RecipeComposition.NoExtractor : RecipeComposition.Fingerprint(extractor));
+    }
+
     private async Task<DocumentRun> ProcessDocumentAsync(
         IngestionSource source,
         DocumentSourceItem item,
@@ -582,10 +624,7 @@ internal sealed class IngestionRunner
         // recipe hash. Resolution is pure item metadata - media type, extension, CanExtract - so it
         // opens nothing and costs nothing. A document no extractor accepts gets its own recipe, so
         // registering an extractor for it later retries it automatically.
-        _ = _extractors.TryResolve(item, out var extractor);
-        var documentRecipe = RecipeComposition.WithExtractor(
-            scope.Recipe,
-            extractor is null ? RecipeComposition.NoExtractor : RecipeComposition.Fingerprint(extractor));
+        var documentRecipe = DocumentRecipe(item, scope.Recipe, out var extractor);
 
         // ---- Size gate, enforcement point 1: the source declared a size, so the file is never
         // opened at all (spec 9.1).
@@ -650,7 +689,7 @@ internal sealed class IngestionRunner
             && stored.SizeBytes == item.SizeBytes
             && stored.ModifiedUtc == item.LastModifiedUtc
             && stored.RecipeHash == documentRecipe.HashValue
-            && IngestionDocumentStatus.IsTerminal(stored.Status))
+            && IngestionDocumentStatus.IsTerminal(stored.Status, stored.ChunkCount))
         {
             StampLater(collection, source.Id, item.DocumentId, runId);
             IngestionLog.DocumentSkipped(_logger, item.DocumentId, "timestamp");
@@ -682,40 +721,18 @@ internal sealed class IngestionRunner
             && stored is not null
             && stored.ContentHash == hash
             && stored.RecipeHash == documentRecipe.HashValue
-            && IngestionDocumentStatus.IsTerminal(stored.Status))
+            && IngestionDocumentStatus.IsTerminal(stored.Status, stored.ChunkCount))
         {
             StampLater(collection, source.Id, item.DocumentId, runId);
             IngestionLog.DocumentSkipped(_logger, item.DocumentId, "hash");
             return DocumentRun.Skipped(item.DocumentId, stored.ExtractorId, _time.GetElapsedTime(started));
         }
 
-        // ---- Recipe drift (spec 13.3, error 6009). Both branches, and which one a consumer is on
-        // is not a detail: a run that throws and a run that silently re-embeds a whole corpus are
-        // the two most different outcomes this package has.
+        // Strict mode checked the source before BeginRunAsync.
         var recipeDrifted = false;
         if (stored is not null && !stored.RecipeHash.IsZero && stored.RecipeHash != documentRecipe.HashValue)
         {
             recipeDrifted = true;
-            if (opts.StrictRecipe)
-            {
-                throw new EdgeIngestionException(
-                    EdgeErrorCode.IngestionRecipeChanged,
-                    string.Format(
-                        CultureInfo.InvariantCulture,
-                        "Document '{0}' was indexed under recipe {1}; the current recipe is {2}.",
-                        item.DocumentId,
-                        stored.RecipeHash.ToHex(),
-                        documentRecipe.Hash))
-                {
-                    RunId = runId,
-                    SourceId = source.Id,
-                    DocumentId = item.DocumentId,
-                    Remediation =
-                        "Re-index deliberately by clearing IngestionOptions.StrictRecipe, or delete the state rows " +
-                        "for this collection and re-run.",
-                };
-            }
-
             if (!scope.RecipeDriftLogged)
             {
                 scope.RecipeDriftLogged = true;
@@ -838,7 +855,7 @@ internal sealed class IngestionRunner
         var chunkOptions = _registration.Chunking!;
         Report(IngestionStage.Chunking);
         var chunker = ChunkerFactory.Resolve(opts.ChunkerId, document.MediaType, _logger);
-        var drafts = chunker.Chunk(document, chunkOptions, _tokenizer).ToList();
+        var drafts = chunker.Chunk(document, chunkOptions, _registration.Tokenizer!).ToList();
         var identified = ChunkDiff.Identify(source.Id, item.DocumentId, drafts);
 
         // ---- Diff (spec 9.4 steps 4 and 5).
@@ -848,8 +865,7 @@ internal sealed class IngestionRunner
 
         // Spec 9.2: a document whose recipe changed is dirty regardless of its content hash, because
         // a chunk's vector is a function of the recipe as well as of its text. The diff keys on the
-        // text alone, so without this a model change that moves no chunk boundary (MiniLM int8 to
-        // fp32, a new DocumentPrefix) kept every old vector and embedded nothing. On drift every fresh
+        // text alone, so an extractor upgrade can leave all keys unchanged. On drift every fresh
         // chunk is re-embedded over its own key - the upsert replaces the row and its vec0 vector -
         // and only the rows with no fresh counterpart are deleted.
         if (recipeDrifted)
@@ -1127,7 +1143,7 @@ internal sealed class IngestionRunner
 
     /// <summary>True when the stored row is a failure that already says exactly <paramref name="failure"/>.</summary>
     private static bool Remembers(IngestionDocumentState? stored, IngestionFailure failure) =>
-        stored is { Status: IngestionDocumentStatus.Failed }
+        stored is { Status: IngestionDocumentStatus.Failed, ChunkCount: 0 }
         && string.Equals(stored.Error, failure.Message, StringComparison.Ordinal);
 
     /// <summary>
@@ -1164,22 +1180,32 @@ internal sealed class IngestionRunner
     {
         IngestionLog.DocumentFailed(_logger, item.DocumentId, failure.Code, failure.Message, thrown);
 
-        // A failure that got PAST the hash pass stores the hash it computed, so the next run skips
-        // the document on an unchanged hash instead of retrying a broken file forever - and a
-        // recipe bump retries it automatically, which is the correct trigger.
-        //
-        // 6052 on the degraded (counted-read) path passes neither, so the stored hash is carried
-        // forward untouched: the hash of a truncated read would be a lie, and storing it would
-        // make a later shrink of the file look unchanged.
+        // A window can commit before the first checkpoint. Only cache a terminal failure
+        // when there are no vectors left to repair.
+        var retained = stored?.ChunkCount ?? 0;
+        if (retained == 0)
+        {
+            var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using (connection.ConfigureAwait(false))
+            {
+                retained = checked((int)await connection.ScalarAsync<long>(
+                    $"""
+                     SELECT COUNT(*) FROM "{_dataTable}"
+                     WHERE "{IngestionColumns.SourceId}"=$s AND "{IngestionColumns.DocumentId}"=$d
+                     """,
+                    [new("$s", sourceId), new("$d", item.DocumentId)], cancellationToken).ConfigureAwait(false));
+            }
+        }
+
         var row = new IngestionDocumentState(
             sourceId,
             item.DocumentId,
-            contentHash ?? stored?.ContentHash ?? ContentHash.Zero,
-            recipe?.HashValue ?? stored?.RecipeHash ?? ContentHash.Zero,
-            item.SizeBytes,
-            item.LastModifiedUtc,
+            (retained > 0 ? stored?.ContentHash : contentHash ?? stored?.ContentHash) ?? ContentHash.Zero,
+            (retained > 0 ? stored?.RecipeHash : recipe?.HashValue ?? stored?.RecipeHash) ?? ContentHash.Zero,
+            retained > 0 ? stored?.SizeBytes : item.SizeBytes,
+            retained > 0 ? stored?.ModifiedUtc : item.LastModifiedUtc,
             stored?.ExtractorId ?? failure.ExtractorId,
-            stored?.ChunkCount ?? 0,
+            retained,
             IngestionDocumentStatus.Failed,
             failure.Message,
             runId,

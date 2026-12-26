@@ -1,0 +1,105 @@
+# Upgrading
+
+Guidance for NuGet consumers moving an existing `1.0.x` (`1.0.0` or `1.0.1`) application to the next `Qavren.Edge` release.
+
+## Package combinations and versions
+
+Keep every installed `Qavren.Edge.*` package on the same release version. Mixing `1.0.x` and newer `Qavren.Edge.*` packages in one dependency graph is unsupported.
+
+- **Standard SQLite stack:** Install `Qavren.Edge` (metapackage pulling `Qavren.Edge.Core`, `Qavren.Edge.Sqlite` and `Qavren.Edge.Sqlite.Native`). Add `Qavren.Edge.Maui` in `.NET MAUI` apps.
+- **Encrypted SQLite stack:** Do **not** reference the `Qavren.Edge` metapackage (it brings `Qavren.Edge.Sqlite.Native`). Reference `Qavren.Edge.Core`, `Qavren.Edge.Sqlite` and `Qavren.Edge.Sqlite.Native.Cipher` directly, plus `Qavren.Edge.Maui` if on MAUI.
+- **Embeddings, vector search and ingestion:** Add `Qavren.Edge.Embeddings.Onnx`, `Qavren.Edge.VectorData` and `Qavren.Edge.Ingestion`, plus only the satellites you use: `Qavren.Edge.Ingestion.Onnx` (preset tokenizer, model revision projection and resource throttle), `Qavren.Edge.Ingestion.Pdf` (PdfPig, **Apache-2.0**), `Qavren.Edge.Ingestion.OpenXml` (DOCX) and `Qavren.Edge.Ingestion.DataIngestion`.
+- **Chat and RAG:** Add `Qavren.Edge.Chat.Onnx` for on-device ONNX Runtime GenAI chat and `Qavren.Edge.Rag` for retrieval-augmented generation and citations (`Qavren.Edge.Rag` has no ONNX dependency and works standalone over remote or extractive `IChatClient` implementations).
+
+### The `DataIngestion` prerelease exception
+
+`Qavren.Edge.Ingestion.DataIngestion` depends on `Microsoft.Extensions.DataIngestion.Abstractions`, which ships only as a prerelease package. NuGet rule `NU5104` forbids a stable package from depending on a prerelease dependency, so on every stable suite release `X.Y.Z`, `Qavren.Edge.Ingestion.DataIngestion` is published as `X.Y.Z-preview` (and on a prerelease tag `X.Y.Z-rc.1`, as `X.Y.Z-rc.1`). Always pass `--prerelease` when adding or updating that package:
+
+```powershell
+dotnet add package Qavren.Edge.Ingestion.DataIngestion --prerelease
+```
+
+### Transitive dependency pins
+
+Check your application's direct package pins for conflicts when upgrading:
+
+- `Microsoft.Extensions.AI`, `Microsoft.Extensions.AI.Abstractions` and `Microsoft.Extensions.VectorData.Abstractions` move from `10.10.0` (`1.0.0`) / `10.11.0` (`1.0.1`) to `10.11.1`.
+- `Microsoft.Data.Sqlite.Core`, `System.IO.Hashing` and `Microsoft.Extensions.{DependencyInjection,Hosting,Logging,Options}.Abstractions` move to `10.0.16`.
+- `Microsoft.ML.Tokenizers` moves to `2.0.1` and `Markdig` moves to `1.6.0`.
+- `Microsoft.ML.OnnxRuntime` (`1.30.0`), `Microsoft.ML.OnnxRuntimeGenAI` (`0.15.2`), `PdfPig` (`0.1.16`), `DocumentFormat.OpenXml` (`3.5.1`) and `SQLitePCLRaw.core` (`3.0.5`) retain their `1.0.1` versions.
+
+## Supported targets and native provider choice
+
+Pure-managed packages (`Core`, `Sqlite`, `VectorData`, `Ingestion`, `Ingestion.Pdf`, `Ingestion.OpenXml`, `Ingestion.DataIngestion`, `Rag`) target `net10.0`. Platform minimums are set by the native packages in your graph:
+
+| Stack | Android | iOS / Mac Catalyst | Desktop `.NET 10` RIDs |
+|---|---|---|---|
+| `Sqlite.Native` or `Sqlite.Native.Cipher` | API 21 (`arm64-v8a`, `x86_64`, `armeabi-v7a`) | 15.0 | `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-arm64`, `osx-x64` |
+| + `Onnx` / `Embeddings.Onnx` / `Ingestion.Onnx` | API 24 (`arm64-v8a`, `x86_64`, `armeabi-v7a`) | 15.1 | `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-arm64` (`osx-x64` raises `5006` at startup) |
+| + `Chat.Onnx` | API 24 (`arm64-v8a`, `x86_64` only; `armeabi-v7a` raises `7004` at startup) | 15.4 (+ iOS memory entitlements) | `win-x64`, `win-arm64`, `linux-x64`, `linux-arm64`, `osx-arm64` |
+
+`UseSqliteNative()` and `UseSqliteNativeCipher()` cannot coexist in one application (`MultipleNativeProvidersRegistered`, `1003`). Switching an existing deployment from plaintext SQLite to SQLCipher requires creating a fresh encrypted database and migrating or re-ingesting records; opening an existing plaintext database file with a SQLCipher key fails with `DatabaseKeyRejected` (`4001`).
+
+## Behavioral changes
+
+### 1. Explicit embedding provisioning and offline startup
+
+In `1.0.x`, `AddOnnxIngestion` and `AddOnnxEmbeddings` resolved model files through first-use downloads, causing a clean install to perform HTTP requests during host startup or the first embedding call.
+
+In this release:
+
+- Built-in ONNX embedding sessions, tokenizers, startup tasks and ingestion preparation resolve **locally only**. Host startup succeeds offline with an empty model directory.
+- Before calling `GenerateAsync`, string-based vector `UpsertAsync` / `SearchAsync` / `HybridSearchAsync`, `GetRecipeAsync` or `IIngestionPipeline.RunAsync`, inspect `IEmbeddingModelProvisioner.Plan()` and call `ProvisionAsync(plan)` after user approval. Unapproved calls throw `EdgeModelProvisioningException` (`ModelNotProvisioned`, `5052`) before mutating ingestion state.
+- While the embedding model is missing, `IIngestionPipeline.GetStatusAsync` succeeds with `RecipePending == true` (empty `RecipeHash` and `0` `RecipeStaleCount`), and `RemoveDocumentAsync`, `RemoveSourceAsync`, `PruneAsync` and `IEdgeDiagnostics.Report()` remain operational.
+- `ProvisionModelAtStartup`, `WarmUpEmbeddingsAtStartup` and `WarmUpSessionAtStartup` for embedding registrations also resolve locally only; leave them off when the app must open SQLite before user consent.
+- Chat provisioning remains independent through `IChatModelProvisioner`. Approving one never authorizes the other:
+
+```csharp
+// Embedding approval (use GetRequiredKeyedService<IEmbeddingModelProvisioner>(name) for named generators)
+var embeddings = services.GetRequiredService<IEmbeddingModelProvisioner>();
+var embedPlan = embeddings.Plan();
+if (!embedPlan.IsProvisioned)
+{
+    if (!embedPlan.FitsOnDisk || !await ConfirmEmbeddingDownloadAsync(embedPlan)) return;
+    await embeddings.ProvisionAsync(embedPlan, progress, ct);
+}
+
+// Independent chat approval
+var chat = services.GetRequiredService<IChatModelProvisioner>();
+var chatPlan = chat.Plan();
+if (!chatPlan.Provisioned)
+{
+    if (!chatPlan.FitsOnDisk || !await ConfirmChatDownloadAsync(chatPlan)) return;
+    await chat.ProvisionAsync(progress, ct);
+}
+```
+
+- **Custom extensibility hooks:**
+  - Custom `IEdgeModelPaths` implementations used with `IEmbeddingModelProvisioner.Plan()` must also implement `IOnnxModelPathPreview` (`ModelsPath` without creating directories).
+  - Custom `IOnnxModelSource` implementations that read local storage must implement `ILocalOnnxModelSource` (`IsLocalSource => true`) to participate in local-only embedding resolution.
+  - Custom `IOnnxModelStore` implementations must implement `ResolveLocalAsync` (its default interface method fails closed with `5052`) and `IOnnxModelProvisioningStore` if using `IEmbeddingModelProvisioner`.
+
+### 2. Embedding-space identity and `1.0.x` ingestion collections
+
+DI-managed ingestion collections now pin `active_embedding:<collection>` inside the prefixed ingestion metadata table (`qedge_ingest_meta` by default) during the first write transaction, before any chunk window or run row commits.
+
+- **ONNX bridge:** `AddOnnxIngestion` computes a deterministic `ChunkModelProfile.EmbeddingRevision` from the preset's ordered manifest file paths, roles and SHA-256 digests, tokenizer configuration, pooling, normalization, tensor names and sequence buckets. Changing any of those invalidates compatibility even when dimensions match.
+- **External generators:** Applications using `AddIngestion` without `AddOnnxIngestion` must set a non-empty `EmbeddingRevision` on `IngestionOptions.Model` (`o.Model = o.Model with { EmbeddingRevision = "my-encoder-v1" };`). Omitting it fails with `IngestionOptionsInvalid` (`6005`) before opening the source.
+- **Pre-existing `1.0.x` ingestion collections:** A populated ingestion collection created by `1.0.0` or `1.0.1` has rows in its data/vector tables without an `active_embedding:<collection>` entry. To prevent silent cross-model corruption, managed `RunAsync`, `EdgeVectorStoreMediWriter.WriteAsync`, and DI-resolved `SearchAsync` / `HybridSearchAsync` / `UpsertAsync` reject that collection with `EdgeIngestionException` (`IngestionRecipeChanged`, `6009`) before opening sources or calling the embedding generator. `GetStatusAsync`, `RemoveDocumentAsync`, `RemoveSourceAsync` and standalone non-ingestion `EdgeVectorStore` collections (such as typed `AddVectorCollectionMigration<TKey, TRecord>` tables) continue to work unchanged.
+- **Recovery path (separate-collection rebuild):** Keep the database's existing migration numbers intact, register a new collection name at two unused migration versions above your highest existing version, and re-ingest from your source documents. See [Rebuilding after a model change](../../ingestion/README.md#rebuilding-after-a-model-change).
+
+### 3. Failed-refresh recovery and `StrictRecipe`
+
+- When a same-space refresh fails during extraction on a document that already has indexed chunks, the runner keeps the prior chunks searchable as last-known-good content, preserves the last successful content and recipe hashes, counts the row in `RecipeStaleCount`, refuses to use it as a vector-reuse donor, and retries automatically on the next run even when file size and timestamp have not changed. Never-indexed files (`ChunkCount == 0`) still record a terminal failure for unchanged bytes and recipe.
+- `IngestionOptions.StrictRecipe = true` now validates selected `DocumentSourceItem` handles before `BeginRunAsync`, so a `6009` refusal writes no run row.
+
+## Migrations, model storage and rollback limitations
+
+- **Monotonic `user_version`:** `Qavren.Edge.Sqlite` records schema progress in SQLite's `PRAGMA user_version` and runs migrations strictly forward. There are no down-migrations. Every `AddIngestion(migrationVersion: N)` call permanently claims `N` and `N + 1` in that database file. Never delete, renumber or reuse versions that have shipped to users; allocate new pairs (`M`, `M + 1`) for rebuilt collections.
+- **Model storage across upgrades:** Verified `1.0.x` model bundles vary in marker metadata. On upgrade, `OnnxModelStore` re-verifies existing complete files on disk against every manifest file length and SHA-256 digest during local resolution or `ProvisionAsync` and atomically rewrites `.qavren-model.json` without re-downloading valid bytes. Keep a previous model's files on disk for as long as your app still reads an older collection built with that model.
+- **Rollback limitations and safe backup procedure:**
+  1. Before opening an existing `1.0.x` database against upgraded migrations (for example, adding versions `12` and `13` for `chunks_v2`), take a quiescent copy of the SQLite database file (after `CheckpointAsync()` or while the database is closed, or via `VACUUM INTO`) and back up any SQLCipher key material alongside it.
+  2. An older `1.0.x` binary opened against a database whose `user_version` was advanced by new migrations will leave the newer `chunks_v2` tables orphaned, and `1.0.x` lacks the `active_embedding:<collection>` guard that prevents incompatible writes.
+  3. If you must roll back the application binary after advancing migrations or rebuilding an index, restore the pre-upgrade database backup (and matching encryption key), or drop and rebuild from the authoritative document sources into a clean database for that binary version.
+
+See [Getting started](getting-started.md), the [MAUI sample guide](../../foundation/samples/Qavren.Edge.Sample/README.md) and [Error codes](../../foundation/docs/errors.md) for full wiring examples.

@@ -68,6 +68,8 @@ public sealed class EdgeVectorStore : MEVD.VectorStore
         _loggerFactory = loggerFactory;
     }
 
+    internal IEdgeVectorCollectionGuard? Guard { get; init; }
+
     /// <inheritdoc />
     [RequiresDynamicCode(TrimMessage)]
     [RequiresUnreferencedCode(TrimMessage)]
@@ -327,6 +329,7 @@ public sealed class EdgeVectorStore : MEVD.VectorStore
         new()
         {
             Definition = definition,
+            Guard = Guard,
             EmbeddingGenerator = definition?.EmbeddingGenerator ?? _embeddingGenerator,
             QueryEmbeddingGenerator = _queryEmbeddingGenerator,
 

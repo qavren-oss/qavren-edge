@@ -7,7 +7,7 @@ namespace Qavren.Edge.Onnx;
 /// essentially all of it and an fp32 one triggers <c>onQuotaExceeded()</c> and stops backing up the
 /// user's actual SQLite database.
 /// </summary>
-internal sealed class AndroidEdgeModelPaths : IEdgeModelPaths
+internal sealed class AndroidEdgeModelPaths : IEdgeModelPaths, IOnnxModelPathPreview
 {
     private const string RootName = "qavren-edge";
 
@@ -15,9 +15,12 @@ internal sealed class AndroidEdgeModelPaths : IEdgeModelPaths
     public string Models => Ensure("models");
 
     /// <inheritdoc />
+    public string ModelsPath => PathFor("models");
+
+    /// <inheritdoc />
     public string OrtCache => Ensure("ort-cache");
 
-    private static string Ensure(string leaf)
+    private static string PathFor(string leaf)
     {
         // Never cached across accesses: Application.Context is re-read every time, exactly as SP1's
         // MauiEdgePaths re-reads FileSystem.Current.
@@ -26,7 +29,12 @@ internal sealed class AndroidEdgeModelPaths : IEdgeModelPaths
                 EdgeErrorCode.OnnxUnsupportedRuntime,
                 "Android reported no NoBackupFilesDir for this application context.");
 
-        var directory = Path.Combine(noBackup, RootName, leaf);
+        return Path.Combine(noBackup, RootName, leaf);
+    }
+
+    private static string Ensure(string leaf)
+    {
+        var directory = PathFor(leaf);
         Directory.CreateDirectory(directory);
         return directory;
     }

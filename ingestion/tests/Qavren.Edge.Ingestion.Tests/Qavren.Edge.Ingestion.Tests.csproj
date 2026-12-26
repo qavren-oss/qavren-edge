@@ -54,12 +54,6 @@
          stages qedge_sqlite3.dll flat beside the test binary, so the host lane runs on a dev box
          with no package installed. Same arrangement Qavren.Edge.VectorData.Tests uses. -->
     <ProjectReference Include="..\..\..\foundation\src\Qavren.Edge.Sqlite.Native\Qavren.Edge.Sqlite.Native.csproj" />
-    <!-- Task 7.1: the tier-2 suite exercises the two extractor satellites at integration scope and
-         the ONNX bridge's registration (EdgeChunkTokenizer, ResourceMonitorThrottle,
-         AddOnnxIngestion). None of it runs an ORT session: every embedding in this project comes
-         from RecordingEmbeddingGenerator (plan adjustment 27), and no <Compile Link=...> of SP2's
-         TinyModels.g.cs exists here - a future task that wants that fixture must add the link in
-         its own Files list and take spec 14.3's distance_metric = L2 rule with it. -->
     <ProjectReference Include="..\..\src\Qavren.Edge.Ingestion.Pdf\Qavren.Edge.Ingestion.Pdf.csproj" />
     <ProjectReference Include="..\..\src\Qavren.Edge.Ingestion.OpenXml\Qavren.Edge.Ingestion.OpenXml.csproj" />
     <ProjectReference Include="..\..\src\Qavren.Edge.Ingestion.Onnx\Qavren.Edge.Ingestion.Onnx.csproj" />
@@ -70,6 +64,7 @@
        Declared now so no later task has to edit a csproj; empty until Tasks 1.3 and 4.1 fill the
        directories. -->
   <ItemGroup>
+    <Compile Include="..\..\..\embeddings\tests\fixtures\TinyModels.g.cs" Link="Fixtures\TinyModels.g.cs" />
     <EmbeddedResource Include="..\fixtures\corpus\**\*" LogicalName="fixtures/corpus/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\fixtures\golden\**\*" LogicalName="fixtures/golden/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\fixtures\manifest.json" LogicalName="fixtures/manifest.json" />

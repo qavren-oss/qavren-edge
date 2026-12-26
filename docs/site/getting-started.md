@@ -68,8 +68,60 @@ static IEdgeRetriever ChunkRetriever(IServiceProvider services)
 }
 ```
 
+## Upgrading from first-use downloads
+
+If you relied on the first embedding call to fetch model files, add an approval
+step before ingestion, string-based vector writes or search. SQLite can open
+without a model. A verified local copy or trusted bundled source works offline.
+For a missing model, use the application's own consent dialog in place of
+`ConfirmDownloadAsync`. Show the model identity, SPDX license, total and estimated
+remaining bytes, disk margin and available space when known.
+
+```csharp
+var models = services.GetRequiredService<IEmbeddingModelProvisioner>();
+var plan = models.Plan();
+if (!plan.IsProvisioned)
+{
+    if (!plan.FitsOnDisk || !await ConfirmDownloadAsync(plan)) return;
+    await models.ProvisionAsync(plan, progress, cancellationToken);
+}
+```
+
+Use the generator's DI key for named models. A changed manifest requires a
+fresh plan. Cancellation can leave resumable files. Retry on the same host
+after approval. If the user declines, leave the transfer unstarted. Status
+and deletion still work. Check `RecipePending` before interpreting recipe
+counts. Leave explicit startup checks and warm-ups off for offline-first startup.
+
+Chat requires a separate decision through `IChatModelProvisioner`:
+
+```csharp
+var chatModels = services.GetRequiredService<IChatModelProvisioner>();
+var chatPlan = chatModels.Plan();
+if (!chatPlan.Provisioned)
+{
+    if (!chatPlan.FitsOnDisk || !await ConfirmChatDownloadAsync(chatPlan)) return;
+    await chatModels.ProvisionAsync(progress, cancellationToken);
+}
+```
+
+Applications using low-level `AddOnnxModel` directly can set
+`OnnxSessionOptions.LocalOnly` to restrict session acquisition to local files.
+
+## Upgrading an existing index
+
+A populated collection created before embedding identities were recorded
+requires a rebuild from source into a separate collection. Reserve two new
+migration versions, bind the collection to its generator and verify failed
+counts and expected hits before selecting it for queries. The same procedure
+applies when the embedding model changes. Equal dimensions do not establish
+compatibility. See the [rebuild example](../../ingestion/README.md#rebuilding-after-a-model-change)
+and the full [upgrade guide](upgrading.md).
+
+## Index and ask
+
 Index the corpus once, then again whenever it changes. A re-run over an
-unchanged corpus costs one sequential read per document and nothing else:
+unchanged corpus checks each document without re-embedding its chunks.
 
 ```csharp
 var pipeline = services.GetRequiredService<IIngestionPipeline>();
@@ -109,3 +161,7 @@ Search with no model in the loop is the vector store on its own:
 `GetCollection<TKey, TRecord>` or `GetDynamicCollection`, then `SearchAsync`
 (a `vec0` distance, lower is better) or `HybridSearchAsync` (an RRF score,
 higher is better).
+
+For a complete runnable app demonstrating explicit provisioning, ingestion,
+hybrid search, encryption and cited RAG, see the
+[MAUI sample guide](../../foundation/samples/Qavren.Edge.Sample/README.md).

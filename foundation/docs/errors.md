@@ -233,11 +233,11 @@ requesting it; check for a typo'd model or preset id.
 
 **ModelNotProvisioned**
 
-Meaning: The model is registered, but its files have not yet been downloaded
-or staged to local storage.
+Meaning: The model is registered, but its files are not available locally.
 
-Remediation: Provision the model (explicitly, or let first-use
-auto-provisioning run) before using it.
+Remediation: Stage trusted local files or use the registration's explicit
+provisioner. Low-level sessions may use first-use provisioning only when their
+source and `LocalOnly` policy permit it.
 
 ## 5053
 
@@ -307,7 +307,7 @@ model root path.
 
 Meaning: The requested tokenizer kind is not implemented yet — today this is
 any multilingual preset that needs a Unigram/SentencePiece tokenizer.
-`Microsoft.ML.Tokenizers` 2.0.0 has no `CreateFromTokenizerJson`, and its
+`Microsoft.ML.Tokenizers` 2.x has no `CreateFromTokenizerJson`, and its
 `SentencePieceTokenizer.Create` does not produce the fairseq token layout
 XLM-R/e5-style graphs expect (see ADR 0006).
 
@@ -493,12 +493,15 @@ Remediation: Rename the property, or give it a different
 
 **TokenCounterMissing**
 
-Meaning: No `IChunkTokenizer` is resolvable at startup (the order-400 startup
-task's tokenizer resolve). There is deliberately no chars/4 fallback — that
-is the prior art's hidden-truncation bug.
+Meaning: No `IChunkTokenizer` is resolvable at startup, or `IChunkTokenizer`
+was resolved synchronously before deferred local ONNX model preparation
+completed. There is deliberately no chars/4 fallback — that is the prior art's
+hidden-truncation bug.
 
-Remediation: Call `AddOnnxIngestion()` to use SP2's tokenizer, or register
-one yourself with `UseChunkTokenizer(...)` / `EdgeTokenCounter.CreateWordPiece(...)`.
+Remediation: Call `AddOnnxIngestion()` to use SP2's tokenizer (and await
+`GetRecipeAsync` or `RunAsync` after explicit provisioning before resolving
+`IChunkTokenizer` synchronously), or register one yourself with
+`UseChunkTokenizer(...)` / `EdgeTokenCounter.CreateWordPiece(...)`.
 
 ## 6002
 
@@ -540,13 +543,15 @@ registration.
 
 **IngestionOptionsInvalid**
 
-Meaning: A tokenizer-independent option failed validation at registration:
-an explicitly-set `OverlapTokens >= MaxTokens / 2` or `MinTokens >= MaxTokens`;
-a non-positive `HeadingPathTokenBudget`, `WriteBatchSize` or
-`DeleteBatchSize`; a `SleepGraceBudget` over 2 s; a `FullTextRemoveDiacritics`
-outside 0–2; a `StateTablePrefix` that does not match
-`^[A-Za-z_][A-Za-z0-9_]*$`; or a `Model` disagreeing with the resolved preset
-(`AddOnnxIngestion`).
+Meaning: A tokenizer-independent option failed validation at registration or
+startup: an explicitly-set `OverlapTokens >= MaxTokens / 2` or
+`MinTokens >= MaxTokens`; a non-positive `HeadingPathTokenBudget`,
+`WriteBatchSize` or `DeleteBatchSize`; a `SleepGraceBudget` over 2 s; a
+`FullTextRemoveDiacritics` outside 0–2; a `StateTablePrefix` that does not match
+`^[A-Za-z_][A-Za-z0-9_]*$`; a `Model` disagreeing with the resolved preset
+(`AddOnnxIngestion`); a query-only ONNX generator bound to document ingestion
+when document and query prefixes differ; or a missing
+`ChunkModelProfile.EmbeddingRevision` for an external generator.
 
 Remediation: The message names the offending value(s) — adjust
 `IngestionOptions` accordingly before the next start.
@@ -590,17 +595,15 @@ the same pipeline, or use a separate pipeline/collection.
 
 **IngestionRecipeChanged**
 
-Meaning: The recipe hash (chunking and extraction configuration) differs
-from the one the state store last recorded. With `StrictRecipe = false` (the
-default) this does **not** throw — the affected documents are silently
-re-indexed under the new recipe and event 915 is logged once with both
-hashes. Only `StrictRecipe = true` throws `IngestionRecipeChanged`, with both
-hashes in the message.
+A managed collection has an incompatible or unknown embedding identity, the
+query generator differs from the registered generator or its query sibling,
+or strict mode detected a changed document recipe.
 
-Remediation: On the default, no action is needed — the re-index is
-automatic and logged. With `StrictRecipe = true`, resolve the drift
-deliberately: restore the prior chunking/extraction configuration, or accept
-the new recipe and re-run.
+Use the original generator or rebuild from source into a new collection with
+two unused migration versions. Neither `Force` nor disabling `StrictRecipe`
+overrides the embedding identity. For a same-space extraction or chunking
+change, restore the original recipe or clear `StrictRecipe` to re-index.
+The default logs event 915 once per run for recipe drift.
 
 ## 6010
 
@@ -784,10 +787,11 @@ between-pages watchdog, not a page-level abort — PdfPig's page API takes no
 `CancellationToken`.
 
 Remediation: Raise `PdfExtractorOptions.PageBudget` and re-run with
-`IngestionRunOptions.Force` (an unchanged file that already failed is
-skipped on the hash gate), or exclude the document. A single page that
-never returns is not something `PageBudget` can defend against — only the
-consumer's own process-level budget can.
+`IngestionRunOptions.Force` when the document has no prior indexed chunks (an
+unchanged never-indexed file that already failed is skipped on the hash gate,
+whereas a failed refresh with retained chunks stays retryable), or exclude the
+document. A single page that never returns is not something `PageBudget` can
+defend against — only the consumer's own process-level budget can.
 
 ### Sub-project 3 — `Qavren.Edge.Ingestion` (6151–6155): chunking
 

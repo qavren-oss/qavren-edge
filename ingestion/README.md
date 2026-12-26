@@ -27,6 +27,7 @@ builder.UseQavrenEdge(edge => edge
 ```
 
 ```csharp
+// For a missing model, first follow the embedding approval flow.
 var pipeline = services.GetRequiredService<IIngestionPipeline>();
 
 var result = await pipeline.RunAsync(
@@ -37,13 +38,17 @@ Console.WriteLine($"{result.Outcome}: +{result.ChunksAdded} −{result.ChunksRem
                   $"({result.DocumentsSkipped} skipped) {result.SuspendReason}");
 ```
 
-Search afterwards is plain SP2 — nothing about ingestion changes it:
+Use the registered store for search. Select the text field for hybrid search because the collection also indexes headings.
 
 ```csharp
 var chunks = store.GetDynamicCollection(
     "chunks", IngestionSchema.BuildDefinition(dimensions: 384, DistanceFunction.CosineDistance, fullTextIndexed: true));
 
-await foreach (var hit in chunks.HybridSearchAsync("water damage", ["roof", "leak"], top: 10))
+var search = new HybridSearchOptions<Dictionary<string, object?>>
+{
+    AdditionalProperty = row => row[IngestionColumns.Text],
+};
+await foreach (var hit in chunks.HybridSearchAsync("water damage", ["roof", "leak"], top: 10, options: search))
 {
     var chunk = IngestedChunk.FromRecord(hit.Record);
     Console.WriteLine($"{chunk.DocumentId} §{chunk.Breadcrumb} {hit.Score:F4}");
@@ -64,11 +69,74 @@ No satellite references another. Dependency direction is strictly downward:
 `Ingestion.{Pdf,OpenXml,Onnx,DataIngestion}` → `Ingestion` → `VectorData` →
 `Sqlite` → `Core`.
 
+## Rebuilding after a model change
+
+Each managed collection has one embedding identity. Its first run records
+`active_embedding:<collection>` in the existing prefixed metadata table in
+the same transaction as the run row. A suspended first window therefore
+belongs to the original model even before its document checkpoint.
+Deleting documents leaves the identity in place.
+
+`AddOnnxIngestion` derives the revision from the ordered model files, tokenizer,
+preprocessing and output settings. With an external generator, set
+`o.Model = o.Model with { EmbeddingRevision = "catalog-encoder-v3" };`
+in `AddIngestion`. Change this stable revision when weights, tokenizer,
+normalization or other embedding behavior changes. Keep the same generator
+instance registered for writes and search, or expose its query sibling using
+`EdgeVectorData.QueryGeneratorServiceKey`.
+
+A populated index from an earlier release has no verified identity. Managed
+search and ingestion refuse it with `IngestionRecipeChanged` (6009), even when
+the dimensions match. The same rule applies to a model change. Neither
+`Force` nor disabling `StrictRecipe` overrides it.
+
+Keep the old registration and build a second collection from the source
+documents. For example, if the original uses 10 and 11 and the next two
+versions are free, add the following to the same builder.
+
+```csharp
+edge.AddOnnxEmbeddings("v2", o => o.Preset = EmbeddingPresets.MiniLmL6V2Fp32)
+    .AddVectorStore("v2")
+    .AddIngestion(12, o =>
+    {
+        o.CollectionName = "chunks_v2";
+        o.StoreName = "v2";
+    })
+    .AddOnnxIngestion("v2");
+```
+
+Approve the keyed provisioner's plan, then call
+`await pipeline.RunAsync(source, "chunks_v2", cancellationToken: ct)` for
+each source. Check the outcomes, failed counts and expected search hits before
+selecting the keyed store and `chunks_v2` in your application. Use the original
+store and model for a previously identified old collection. For a legacy
+collection, keep the old application and database backup until the rebuild
+is validated. No automatic cutover or deletion occurs.
+
+Vector and hybrid search through the DI store check compatibility before
+embedding. Raw SQL, manually constructed low-level stores and caller-supplied
+vector values cannot prove vector provenance. Use only vectors generated
+in the registered space.
+
+## Same-model refreshes
+
+Chunking and extractor changes normally re-index affected documents.
+`StrictRecipe` checks a source before writing, buffering its selected item
+handles in memory. A failed extraction leaves prior chunks searchable
+as the last successful content. Its checkpoint stays failed and stale,
+cannot donate vectors and retries even if size and timestamp match.
+A failed file with no indexed chunks stays skipped while its bytes and
+recipe remain unchanged. Committed windows of an interrupted document
+can be visible before its checkpoint. Re-run the same source to finish it.
+
 ## The chunk budget
 
-`ChunkOptions.Resolve(model, tokenizer)` runs at startup (not at container
-build — no `IChunkTokenizer` exists yet when `AddIngestion` runs) and
-produces the resolved triple every chunker uses:
+`ChunkOptions.Resolve(model, tokenizer)` runs at startup when the tokenizer is local.
+If the ONNX model is absent, the host still validates the generator, schema,
+preset and extractors. Status reports `RecipePending` until `GetRecipeAsync` or
+`RunAsync` prepares the recipe after [explicit provisioning](../embeddings/README.md#explicit-model-provisioning).
+Ignore the empty hash and recipe-stale count while pending. The resolved budget
+uses the following settings.
 
 | Knob | Default | On MiniLM-int8 (256) | On bge-small (512) |
 |---|---|---|---|
@@ -79,7 +147,7 @@ produces the resolved triple every chunker uses:
 
 `SpecialTokenOverhead` — the tokens `BertTokenizer.EncodeToIds` adds by
 default that `CountTokens` never reports — is measured at **2** against the
-shipped `Microsoft.ML.Tokenizers` 2.0.0 assembly, for both pinned profiles
+shipped `Microsoft.ML.Tokenizers` assembly, for both pinned profiles
 above. A chunk sized to exactly the ceiling by `CountTokens` alone would
 encode to two more ids than the model accepts and be silently truncated,
 which is why `SpecialTokenOverhead` is subtracted before `MaxTokens` is ever
@@ -90,13 +158,13 @@ A **prefixed** profile — one whose `DocumentPrefix` is non-empty, such as
 triple, because `DocumentPrefixTokens` is `tokenizer.CountTokens(prefix)` and
 is not zero for it. That triple is deliberately **not** tabulated here: it
 depends on the tokenizer's vocabulary, and a number that depends on the
-vocabulary is computed at startup, not pinned in documentation.
+vocabulary is computed when the recipe is prepared.
 
 ## What re-running over an unchanged corpus costs
 
 One sequential, 64 KiB-buffered read per document, to compute its content
-hash — zero embeddings, zero writes, for every document whose hash matches
-its last recorded state.
+hash. Unchanged indexed documents need no embeddings or chunk writes.
+The run still records history and stamps the documents it saw.
 
 The diagnostics contributor's `recipeStaleDocuments == 0 && staleDocuments ==
 0 && lastRunOutcome == Completed` means **nothing known is outstanding**: no

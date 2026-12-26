@@ -52,7 +52,7 @@ public sealed class ChunkOptions
     public ChunkOverflow Overflow { get; set; } = ChunkOverflow.Split;
 
     /// <summary>
-    /// Needs the tokenizer, so it runs in the order-400 startup task and not at builder time
+    /// Needs the tokenizer. Runs during startup or after deferred local model preparation
     /// (spec 8.1). Throws <see cref="EdgeErrorCode.IngestionChunkBudgetInvalid"/> (6003) with the
     /// arithmetic in the message, or <see cref="EdgeErrorCode.ChunkTokenizerCeilingExceeded"/>
     /// (6153) when the tokenizer and the profile disagree about the ceiling.

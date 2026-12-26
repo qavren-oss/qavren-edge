@@ -10,8 +10,7 @@
        this file condenses those comments and keeps the WHY. It lives here rather than in the
        sample csproj because two in-flight branches (SP3 ingestion, SP4 chat) edit that csproj
        concurrently; folding the DeviceTests copy onto this file is a follow-up once they merge.
-       Scoped to app heads (OutputType=Exe) on the two Apple TFMs: inert on android, windows and
-       every library project, so a Windows or Linux build never sees a difference. -->
+       The platform items apply only to their respective app heads. -->
   <PropertyGroup>
     <!-- Directory.Build.props sets this repo-wide; the fallback only matters if samples/ is ever
          built outside that props chain, and resolves to the same foundation/native/artifacts/. -->
@@ -25,6 +24,16 @@
     <_QedgeSampleNativeName>qedge_sqlite3</_QedgeSampleNativeName>
     <_QedgeSampleNativeName Condition="'$(QedgeCipher)' == 'true'">qedge_sqlcipher</_QedgeSampleNativeName>
   </PropertyGroup>
+
+  <!-- ProjectReference does not propagate the package's runtimes/ assets into the APK. -->
+  <ItemGroup Condition="'$(AndroidApplication)' == 'true' And '$(_QedgeSamplePlatform)' == 'android'">
+    <AndroidNativeLibrary Include="$(NativeArtifactsDir)android-arm64\lib$(_QedgeSampleNativeName).so" Abi="arm64-v8a"
+                          Condition="Exists('$(NativeArtifactsDir)android-arm64\lib$(_QedgeSampleNativeName).so')" />
+    <AndroidNativeLibrary Include="$(NativeArtifactsDir)android-x64\lib$(_QedgeSampleNativeName).so" Abi="x86_64"
+                          Condition="Exists('$(NativeArtifactsDir)android-x64\lib$(_QedgeSampleNativeName).so')" />
+    <AndroidNativeLibrary Include="$(NativeArtifactsDir)android-arm\lib$(_QedgeSampleNativeName).so" Abi="armeabi-v7a"
+                          Condition="Exists('$(NativeArtifactsDir)android-arm\lib$(_QedgeSampleNativeName).so')" />
+  </ItemGroup>
 
   <!-- Mac Catalyst is NOT the iOS __Internal case: it DllImports the dylib and, as a NuGet
        consumer, would take it from runtimes/maccatalyst-<rid>/native/. The sample takes the Native

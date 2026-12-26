@@ -109,8 +109,9 @@ public sealed class IngestionOptions
     public int AbortAfterConsecutiveErrors { get; set; } = 20;
 
     /// <summary>
-    /// Throw <c>IngestionRecipeChanged</c> (6009) on the first drifted document instead of
-    /// re-indexing. Off; the default logs event 915 once and re-indexes.
+    /// Check source item metadata before writing and throw <c>IngestionRecipeChanged</c> (6009)
+    /// on recipe drift. This buffers the selected item handles for a single enumeration.
+    /// Off by default. Incompatible embedding spaces are always refused.
     /// </summary>
     public bool StrictRecipe { get; set; }
 

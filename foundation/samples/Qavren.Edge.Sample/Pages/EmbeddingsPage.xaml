@@ -12,7 +12,8 @@
             <Label Text="Text to embed" FontAttributes="Bold" />
             <Entry x:Name="InputEntry" Placeholder="a roof leak after the storm" />
 
-            <Button Text="Provision + embed" Clicked="OnEmbed" />
+            <Button x:Name="EmbedButton" Text="Review model and embed" Clicked="OnEmbed" />
+            <Button x:Name="CancelButton" Text="Cancel" Clicked="OnCancel" IsVisible="False" />
 
             <ProgressBar x:Name="ProvisionProgress" IsVisible="False" />
             <Label x:Name="StatusLabel" Text="Idle." />

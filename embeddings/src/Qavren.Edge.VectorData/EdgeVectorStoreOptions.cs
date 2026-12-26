@@ -116,6 +116,8 @@ public sealed class RrfDefaults
 /// <summary>Per-collection overrides. Every null member falls back to the store-level default.</summary>
 public sealed class EdgeVectorStoreCollectionOptions : MEVD.VectorStoreCollectionOptions
 {
+    internal IEdgeVectorCollectionGuard? Guard { get; init; }
+
     /// <summary>Overrides <see cref="EdgeVectorStoreOptions.VectorTableNameFormat"/> for this collection.</summary>
     public string? VectorTableName { get; set; }
 

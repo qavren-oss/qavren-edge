@@ -1,6 +1,6 @@
 # API reference
 
-Every public type of the sixteen `net10.0` packages, generated from the XML documentation on each build. Namespaces are listed by the package that ships them; the sidebar has the full tree.
+Every public type of the sixteen `net10.0` packages, generated from the XML documentation on each build. Fifteen packages ship the assemblies below; `Qavren.Edge` is the metapackage (`Qavren.Edge.Core` + `Qavren.Edge.Sqlite` + `Qavren.Edge.Sqlite.Native`) and declares no types of its own. The seventeenth package in the suite, `Qavren.Edge.Maui`, targets mobile and desktop platform TFMs only and is generated in a separate metadata pass under [MAUI API](../api-maui/index.md). Namespaces are listed by the package that ships them; the sidebar has the full tree.
 
 | Namespace | Package |
 |---|---|
@@ -15,7 +15,7 @@ Every public type of the sixteen `net10.0` packages, generated from the XML docu
 | <xref:Qavren.Edge.Ingestion.OpenXml> | `Qavren.Edge.Ingestion.OpenXml` |
 | <xref:Qavren.Edge.Ingestion.Pdf> | `Qavren.Edge.Ingestion.Pdf` |
 | <xref:Qavren.Edge.Lifecycle> | `Qavren.Edge.Core` |
-| <xref:Qavren.Edge.Onnx> | `Qavren.Edge.Onnx` |
+| <xref:Qavren.Edge.Onnx> | `Qavren.Edge.Onnx`, `Qavren.Edge.Core` (`IEdgeModelPaths`) |
 | <xref:Qavren.Edge.Rag> | `Qavren.Edge.Rag` |
 | <xref:Qavren.Edge.Sqlite> | `Qavren.Edge.Sqlite` |
 | <xref:Qavren.Edge.Sqlite.Fts> | `Qavren.Edge.Sqlite` |

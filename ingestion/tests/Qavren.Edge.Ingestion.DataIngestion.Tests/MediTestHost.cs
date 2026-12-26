@@ -75,7 +75,7 @@ internal sealed class MediTestHost : IDisposable
             edge.AddVectorStore();
             edge.Services.AddSingleton<IChunkTokenizer>(tokenizer);
             edge.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(generator);
-            edge.AddIngestion(1);
+            edge.AddIngestion(1, o => o.Model = o.Model with { EmbeddingRevision = "recording-v1" });
         });
 
         var provider = services.BuildServiceProvider();

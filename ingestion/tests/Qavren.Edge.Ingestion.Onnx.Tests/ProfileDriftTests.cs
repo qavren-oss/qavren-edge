@@ -118,9 +118,8 @@ public sealed class ProfileDriftTests
         Assert.Equal(preset.DocumentPrefix, projected.DocumentPrefix, StringComparer.Ordinal);
         Assert.Equal(preset.QueryPrefix, projected.QueryPrefix, StringComparer.Ordinal);
 
-        // And it is value-equal to the core constant, which is what lets ApplyPreset's explicit
-        // guard pass for a consumer who typed the matching constant by hand.
-        Assert.Equal(Profile(name), projected);
+        Assert.NotNull(projected.EmbeddingRevision);
+        Assert.Equal(Profile(name), projected with { EmbeddingRevision = null });
     }
 
     internal static ChunkModelProfile Profile(string name) => name switch

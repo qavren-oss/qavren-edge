@@ -11,7 +11,7 @@ namespace Qavren.Edge.Onnx;
 /// that changes on every clean install, which is the same reason SP1's <c>MauiEdgePaths</c> reads
 /// <c>FileSystem.Current</c> each time.
 /// </remarks>
-internal sealed class AppleEdgeModelPaths : IEdgeModelPaths
+internal sealed class AppleEdgeModelPaths : IEdgeModelPaths, IOnnxModelPathPreview
 {
     private const string RootName = "qavren-edge";
 
@@ -19,9 +19,12 @@ internal sealed class AppleEdgeModelPaths : IEdgeModelPaths
     public string Models => Ensure("models");
 
     /// <inheritdoc />
+    public string ModelsPath => PathFor("models");
+
+    /// <inheritdoc />
     public string OrtCache => Ensure("ort-cache");
 
-    private static string Ensure(string leaf)
+    private static string PathFor(string leaf)
     {
         var support = NSSearchPath.GetDirectories(
             NSSearchPathDirectory.ApplicationSupportDirectory,
@@ -36,7 +39,12 @@ internal sealed class AppleEdgeModelPaths : IEdgeModelPaths
                 "durable and backup-excluded to put a model.");
         }
 
-        var directory = Path.Combine(support[0], RootName, leaf);
+        return Path.Combine(support[0], RootName, leaf);
+    }
+
+    private static string Ensure(string leaf)
+    {
+        var directory = PathFor(leaf);
         Directory.CreateDirectory(directory);
         ExcludeFromBackup(directory);
         return directory;

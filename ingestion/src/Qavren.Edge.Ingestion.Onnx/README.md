@@ -17,7 +17,15 @@ builder.UseQavrenEdge(edge => edge
     .AddOnnxIngestion());
 ```
 
-Without it, ingestion counts tokens with a fast approximation and runs unthrottled.
+An empty model directory does not block normal startup. Present the
+`IEmbeddingModelProvisioner.Plan()` result to the user and call `ProvisionAsync(plan)`
+after approval. Retry `RunAsync` on the same pipeline. While the model is missing,
+`GetStatusAsync` reports `RecipePending`, and deletion and pruning remain available.
+The bridge derives a stable model revision from the manifest, tokenizer and
+preprocessing. Pooling and prefix settings must match the preset. A changed
+model requires a separate collection even when the width stays the same.
+If you omit the satellite, supply a tokenizer with `UseChunkTokenizer` and set
+`ChunkModelProfile.EmbeddingRevision` yourself.
 
 Sub-project README: [ingestion/README.md](https://github.com/qavren-oss/qavren-edge/blob/main/ingestion/README.md).
 MIT licensed. https://github.com/qavren-oss/qavren-edge

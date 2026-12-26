@@ -32,6 +32,7 @@
         "files": [
           "index.md",
           "getting-started.md",
+          "upgrading.md",
           "benchmarks.md",
           "toc.yml",
           "decisions/index.md",
@@ -51,6 +52,7 @@
           "foundation/README.md",
           "foundation/docs/**/*.md",
           "foundation/native/README.md",
+          "foundation/samples/Qavren.Edge.Sample/README.md",
           "foundation/src/*/README.md",
           "embeddings/README.md",
           "embeddings/docs/adr/*.md",

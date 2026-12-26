@@ -36,8 +36,11 @@ public static class OnnxIngestionBuilderExtensions
     /// <para>
     /// The tokenizer is built asynchronously by a startup task at order
     /// <see cref="EdgeIngestionStartupOrder.Validate"/> - 10, so the core's order-400 task finds
-    /// it already cached and blocks on nothing. Resolving <see cref="IChunkTokenizer"/> before the
-    /// host has started still works, and blocks on SP2's provisioning.
+    /// it already cached and blocks on nothing. Preparation uses local-only model resolution and
+    /// never downloads; if no trusted local source can supply the model, preparation is deferred so
+    /// the host can start. Resolving <see cref="IChunkTokenizer"/> synchronously before preparation completes throws
+    /// <see cref="EdgeErrorCode.TokenCounterMissing"/>. After the model is available locally, await
+    /// <c>GetRecipeAsync</c> or run the pipeline to prepare and cache the tokenizer before resolving it.
     /// </para>
     /// <para>
     /// The throttle registration is appended, so it wins over the core's
@@ -80,14 +83,17 @@ public static class OnnxIngestionBuilderExtensions
 
         // TryAdd: the core registers no IChunkTokenizer, so a consumer's UseChunkTokenizer wins
         // whether it was chained before this call (this TryAdd no-ops) or after it (last wins).
-        builder.Services.TryAddSingleton<IChunkTokenizer>(sp => binding.Resolve(sp));
+        var services = builder.Services;
+        services.TryAddSingleton<IChunkTokenizer>(binding.Resolve);
 
         // NOT TryAdd: AddIngestion TryAdds FixedIngestionThrottle, and a TryAdd here would lose to
         // it whenever AddIngestion was chained first. Appending wins in both orders.
         builder.Services.AddSingleton<IIngestionThrottle>(sp =>
             new ResourceMonitorThrottle(sp.GetRequiredService<IEdgeResourceMonitor>(), options));
 
-        builder.Services.AddSingleton<IEdgeStartupTask>(sp => new OnnxIngestionStartupTask(sp, binding));
+        services.AddSingleton<IEdgeStartupTask>(sp => new OnnxIngestionStartupTask(sp, binding,
+            services.Last(d => !d.IsKeyedService && d.ServiceType == typeof(IChunkTokenizer))
+                .ImplementationFactory?.Target is OnnxIngestionBinding));
 
         return builder;
     }
@@ -101,7 +107,38 @@ public static class OnnxIngestionBuilderExtensions
 
         return new ChunkModelProfile(
             preset.Id, preset.Dimensions, preset.MaxSequenceLength,
-            preset.Pooling.ToString(), preset.DocumentPrefix, preset.QueryPrefix);
+            preset.Pooling.ToString(), preset.DocumentPrefix, preset.QueryPrefix)
+        {
+            EmbeddingRevision = ChunkModelProfile.Fingerprint(writer =>
+            {
+                writer.Write("onnx-v1");
+                writer.Write(preset.Manifest.ModelId);
+                writer.Write(preset.Manifest.GraphFile);
+                writer.Write(preset.Manifest.Files.Count);
+                foreach (var file in preset.Manifest.Files)
+                {
+                    writer.Write(file.RelativePath);
+                    writer.Write((int)file.Role);
+                    writer.Write(file.Sha256.ToLowerInvariant());
+                }
+
+                writer.Write(preset.ModelFile);
+                writer.Write(preset.TokenizerFile);
+                writer.Write((int)preset.TokenizerKind);
+                writer.Write(preset.LowerCase);
+                writer.Write(preset.PostPoolLayerNorm);
+                writer.Write(preset.LayerNormEpsilon);
+                writer.Write(preset.Normalize);
+                writer.Write(preset.InputIdsName);
+                writer.Write(preset.AttentionMaskName);
+                writer.Write(preset.TokenTypeIdsName ?? string.Empty);
+                writer.Write(preset.OutputName);
+                foreach (var bucket in preset.SequenceBuckets)
+                {
+                    writer.Write(bucket);
+                }
+            }),
+        };
     }
 
     /// <summary>
@@ -143,13 +180,22 @@ public static class OnnxIngestionBuilderExtensions
             return;
         }
 
-        // The consumer typed a profile. Never overwrite it; refuse when it disagrees.
+        // The consumer typed a profile. Refuse conflicts and fill only the derived revision.
         var typed = options.Model;
         Compare("Id", typed.Id, projected.Id);
         Compare("Dimensions", typed.Dimensions, projected.Dimensions);
         Compare("MaxSequenceLength", typed.MaxSequenceLength, projected.MaxSequenceLength);
         Compare("DocumentPrefix", typed.DocumentPrefix, projected.DocumentPrefix);
         Compare("QueryPrefix", typed.QueryPrefix, projected.QueryPrefix);
+        Compare("Pooling", typed.Pooling, projected.Pooling);
+        if (typed.EmbeddingRevision is null)
+        {
+            options.Model = projected;
+        }
+        else
+        {
+            Compare("EmbeddingRevision", typed.EmbeddingRevision, projected.EmbeddingRevision);
+        }
 
         void Compare<T>(string field, T declared, T resolved)
         {

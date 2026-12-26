@@ -56,7 +56,10 @@ internal static class RecipeComposition
             baseline.ChunkerVersion,
             baseline.Chunking,
             fingerprint,
-            baseline.DistanceFunction);
+            baseline.DistanceFunction)
+        {
+            EmbeddingIdentity = baseline.EmbeddingIdentity,
+        };
     }
 
     /// <summary>

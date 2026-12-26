@@ -13,7 +13,7 @@ namespace Qavren.Edge.Onnx.Tests;
 /// A model root under a temp directory. Shared by every store, source and session-host test in this
 /// project: nothing here may touch the real LocalApplicationData.
 /// </summary>
-internal sealed class TempModelPaths : IEdgeModelPaths, IDisposable
+internal sealed class TempModelPaths : IEdgeModelPaths, IOnnxModelPathPreview, IDisposable
 {
     private readonly string _root;
 
@@ -22,6 +22,8 @@ internal sealed class TempModelPaths : IEdgeModelPaths, IDisposable
         _root = Path.Combine(Path.GetTempPath(), "qedge-store-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_root);
     }
+
+    public string ModelsPath => Path.Combine(_root, "models");
 
     public string Models => Ensure("models");
 
@@ -107,8 +109,124 @@ public class ModelStoreTests : IDisposable
         }
     }
 
+    private sealed class ModelPathsWithoutPreview(IEdgeModelPaths paths) : IEdgeModelPaths
+    {
+        public int ModelsAccesses { get; private set; }
+
+        public string Models
+        {
+            get
+            {
+                ModelsAccesses++;
+                return paths.Models;
+            }
+        }
+
+        public string OrtCache => paths.OrtCache;
+    }
+
     private OnnxModelStore Store(IOnnxModelSource source, ILogger<OnnxModelStore>? logger = null)
         => new(_paths, [source], logger ?? NullLogger<OnnxModelStore>.Instance);
+
+    [Fact]
+    public async Task SameLengthVocabularyRevisionInvalidatesTheMarkerAndMemoryCache()
+    {
+        var source = new CountingSource(_paths);
+        using var store = Store(source);
+        var original = Manifest();
+        await store.EnsureAsync(original, cancellationToken: TestContext.Current.CancellationToken);
+        var changed = original with
+        {
+            Files = [original.Files[0], original.Files[1] with { Sha256 = Sha("other"u8.ToArray()) }],
+        };
+
+        Assert.False(store.IsProvisioned(changed));
+        using var reopened = Store(source);
+        Assert.False(reopened.IsProvisioned(changed));
+    }
+
+    [Fact]
+    public async Task LocalLookupSkipsUnclassifiedSourcesAndCanImportBundledFiles()
+    {
+        var source = new CountingSource(_paths);
+        using var store = Store(source);
+        var ct = TestContext.Current.CancellationToken;
+        await Assert.ThrowsAsync<EdgeModelProvisioningException>(() => store.ResolveLocalAsync(Manifest(), ct).AsTask());
+        Assert.Equal(0, source.Calls);
+        using var local = Store(Bundled());
+        await local.ResolveLocalAsync(Manifest(), ct);
+        Assert.True(store.Plan(Manifest()).IsProvisioned);
+        await store.ResolveLocalAsync(Manifest(), ct);
+        Assert.Equal(0, source.Calls);
+    }
+
+    [Fact]
+    public async Task PlanningRequiresNonCreatingPathPreviewForCustomModelPaths()
+    {
+        var manifest = Manifest();
+        using var provisioner = Store(new CountingSource(_paths));
+        await provisioner.EnsureAsync(manifest, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(provisioner.IsProvisioned(manifest));
+
+        var paths = new ModelPathsWithoutPreview(_paths);
+        using var store = new OnnxModelStore(
+            paths, Array.Empty<IOnnxModelSource>(), NullLogger<OnnxModelStore>.Instance);
+
+        var error = Assert.Throws<NotSupportedException>(() => store.Plan(manifest));
+
+        Assert.Contains(nameof(IOnnxModelPathPreview), error.Message);
+        Assert.Equal(0, paths.ModelsAccesses);
+    }
+
+    [Fact]
+    public async Task ApprovalRechecksSpaceAndRevisionInsideTheGate()
+    {
+        var source = new CountingSource(_paths);
+        long? free = null;
+        using var store = new OnnxModelStore(_paths, [source], NullLogger<OnnxModelStore>.Instance)
+        {
+            FreeSpace = _ => free,
+        };
+        var manifest = Manifest();
+        var plan = store.Plan(manifest);
+        Assert.Null(plan.FreeDiskBytes);
+        Assert.True(plan.FitsOnDisk);
+        Assert.False(Directory.Exists(_paths.ModelsPath));
+
+        var ct = TestContext.Current.CancellationToken;
+        var revised = manifest with { HuggingFaceRevision = "other" };
+        await Assert.ThrowsAsync<EdgeModelProvisioningException>(() =>
+            store.ProvisionAsync(revised, plan, cancellationToken: ct).AsTask());
+
+        free = plan.TotalBytes + plan.FreeDiskMarginBytes - 1;
+        var error = await Assert.ThrowsAsync<EdgeModelProvisioningException>(() =>
+            store.ProvisionAsync(manifest, plan, cancellationToken: ct).AsTask());
+        Assert.Equal(EdgeErrorCode.ModelInsufficientDiskSpace, error.Code);
+        Assert.Equal(0, source.Calls);
+        free = null;
+        await store.ProvisionAsync(manifest, plan, cancellationToken: ct);
+        Assert.True(store.Plan(manifest).IsProvisioned);
+    }
+
+    [Fact]
+    public async Task CancellationDoesNotPublishAndAQueuedApprovalCanRetry()
+    {
+        var source = new GatedSource(new CountingSource(_paths));
+        using var store = Store(source);
+        var manifest = Manifest();
+        var plan = store.Plan(manifest);
+        var ct = TestContext.Current.CancellationToken;
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var first = store.ProvisionAsync(manifest, plan, cancellationToken: cancel.Token).AsTask();
+        await source.Entered.Task.WaitAsync(ct);
+        var second = store.ProvisionAsync(manifest, plan, cancellationToken: ct).AsTask();
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
+        Assert.False(store.IsProvisioned(manifest));
+        source.Release.SetResult();
+        await second.ConfigureAwait(true);
+        Assert.True(store.IsProvisioned(manifest));
+    }
 
     [Fact]
     public async Task TheLayoutIsModelIdThenSha16AndTheMarkerCarriesEveryFile()

@@ -33,6 +33,9 @@ public interface IOnnxModelSource
         CancellationToken cancellationToken);
 }
 
+/// <summary>A trusted source that never uses the network, including during asset discovery.</summary>
+public interface ILocalOnnxModelSource : IOnnxModelSource;
+
 /// <summary>
 /// The one thing that decides whether a model is on disk. Idempotent, concurrency-safe, and the
 /// only writer of the <c>.qavren-model.json</c> marker.
@@ -53,7 +56,22 @@ public interface IOnnxModelStore
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Whether the marker exists and every file's length matches. Deliberately NOT a re-hash: full
+    /// Resolves verified cache entries and trusted local sources only. Custom stores must opt in.
+    /// </summary>
+    /// <param name="manifest">The exact files requested.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>The verified local model.</returns>
+    ValueTask<ProvisionedModel> ResolveLocalAsync(OnnxModelManifest manifest, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        cancellationToken.ThrowIfCancellationRequested();
+        throw new EdgeModelProvisioningException(
+            EdgeErrorCode.ModelNotProvisioned, manifest.ModelId, manifest.GraphFile,
+            "The configured store does not implement local-only resolution.");
+    }
+
+    /// <summary>
+    /// Whether the marker matches the manifest and every file's length matches. Deliberately NOT a re-hash: full
     /// re-hashing on every launch is a startup tax paid for a case the provisioning-time verify
     /// already covers.
     /// </summary>
