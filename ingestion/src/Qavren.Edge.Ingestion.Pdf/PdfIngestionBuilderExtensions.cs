@@ -1,11 +1,39 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Qavren.Edge.Hosting;
 
 namespace Qavren.Edge.Ingestion.Pdf;
 
-/// <summary>The one builder call <c>Qavren.Edge.Ingestion.Pdf</c> publishes (spec 11).</summary>
+/// <summary>Builder extensions published by <c>Qavren.Edge.Ingestion.Pdf</c> (spec 11).</summary>
 public static class PdfIngestionBuilderExtensions
 {
+    /// <summary>Registers a singleton <see cref="IPdfPageRasterizer"/> instance for scanned-page OCR fallback.</summary>
+    /// <param name="builder">The Qavren.Edge builder.</param>
+    /// <param name="rasterizer">The page rasterizer.</param>
+    /// <returns>The builder, for chaining.</returns>
+    public static EdgeBuilder UsePdfPageRasterizer(this EdgeBuilder builder, IPdfPageRasterizer rasterizer)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(rasterizer);
+
+        builder.Services.Replace(ServiceDescriptor.Singleton(rasterizer));
+        return builder;
+    }
+
+    /// <summary>Registers a singleton <see cref="IPdfPageRasterizer"/> factory for scanned-page OCR fallback.</summary>
+    /// <param name="builder">The Qavren.Edge builder.</param>
+    /// <param name="factory">Builds the page rasterizer from the container.</param>
+    /// <returns>The builder, for chaining.</returns>
+    public static EdgeBuilder UsePdfPageRasterizer(
+        this EdgeBuilder builder, Func<IServiceProvider, IPdfPageRasterizer> factory)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(factory);
+
+        builder.Services.Replace(ServiceDescriptor.Singleton(factory));
+        return builder;
+    }
+
     /// <summary>
     /// Registers <see cref="PdfTextExtractor"/> (Id <c>"pdf"</c>) and its
     /// <see cref="PdfExtractorOptions"/> (spec 7.4). Idempotent: a second call re-applies
@@ -40,6 +68,12 @@ public static class PdfIngestionBuilderExtensions
         builder.Services.AddSingleton(options);
 
         // The same DI channel AddDocumentExtractor uses, and the one BuildRegistry reads.
-        return builder.AddDocumentExtractor(sp => new PdfTextExtractor(sp.GetRequiredService<PdfExtractorOptions>()));
+        return builder.AddDocumentExtractor(sp =>
+        {
+            var resolvedOptions = sp.GetRequiredService<PdfExtractorOptions>();
+            var ocr = resolvedOptions.OcrMode == PdfOcrMode.Disabled ? null : sp.GetService<IOcrTextRecognizer>();
+            var rasterizer = resolvedOptions.OcrMode == PdfOcrMode.Disabled ? null : sp.GetService<IPdfPageRasterizer>();
+            return new PdfTextExtractor(resolvedOptions, ocr, rasterizer);
+        });
     }
 }

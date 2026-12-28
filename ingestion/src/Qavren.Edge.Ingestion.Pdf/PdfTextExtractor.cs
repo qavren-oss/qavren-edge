@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
@@ -15,7 +16,8 @@ using UglyToad.PdfPig.Exceptions;
 namespace Qavren.Edge.Ingestion.Pdf;
 
 /// <summary>
-/// Spec 7.4's PDF extractor over PdfPig 0.1.16: page-at-a-time, stream-only, scanned-page aware.
+/// Spec 7.4's PDF extractor over PdfPig 0.1.16: page-at-a-time, stream-only, scanned-page aware,
+/// with opt-in <see cref="PdfOcrMode.ScannedPages"/> recovery through <see cref="IOcrTextRecognizer"/>.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -55,19 +57,55 @@ public sealed partial class PdfTextExtractor : IDocumentExtractor
             "({ElapsedSeconds:F1} s); the remaining pages were not parsed.");
 
     private readonly PdfExtractorOptions _options;
+    private readonly IOcrTextRecognizer? _ocrRecognizer;
+    private readonly IPdfPageRasterizer? _pageRasterizer;
+    private readonly string? _recipeSettings;
 
     /// <summary>Creates the extractor with default <see cref="PdfExtractorOptions"/>.</summary>
     public PdfTextExtractor()
-        : this(new PdfExtractorOptions())
+        : this(new PdfExtractorOptions(), ocrRecognizer: null, pageRasterizer: null)
     {
     }
 
     /// <summary>Creates the extractor with the given <paramref name="options"/>.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
     public PdfTextExtractor(PdfExtractorOptions options)
+        : this(options, ocrRecognizer: null, pageRasterizer: null)
+    {
+    }
+
+    /// <summary>
+    /// Creates the extractor with <paramref name="options"/> and optional scanned-page OCR services.
+    /// </summary>
+    /// <param name="options">PDF extraction options.</param>
+    /// <param name="ocrRecognizer">Required when <see cref="PdfExtractorOptions.OcrMode"/> is <see cref="PdfOcrMode.ScannedPages"/>.</param>
+    /// <param name="pageRasterizer">Optional page rasterizer fallback for scanned pages without extractable embedded PNG/JPEG images.</param>
+    public PdfTextExtractor(
+        PdfExtractorOptions options,
+        IOcrTextRecognizer? ocrRecognizer,
+        IPdfPageRasterizer? pageRasterizer = null)
     {
         ArgumentNullException.ThrowIfNull(options);
+
+        if (options.MaxOcrPixelDimension <= 0)
+        {
+            throw new EdgeConfigurationException(
+                EdgeErrorCode.IngestionOptionsInvalid,
+                "PdfExtractorOptions.MaxOcrPixelDimension must be positive.");
+        }
+
+        if (options.OcrMode == PdfOcrMode.ScannedPages && ocrRecognizer is null)
+        {
+            throw new EdgeConfigurationException(
+                EdgeErrorCode.IngestionOptionsInvalid,
+                "PdfExtractorOptions.OcrMode is set to ScannedPages, but no IOcrTextRecognizer was supplied. " +
+                "Register one with AddPlatformOcr() or UseOcrRecognizer(...), or leave OcrMode set to Disabled.");
+        }
+
         _options = options;
+        _ocrRecognizer = options.OcrMode == PdfOcrMode.ScannedPages ? ocrRecognizer : null;
+        _pageRasterizer = options.OcrMode == PdfOcrMode.ScannedPages ? pageRasterizer : null;
+        _recipeSettings = BuildRecipeSettings(_ocrRecognizer, _pageRasterizer, options.MaxOcrPixelDimension);
     }
 
     /// <inheritdoc/>
@@ -75,6 +113,9 @@ public sealed partial class PdfTextExtractor : IDocumentExtractor
 
     /// <inheritdoc/>
     public int Version => 1;
+
+    /// <inheritdoc/>
+    public string? RecipeSettings => _recipeSettings;
 
     /// <inheritdoc/>
     public IReadOnlyList<string> Extensions => ExtensionList;
@@ -98,12 +139,11 @@ public sealed partial class PdfTextExtractor : IDocumentExtractor
 
         await using (stream.ConfigureAwait(false))
         {
-            // PdfPig is synchronous end to end; there is nothing to await past the open.
-            return Extract(stream, item, context, cancellationToken);
+            return await ExtractCoreAsync(stream, item, context, cancellationToken).ConfigureAwait(false);
         }
     }
 
-    private ExtractedDocument Extract(
+    private async ValueTask<ExtractedDocument> ExtractCoreAsync(
         Stream stream, DocumentSourceItem item, ExtractionContext context, CancellationToken cancellationToken)
     {
         var parsing = new ParsingOptions
@@ -157,7 +197,9 @@ public sealed partial class PdfTextExtractor : IDocumentExtractor
                 {
                     cancellationToken.ThrowIfCancellationRequested();
 
-                    AppendPage(page, text, blocks, context.Options.NormalizeText, ref anyTextLayer);
+                    anyTextLayer |= await AppendPageAsync(
+                            stream, page, text, blocks, context.Options.NormalizeText, item, context, cancellationToken)
+                        .ConfigureAwait(false);
                     pagesParsed++;
 
                     // The between-pages watchdog (spec 7.4): cumulative, checked at the boundary,
@@ -215,25 +257,42 @@ public sealed partial class PdfTextExtractor : IDocumentExtractor
         }
     }
 
-    private void AppendPage(
-        Page page, StringBuilder text, List<DocumentBlock> blocks, bool normalize, ref bool anyTextLayer)
+    private async ValueTask<bool> AppendPageAsync(
+        Stream pdfStream,
+        Page page,
+        StringBuilder text,
+        List<DocumentBlock> blocks,
+        bool normalize,
+        DocumentSourceItem item,
+        ExtractionContext context,
+        CancellationToken cancellationToken)
     {
-        // Scanned pages are an outcome, not an error: no letters and at least one image means no
-        // text layer on this page. A page with letters is a text-layer page whatever else it holds.
+        string pageText;
         if (page.Letters.Count == 0)
         {
-            return;
+            if (_ocrRecognizer is null)
+            {
+                // Scanned pages are an outcome, not an error when OcrMode is Disabled.
+                return false;
+            }
+
+            pageText = await ExtractScannedPageOcrAsync(pdfStream, page, item, context, cancellationToken)
+                .ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(pageText))
+            {
+                return false;
+            }
         }
-
-        anyTextLayer = true;
-
-        var pageText = _options.ReadingOrder == PdfReadingOrderMode.Layout
-            ? LayoutText(page)
-            : ContentOrderTextExtractor.GetText(page, ContentOrderOptions);
-
-        if (_options.JoinHyphenatedLineBreaks)
+        else
         {
-            pageText = HyphenatedLineBreak().Replace(pageText, string.Empty);
+            pageText = _options.ReadingOrder == PdfReadingOrderMode.Layout
+                ? LayoutText(page)
+                : ContentOrderTextExtractor.GetText(page, ContentOrderOptions);
+
+            if (_options.JoinHyphenatedLineBreaks)
+            {
+                pageText = HyphenatedLineBreak().Replace(pageText, string.Empty);
+            }
         }
 
         if (normalize)
@@ -243,7 +302,7 @@ public sealed partial class PdfTextExtractor : IDocumentExtractor
 
         if (pageText.Length == 0 || string.IsNullOrWhiteSpace(pageText))
         {
-            return;
+            return page.Letters.Count > 0;
         }
 
         if (text.Length > 0)
@@ -256,6 +315,205 @@ public sealed partial class PdfTextExtractor : IDocumentExtractor
         var baseOffset = text.Length;
         text.Append(pageText);
         ParagraphSplitter.Split(pageText, baseOffset, page.Number, blocks);
+        return true;
+    }
+
+    private async ValueTask<string> ExtractScannedPageOcrAsync(
+        Stream pdfStream,
+        Page page,
+        DocumentSourceItem item,
+        ExtractionContext context,
+        CancellationToken cancellationToken)
+    {
+        var recognizer = _ocrRecognizer!;
+        StringBuilder? pageBuilder = null;
+        var extractedAnyImage = false;
+
+        foreach (var image in page.GetImages())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (image.IsImageMask)
+            {
+                continue;
+            }
+
+            if (TryOpenEmbeddedImageStream(image, out var imageStream, out var imageMediaType))
+            {
+                extractedAnyImage = true;
+                string segment;
+                await using (imageStream.ConfigureAwait(false))
+                {
+                    segment = await InvokeRecognizerAsync(recognizer, imageStream, imageMediaType, page.Number, item, context, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+
+                if (!string.IsNullOrWhiteSpace(segment))
+                {
+                    pageBuilder ??= new StringBuilder();
+                    if (pageBuilder.Length > 0)
+                    {
+                        pageBuilder.Append(PageSeparator);
+                    }
+
+                    pageBuilder.Append(segment);
+                }
+            }
+        }
+
+        if (!extractedAnyImage && _pageRasterizer is not null)
+        {
+            using var renderedPng = new MemoryStream();
+            var savedPosition = pdfStream.Position;
+            bool rendered;
+            try
+            {
+                rendered = await _pageRasterizer
+                    .TryRenderPagePngAsync(pdfStream, page.Number, _options.MaxOcrPixelDimension, renderedPng, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (EdgeIngestionException)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+            {
+                throw new EdgeExtractionException(
+                    EdgeErrorCode.ExtractionFailed,
+                    string.Format(
+                        CultureInfo.InvariantCulture,
+                        "Page rasterizer '{0}' failed on page {1} of '{2}' ({3}).",
+                        _pageRasterizer.Id,
+                        page.Number,
+                        item.DocumentId,
+                        ex.GetType().Name),
+                    ex)
+                {
+                    ExtractorName = Id,
+                    SourceId = context.SourceId,
+                    DocumentId = item.DocumentId,
+                    PageNumber = page.Number,
+                    Remediation = "Re-save the scanned PDF with standard PNG or JPEG page images, or disable PdfExtractorOptions.OcrMode.",
+                };
+            }
+            finally
+            {
+                if (pdfStream.CanSeek && pdfStream.Position != savedPosition)
+                {
+                    pdfStream.Seek(savedPosition, SeekOrigin.Begin);
+                }
+            }
+
+            if (rendered && renderedPng.Length > 0)
+            {
+                renderedPng.Seek(0, SeekOrigin.Begin);
+                return await InvokeRecognizerAsync(
+                        recognizer, renderedPng, IngestionMediaTypes.Png, page.Number, item, context, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+
+        return pageBuilder?.ToString() ?? string.Empty;
+    }
+
+    private static bool TryOpenEmbeddedImageStream(
+        IPdfImage image, out MemoryStream stream, out string mediaType)
+    {
+        var raw = image.RawMemory;
+        var span = raw.Span;
+        if (span.Length >= 3 && span[0] == 0xFF && span[1] == 0xD8 && span[2] == 0xFF)
+        {
+            stream = WrapReadOnlyMemory(raw);
+            mediaType = IngestionMediaTypes.Jpeg;
+            return true;
+        }
+
+        if (span.Length >= 8
+            && span[0] == 0x89 && span[1] == 0x50 && span[2] == 0x4E && span[3] == 0x47
+            && span[4] == 0x0D && span[5] == 0x0A && span[6] == 0x1A && span[7] == 0x0A)
+        {
+            stream = WrapReadOnlyMemory(raw);
+            mediaType = IngestionMediaTypes.Png;
+            return true;
+        }
+
+        if (image.TryGetPng(out var pngBytes) && pngBytes is { Length: > 0 })
+        {
+            stream = new MemoryStream(pngBytes, writable: false);
+            mediaType = IngestionMediaTypes.Png;
+            return true;
+        }
+
+        stream = null!;
+        mediaType = string.Empty;
+        return false;
+    }
+
+    private static MemoryStream WrapReadOnlyMemory(Memory<byte> memory) =>
+        MemoryMarshal.TryGetArray((ReadOnlyMemory<byte>)memory, out var segment) && segment.Array is not null
+            ? new MemoryStream(segment.Array, segment.Offset, segment.Count, writable: false)
+            : new MemoryStream(memory.ToArray(), writable: false);
+
+    private async ValueTask<string> InvokeRecognizerAsync(
+        IOcrTextRecognizer recognizer,
+        Stream imageStream,
+        string mediaType,
+        int pageNumber,
+        DocumentSourceItem item,
+        ExtractionContext context,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await recognizer.RecognizeAsync(imageStream, mediaType, cancellationToken).ConfigureAwait(false)
+                ?? string.Empty;
+        }
+        catch (EdgeIngestionException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
+        {
+            throw new EdgeExtractionException(
+                EdgeErrorCode.ExtractionFailed,
+                string.Format(
+                    CultureInfo.InvariantCulture,
+                    "OCR recognizer '{0}' failed on page {1} of '{2}' ({3}).",
+                    recognizer.Id,
+                    pageNumber,
+                    item.DocumentId,
+                    ex.GetType().Name),
+                ex)
+            {
+                ExtractorName = Id,
+                SourceId = context.SourceId,
+                DocumentId = item.DocumentId,
+                PageNumber = pageNumber,
+                Remediation = "Verify the scanned PDF page image is decodable by the registered IOcrTextRecognizer.",
+            };
+        }
+    }
+
+    private static string? BuildRecipeSettings(
+        IOcrTextRecognizer? recognizer, IPdfPageRasterizer? rasterizer, int maxPixelDimension)
+    {
+        if (recognizer is null)
+        {
+            return null;
+        }
+
+        var builder = new StringBuilder();
+        builder.Append(CultureInfo.InvariantCulture, $"ocr={recognizer.Id}:{recognizer.Version}");
+        if (!string.IsNullOrEmpty(recognizer.RecipeSettings))
+        {
+            builder.Append(CultureInfo.InvariantCulture, $":{recognizer.RecipeSettings}");
+        }
+
+        if (rasterizer is not null)
+        {
+            builder.Append(CultureInfo.InvariantCulture, $";raster={rasterizer.Id}:{rasterizer.Version}@{maxPixelDimension}");
+        }
+
+        return builder.ToString();
     }
 
     /// <summary>
