@@ -24,19 +24,21 @@ public sealed class AppleDeviceFacts
         var models = paths.Models;
 
         Assert.Contains("/Library/Application Support/qavren-edge", models, StringComparison.Ordinal);
-        Assert.True(Directory.Exists(models));
+        Assert.True(Directory.Exists(models), "The model root was not created.");
 
         // The read-back. NSUrl.TryGetResource is the only thing that proves the attribute survived
         // directory creation - which is why AppleEdgeModelPaths sets it AFTER creating, not before.
         using var url = NSUrl.FromFilename(models);
         Assert.True(
             url.TryGetResource(NSUrl.IsExcludedFromBackupKey, out var value, out var error),
-            error?.LocalizedDescription);
-        Assert.True(Assert.IsType<NSNumber>(value).BoolValue);
+            $"The model root's backup flag could not be read: {error?.LocalizedDescription ?? "no error given"}");
+        Assert.True(Assert.IsType<NSNumber>(value).BoolValue, "The model root reads back as included in backup.");
 
         // Same for the sibling ORT cache: it is ours to purge, and it must never be backed up either.
         using var cacheUrl = NSUrl.FromFilename(paths.OrtCache);
-        Assert.True(cacheUrl.TryGetResource(NSUrl.IsExcludedFromBackupKey, out var cacheValue, out _));
-        Assert.True(Assert.IsType<NSNumber>(cacheValue).BoolValue);
+        Assert.True(
+            cacheUrl.TryGetResource(NSUrl.IsExcludedFromBackupKey, out var cacheValue, out var cacheError),
+            $"The ORT cache's backup flag could not be read: {cacheError?.LocalizedDescription ?? "no error given"}");
+        Assert.True(Assert.IsType<NSNumber>(cacheValue).BoolValue, "The ORT cache reads back as included in backup.");
     }
 }
