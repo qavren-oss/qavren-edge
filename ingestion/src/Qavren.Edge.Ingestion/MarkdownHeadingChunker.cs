@@ -5,7 +5,7 @@ using Qavren.Edge.Ingestion.Internal;
 namespace Qavren.Edge.Ingestion;
 
 /// <summary>
-/// Spec 8.2's structure-aware chunker: a <c>string?[7]</c> heading stack, cleared below the current
+/// Spec 8.2's structure-aware chunker: a heading stack, cleared below the current
 /// level on each new heading, splitting only at <c>SplitHeadingLevels</c> (H1-H3 by default) so H4+
 /// stay inside their parent section - which is how documents are actually written.
 /// </summary>
@@ -53,6 +53,7 @@ public sealed class MarkdownHeadingChunker : IChunker
             "A level {Level} heading was sanitised before being joined into a breadcrumb.");
 
     private readonly ILogger _logger;
+    private readonly bool _docx;
 
     /// <summary>Creates the chunker with no logger.</summary>
     public MarkdownHeadingChunker()
@@ -63,15 +64,17 @@ public sealed class MarkdownHeadingChunker : IChunker
     /// <summary>Creates the chunker, logging through <paramref name="logger"/> (or nowhere, when <see langword="null"/>).</summary>
     public MarkdownHeadingChunker(ILogger? logger) => _logger = logger ?? NullLogger.Instance;
 
+    internal MarkdownHeadingChunker(ILogger logger, bool docx) : this(logger) => _docx = docx;
+
     /// <inheritdoc/>
-    public string Id => ChunkerIds.MarkdownHeading;
+    public string Id => _docx ? ChunkerIds.DocxHeading : ChunkerIds.MarkdownHeading;
 
     /// <inheritdoc/>
     /// <remarks>
     /// 2: a heading's closing <c>#</c> run is only dropped when a space separates it from the text,
     /// so <c># Intro to C#</c> is no longer filed under "Intro to C".
     /// </remarks>
-    public int Version => 2;
+    public int Version => _docx ? 1 : 2;
 
     /// <inheritdoc/>
     public IEnumerable<ChunkDraft> Chunk(
@@ -80,6 +83,11 @@ public sealed class MarkdownHeadingChunker : IChunker
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(tokenizer);
+
+        if (_docx && !document.Blocks.Any(b => b.Kind == DocumentBlockKind.Heading))
+        {
+            return new PlainChunker(_logger).Chunk(document, options, tokenizer);
+        }
 
         return Emit(document, options, tokenizer);
     }
@@ -267,7 +275,7 @@ public sealed class MarkdownHeadingChunker : IChunker
     private List<Section> Build(ExtractedDocument document, ResolvedChunkOptions options)
     {
         var text = document.Text;
-        var stack = new string?[7];
+        var stack = new string?[_docx ? 10 : 7];
         var sections = new List<Section>();
         var current = new List<DocumentBlock>();
         IReadOnlyList<string> path = [];
@@ -300,12 +308,12 @@ public sealed class MarkdownHeadingChunker : IChunker
 
             if (block.Kind == DocumentBlockKind.Heading
                 && block.HeadingLevel is int level
-                && level is >= 1 and <= 6
+                && level >= 1 && level < stack.Length
                 && Contains(options.SplitHeadingLevels, level))
             {
                 Close();
                 isPreamble = false;
-                var title = HeadingTitle(text, block);
+                var title = _docx ? text[block.Start..block.End] : HeadingTitle(text, block);
                 var sanitised = IngestionColumns.SanitizeHeading(title);
                 if (!string.Equals(title, sanitised, StringComparison.Ordinal))
                 {
@@ -314,7 +322,7 @@ public sealed class MarkdownHeadingChunker : IChunker
                 }
 
                 stack[level] = sanitised;
-                for (var deeper = level + 1; deeper <= 6; deeper++)
+                for (var deeper = level + 1; deeper < stack.Length; deeper++)
                 {
                     stack[deeper] = null;
                 }
@@ -351,8 +359,8 @@ public sealed class MarkdownHeadingChunker : IChunker
 
     private static List<string> Render(string?[] stack)
     {
-        var path = new List<string>(6);
-        for (var level = 1; level <= 6; level++)
+        var path = new List<string>(stack.Length - 1);
+        for (var level = 1; level < stack.Length; level++)
         {
             var heading = stack[level];
             if (!string.IsNullOrEmpty(heading))

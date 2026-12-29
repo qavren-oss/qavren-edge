@@ -11,6 +11,16 @@ namespace Qavren.Edge.Ingestion.Extractors.Tests;
 public class DocxExtractorTests
 {
     [Fact]
+    public void Output_settings_affect_recipe_but_streaming_threshold_does_not()
+    {
+        var defaults = new DocxTextExtractor();
+        var streaming = new DocxTextExtractor(new DocxExtractorOptions { StreamingThresholdBytes = 0 });
+        var noTables = new DocxTextExtractor(new DocxExtractorOptions { IncludeTables = false });
+        Assert.Equal(defaults.RecipeSettings, streaming.RecipeSettings);
+        Assert.NotEqual(defaults.RecipeSettings, noTables.RecipeSettings);
+    }
+
+    [Fact]
     public async Task HeadingsResolveFromTheParagraphsOutlineLevel()
     {
         // styles.xml is present and names Heading1, but no paragraph references it: the levels come

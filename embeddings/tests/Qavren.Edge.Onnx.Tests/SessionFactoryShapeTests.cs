@@ -114,7 +114,9 @@ public class SessionFactoryShapeTests
         var (sessionOptions, report) = SessionOptionsFactory.Build(ModelId, options);
         using (sessionOptions)
         {
-            Assert.Equal(EdgeExecutionProvider.Cpu, report.Accepted);
+            var order = ExecutionProviderPolicyResolver.DefaultOrder(System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier);
+            Assert.Equal(order, report.Attempts.Select(attempt => attempt.Provider));
+            Assert.Equal(report.Attempts.First(attempt => attempt.Accepted).Provider, report.Accepted);
             Assert.Equal(options.ExecutionProviders.GraphOptimization, sessionOptions.GraphOptimizationLevel);
         }
     }

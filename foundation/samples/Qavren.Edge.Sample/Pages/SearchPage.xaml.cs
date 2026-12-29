@@ -22,10 +22,13 @@ public partial class SearchPage : ContentPage
 
     private readonly EdgeVectorStore _store;
 
-    public SearchPage(EdgeVectorStore store)
+    private readonly IngestionIndex _index;
+
+    public SearchPage(EdgeVectorStore store, IngestionIndex index)
     {
         InitializeComponent();
         _store = store;
+        _index = index;
     }
 
     private static readonly (string Title, string Body)[] SeedNotes =
@@ -47,15 +50,6 @@ public partial class SearchPage : ContentPage
         Justification = "Sample app; not published trimmed. See EdgeVectorStore.GetCollection's own docs.")]
     private EdgeVectorStoreCollection<string, Note> Collection =>
         _store.GetCollection<string, Note>(MauiProgram.NotesCollectionName);
-
-    /// <summary>
-    /// SP3's chunk collection (plan Task 8.2), read back the way SP3 itself reads it: the dynamic
-    /// collection over the same definition <c>AddIngestion</c> registered, with
-    /// <see cref="IngestedChunk.FromRecord"/> as the typed view. No trim annotations needed - the
-    /// dynamic path reflects over nothing.
-    /// </summary>
-    private EdgeDynamicVectorStoreCollection Chunks =>
-        _store.GetDynamicCollection(MauiProgram.ChunksCollectionName, MauiProgram.ChunkCollectionDefinition());
 
     private async void OnSeed(object? sender, EventArgs e) => await RunAsync(SeedAsync);
 
@@ -151,7 +145,8 @@ public partial class SearchPage : ContentPage
         var chunkRows = new List<ChunkRow>();
         try
         {
-            await foreach (var hit in Chunks.SearchAsync(query, Top))
+            using var snapshot = await _index.OpenAsync(MauiProgram.ChunksCollectionName);
+            await foreach (var hit in snapshot.Collection.SearchAsync(query, Top))
             {
                 var chunk = IngestedChunk.FromRecord(hit.Record);
                 chunkRows.Add(new ChunkRow

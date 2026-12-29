@@ -27,3 +27,8 @@ Why a shim rather than a dependency on MEDI's implementation package is ADR 0011
 
 Sub-project README: [ingestion/README.md](https://github.com/qavren-oss/qavren-edge/blob/main/ingestion/README.md).
 MIT licensed. https://github.com/qavren-oss/qavren-edge
+
+For CSV, pass a `CsvExtractor` result through `EdgeDocumentConverter.ToMedi`
+and use `new EdgeChunkerMediAdapter(new CsvRecordChunker(), budget, tokenizer)`.
+The adapter preserves logical records and repeated header context. Source offsets
+refer to the reconstructed text from `FromMedi`, excluding the repeated header.

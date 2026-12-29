@@ -14,7 +14,11 @@ builder.UseQavrenEdge(edge => edge
     .AddDocxExtractor());
 ```
 
-Headings become the chunk breadcrumb the same way Markdown headings do.
+Auto uses literal DOCX outline titles for breadcrumbs. `SplitHeadingLevels`
+defaults to 1–3 and supports levels through 9. `PrependHeadingPath = false`
+retains the display breadcrumb while omitting it from the embedding input.
+Existing Auto-indexed DOCX files refresh once on their next run. Use
+`ChunkerIds.Plain` for plain chunking.
 
 ## Bounds on a hostile document
 

@@ -153,6 +153,7 @@
 	<ItemGroup>
 		<ProjectReference Include="..\..\..\chat\src\Qavren.Edge.Chat.Onnx\Qavren.Edge.Chat.Onnx.csproj" />
 		<ProjectReference Include="..\..\..\chat\src\Qavren.Edge.Rag\Qavren.Edge.Rag.csproj" />
+		<ProjectReference Include="..\..\..\ingestion\src\Qavren.Edge.Ingestion.Rag\Qavren.Edge.Ingestion.Rag.csproj" />
 	</ItemGroup>
 
 	<ItemGroup Condition="'$(QedgeCipher)' == 'true'">

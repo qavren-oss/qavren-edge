@@ -46,7 +46,8 @@
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                     <Label Grid.Column="0" VerticalOptions="Center" FontSize="12"
                            Text="Simulate a tight device (256 MiB free) so the next launch renders a ChatInsufficientMemory refusal in full." />
-                    <Switch Grid.Column="1" x:Name="TightDeviceSwitch" Toggled="OnTightDeviceToggled" />
+                    <Switch Grid.Column="1" x:Name="TightDeviceSwitch"
+                            SemanticProperties.Description="Simulate a tight device" Toggled="OnTightDeviceToggled" />
                 </Grid>
             </VerticalStackLayout>
         </Border>

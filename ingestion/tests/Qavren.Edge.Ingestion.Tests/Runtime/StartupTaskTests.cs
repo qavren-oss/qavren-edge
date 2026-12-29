@@ -126,6 +126,7 @@ public sealed class StartupTaskTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IEdgeDatabase>(refusing);
+        services.AddSingleton<Internal.ChunkerRegistry>();
         services.AddSingleton<IChunkTokenizer>(new FakeChunkTokenizer());
         services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(new RecordingEmbeddingGenerator());
 

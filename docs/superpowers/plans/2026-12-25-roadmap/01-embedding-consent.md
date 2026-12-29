@@ -29,13 +29,17 @@ Implementation evidence is in [STATUS.md](STATUS.md). The SQLite tests live in `
 
 ## Release checks
 
-Host evidence uses a tiny pinned fixture and an in-process HTTP handler. Device checks remain open.
+Host evidence uses a tiny pinned fixture and an in-process HTTP handler. Physical device checks remain open.
 
 - [x] Host — Fresh install, decline, restart and try all entry points. Expect zero HTTP requests and successful normal host startup. Repeat with bundled and preverified files while offline.
 - [x] Host — Approve only model A. Exercise A and B concurrently. Check A works immediately, B remains unavailable and a failed transfer can resume after a restart. Repeat with an over-budget plan, an unknown free-space reading and a changed digest.
 - [x] Host — Run chat provisioning regression tests with both packages installed. A chat approval cannot authorize an embedding download.
-- [ ] Verify the above outcomes in the sample on Android.
-- [ ] Verify the above outcomes in the sample on iOS.
+- [x] Supplemental Windows x64 Release UI check. Verified decline, a refused transfer, recovery, model reuse with HTTP blocked, separate chat consent and cancellation between files with retry after restart. See [Windows sample follow-up](STATUS.md).
+- [x] Supplemental Android API 33 x86_64 emulator check. Verified offline startup, decline, failed offline approval, online approval and offline model reuse after force-stop. Chat still required consent. All seven `OfflineStartupTests` passed in the Android Release runner. See [Android follow-up](STATUS.md#workspace-and-android-follow-up--2026-12-28).
+- [ ] Verify the above outcomes in the sample on physical Android hardware, including interrupted transfer.
+- [x] Supplemental iOS 27.3 arm64 simulator check. A fresh install offered MiniLM, decline left no model files, and a restart offered approval again. Approval produced the pinned graph and 384 dimensions. A restart reused the existing model and left chat unprovisioned. Debug and trimmed Release each recorded one sleep/resume pair per background round trip. All seven `OfflineStartupTests` passed in the iOS Release runner. The [LLVM-enabled rerun](STATUS.md#ios-llvm-follow-up--2026-12-28) also passed, including model reuse and two lifecycle round trips in the sample. Networking stayed enabled for the sample. See [Apple checks](STATUS.md).
+- [x] Supplemental Mac Catalyst ARM64 Release check. Verified decline without model files, raw note search, approval, 384 dimensions, model reuse after restart and independent chat consent with networking enabled. See [Mac Catalyst follow-up](STATUS.md).
+- [ ] Verify all the above outcomes on physical iOS hardware, including offline use and interrupted transfer.
 
 ## Verification
 

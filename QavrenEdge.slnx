@@ -41,12 +41,14 @@
     <Project Path="ingestion/src/Qavren.Edge.Ingestion.OpenXml/Qavren.Edge.Ingestion.OpenXml.csproj" />
     <Project Path="ingestion/src/Qavren.Edge.Ingestion.Onnx/Qavren.Edge.Ingestion.Onnx.csproj" />
     <Project Path="ingestion/src/Qavren.Edge.Ingestion.DataIngestion/Qavren.Edge.Ingestion.DataIngestion.csproj" />
+    <Project Path="ingestion/src/Qavren.Edge.Ingestion.Rag/Qavren.Edge.Ingestion.Rag.csproj" />
   </Folder>
   <Folder Name="/ingestion/tests/">
     <Project Path="ingestion/tests/Qavren.Edge.Ingestion.Tests/Qavren.Edge.Ingestion.Tests.csproj" />
     <Project Path="ingestion/tests/Qavren.Edge.Ingestion.Extractors.Tests/Qavren.Edge.Ingestion.Extractors.Tests.csproj" />
     <Project Path="ingestion/tests/Qavren.Edge.Ingestion.Onnx.Tests/Qavren.Edge.Ingestion.Onnx.Tests.csproj" />
     <Project Path="ingestion/tests/Qavren.Edge.Ingestion.DataIngestion.Tests/Qavren.Edge.Ingestion.DataIngestion.Tests.csproj" />
+    <Project Path="ingestion/tests/Qavren.Edge.Ingestion.Rag.Tests/Qavren.Edge.Ingestion.Rag.Tests.csproj" />
   </Folder>
   <Folder Name="/ingestion/samples/">
     <Project Path="ingestion/samples/Ingestion.Background.Android/Ingestion.Background.Android.csproj" />

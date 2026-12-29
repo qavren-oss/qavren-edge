@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <ProjectReference Include="..\..\src\Qavren.Edge.Ingestion.OpenXml\Qavren.Edge.Ingestion.OpenXml.csproj" />
+    <Compile Include="..\Qavren.Edge.Ingestion.Extractors.Tests\DeterministicOpc.cs" Link="DeterministicOpc.cs" />
+    <Compile Include="..\Qavren.Edge.Ingestion.Extractors.Tests\FixtureCorpus.cs" Link="FixtureCorpus.cs" />
+    <EmbeddedResource Include="..\fixtures\corpus\docx\headings\**\*" LogicalName="fixtures/corpus/docx/headings/%(RecursiveDir)%(Filename)%(Extension)" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+    <PackageReference Include="Microsoft.Extensions.Logging" />
+    <ProjectReference Include="..\..\src\Qavren.Edge.Ingestion.Rag\Qavren.Edge.Ingestion.Rag.csproj" />
+    <ProjectReference Include="..\..\..\foundation\src\Qavren.Edge.Sqlite.Native\Qavren.Edge.Sqlite.Native.csproj" />
+    <Compile Include="..\..\..\chat\tests\Qavren.Edge.Rag.Tests\Fakes\FakeChatClient.cs" Link="FakeChatClient.cs" />
+    <Compile Include="..\..\..\chat\tests\Qavren.Edge.Rag.Tests\Fakes\RecordingLogger.cs" Link="RecordingLogger.cs" />
+  </ItemGroup>
+</Project>

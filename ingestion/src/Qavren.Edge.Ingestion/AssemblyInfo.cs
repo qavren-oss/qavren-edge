@@ -10,3 +10,4 @@ using System.Runtime.CompilerServices;
 // to this file would be a write to Qavren.Edge.Ingestion while Tasks 6.1 and 6.3 compile it, and
 // -p:ArtifactsPath separates outputs, not sources. The core is frozen from the wave-5 close on.
 [assembly: InternalsVisibleTo("Qavren.Edge.Ingestion.Onnx")]
+[assembly: InternalsVisibleTo("Qavren.Edge.Ingestion.Rag")]

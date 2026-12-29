@@ -6,7 +6,7 @@ using Qavren.Edge.Rag;
 namespace Qavren.Edge.Sample.Pages;
 
 /// <summary>
-/// SP4 spec 18's Ask page: the RAG recipe over the Search page's notes. Question in, streamed
+/// SP4 spec 18's Ask page: the RAG recipe over ingested chunks. Question in, streamed
 /// grounded answer out, the numbered sources listed beside it, and each <c>[n]</c> in the answer
 /// resolving to its <see cref="CitationAnnotation"/>. A toggle swaps <see cref="EdgeChatClient"/>
 /// for <see cref="ExtractiveChatClient"/> IN PLACE, so a reader can watch the no-LLM floor answer
@@ -56,9 +56,13 @@ public partial class AskPage : ContentPage
             return;
         }
 
-        var question = string.IsNullOrWhiteSpace(QuestionEntry.Text)
-            ? "what happened after the storm?"
-            : QuestionEntry.Text.Trim();
+        if (string.IsNullOrWhiteSpace(QuestionEntry.Text))
+        {
+            StatusLabel.Text = "Enter a question about an ingested document.";
+            return;
+        }
+
+        var question = QuestionEntry.Text.Trim();
 
         var extractive = ExtractiveSwitch.IsToggled;
         var client = extractive ? ExtractivePipeline : _modelPipeline;
@@ -71,11 +75,12 @@ public partial class AskPage : ContentPage
         CitationDetailLabel.Text = "Tap a [n] marker in the answer.";
         CitationList.Clear();
         SourceList.Clear();
+        SourcesHeading.IsVisible = false;
 
         var answer = new StringBuilder();
         var citations = new List<CitationAnnotation>();
         IReadOnlyList<RagSource>? sources = null;
-        bool? grounded = null;
+        RagEvidence? evidence = null;
         ChatTurnStatus? status = null;
 
         try
@@ -89,18 +94,11 @@ public partial class AskPage : ContentPage
                     .SelectMany(c => c.Annotations ?? [])
                     .OfType<CitationAnnotation>());
 
-                if (update.AdditionalProperties is { } props)
+                evidence = update.GetEvidence() ?? evidence;
+                if (update.AdditionalProperties?.TryGetValue(RagCitations.SourcesPropertyKey, out var value) == true
+                    && value is IReadOnlyList<RagSource> list)
                 {
-                    if (props.TryGetValue(RagCitations.SourcesPropertyKey, out var s)
-                        && s is IReadOnlyList<RagSource> list)
-                    {
-                        sources = list;
-                    }
-
-                    if (props.TryGetValue(RagCitations.GroundedPropertyKey, out var g) && g is bool flag)
-                    {
-                        grounded = flag;
-                    }
+                    sources = list;
                 }
 
                 status = update.GetTurnStatus() ?? status;
@@ -112,8 +110,7 @@ public partial class AskPage : ContentPage
             RenderSources(sources);
 
             var via = extractive ? "ExtractiveChatClient (no model)" : "EdgeChatClient";
-            var line = $"Answered via {via} | grounded: {(grounded is { } gr ? gr : "unknown")} | " +
-                       $"{citations.Count} citation(s) over {sources?.Count ?? 0} source(s)";
+            var line = $"Answered via {via} | {DescribeEvidence(evidence)}";
             if (status is not null)
             {
                 line += $" | stop: {status.StopReason} | {status.TokensPerSecond:F1} tok/s | " +
@@ -243,11 +240,35 @@ public partial class AskPage : ContentPage
         }
     }
 
+    private static string DescribeEvidence(RagEvidence? evidence)
+    {
+        if (evidence is null)
+        {
+            return "Evidence unavailable";
+        }
+
+        var citations = evidence.CitationStatus switch
+        {
+            RagCitationStatus.Unprocessed => "not processed",
+            RagCitationStatus.Disabled => "disabled",
+            RagCitationStatus.NoMarkers => "no markers",
+            _ => $"{evidence.ResolvedMarkers} of {evidence.ResolvedMarkers + evidence.UnresolvedMarkers}",
+        };
+        return $"Retrieval {evidence.Retrieval} | Context attached {(evidence.ContextAttached ? "yes" : "no")} | " +
+               $"Citations resolved {citations} | Claims unchecked";
+    }
+
     private void RenderSources(IReadOnlyList<RagSource>? sources)
     {
-        if (sources is null || sources.Count == 0)
+        if (sources is null)
         {
-            SourceList.Add(new Label { Text = "(none - nothing was retrieved; seed notes on the Search tab)", FontSize = 12 });
+            return;
+        }
+
+        SourcesHeading.IsVisible = true;
+        if (sources.Count == 0)
+        {
+            SourceList.Add(new Label { Text = "No sources included.", FontSize = 12 });
             return;
         }
 

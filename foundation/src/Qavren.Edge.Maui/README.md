@@ -20,5 +20,12 @@ builder.UseQavrenEdge(edge => edge
 has no hosted-service loop, so background work is triggered from the lifecycle events this
 package raises, not from `IHostedService`.
 
+On iOS and Mac Catalyst, use the sample's `UIApplicationSceneManifest` and registered
+`SceneDelegate` to start a single MAUI window. The configuration name
+`__MAUI_DEFAULT_SCENE_CONFIGURATION__` is required by MAUI. The Apple
+bridge observes application-wide background and foreground notifications.
+Only a return from background emits `Resumed`. Opening the first scene
+does not count as a resume.
+
 Sub-project README: [foundation/README.md](https://github.com/qavren-oss/qavren-edge/blob/main/foundation/README.md).
 MIT licensed. https://github.com/qavren-oss/qavren-edge

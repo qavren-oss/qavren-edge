@@ -1,4 +1,6 @@
 using Microsoft.Extensions.AI;
+using Microsoft.ML.OnnxRuntimeGenAI;
+using Qavren.Edge.Chat.Internal;
 using Xunit;
 
 namespace Qavren.Edge.Chat.Tests.Tier2;
@@ -81,6 +83,77 @@ public sealed class ConversationCacheTests(TinyChatModelFixture fixture)
             status.PromptTokens);
 
         Assert.Equal(1, client.Host.Host.Describe()!.ActiveLeases);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(6)]
+    public async Task AFollowUpEvaluatesTheFinalAnswerTokenExactlyOnce(int cap)
+    {
+        using var host = fixture.NewHost();
+        using var lease = await host.Host.AcquireAsync(Token).ConfigureAwait(true);
+        var parameters = new GeneratorParams(lease.Model);
+        parameters.SetSearchOption("do_sample", false);
+        var native = new Generator(lease.Model, parameters);
+        using var generator = new TerminationLatchedGenerator(new GenAiChatSession.NativeGenerator(native, parameters));
+        var session = new GenAiChatSession(lease);
+        generator.AppendTokens(session.Encode(FirstQuestion));
+
+        var delta = session.Encode(FollowUp);
+        for (var turn = 0; turn < 2; turn++)
+        {
+            for (var i = 0; i < cap; i++)
+            {
+                Assert.False(generator.IsDone());
+                generator.GenerateNextToken();
+            }
+
+            var prefix = native.GetSequence(0).ToArray();
+            Assert.Empty(ChatTurnPipeline.Resume(generator, [])!);
+            Assert.Equal(prefix, native.GetSequence(0).ToArray());
+            var batch = ChatTurnPipeline.Resume(generator, delta);
+            Assert.NotNull(batch);
+            generator.AppendTokens(batch);
+            Assert.Equal([.. prefix, .. delta], native.GetSequence(0).ToArray());
+
+            // A correct sequence can still have a hole in the static KV cache.
+            using var keys = native.GetInput("past_key_values.0.key");
+            var shape = lease.Info.Shape;
+            for (var head = 0; head < shape.NumKeyValueHeads; head++)
+            {
+                var offset = ((head * lease.Info.ResolvedContextTokens) + prefix.Length - 1) * shape.HeadSize;
+                Assert.True(keys.GetData<float>().Slice(offset, shape.HeadSize).ContainsAnyExcept(0f),
+                    $"Missing final answer key at turn {turn + 1}, head {head}.");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task AStopMarkerRestoredByTheTemplateIsAlreadyPartOfTheCachedAnswer()
+    {
+        // Use the fixture's own greedy output as the template terminator.
+        var marker = string.Empty;
+        using var client = fixture.NewClient(o =>
+        {
+            o.MaxOutputTokens = 6;
+            o.PromptFormatter = (messages, _, _) =>
+                messages.Count == 1 ? FirstQuestion : FirstQuestion + marker + FollowUp;
+        });
+        marker = (await TurnAsync(client, [User(FirstQuestion)], null).ConfigureAwait(true)).Text;
+        Assert.NotEmpty(marker);
+
+        var first = await client.Client.GetResponseAsync([User(FirstQuestion)],
+            new ChatOptions { StopSequences = [marker] }, Token).ConfigureAwait(true);
+        Assert.Equal(EdgeChatStopReason.StopSequence, first.GetTurnStatus()!.StopReason);
+        Assert.Empty(first.Text);
+
+        var next = await TurnAsync(client, [User(FirstQuestion), Assistant(first.Text), User(FollowUp)],
+            first.ConversationId).ConfigureAwait(true);
+        var status = next.GetTurnStatus()!;
+        Assert.Equal(2, client.Sessions.GeneratorsBuilt);
+        Assert.Equal(client.Sessions.Encode(FollowUp).Length, status.PromptTokensAppended);
+        Assert.Equal(first.GetTurnStatus()!.PromptTokens + first.GetTurnStatus()!.GeneratedTokens + status.PromptTokensAppended,
+            status.PromptTokens);
     }
 
     [Fact]

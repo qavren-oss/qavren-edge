@@ -28,6 +28,39 @@ public class VectorStoreRetrieverTests
         FakeVectorCollection collection, Action<VectorStoreRetrieverOptions<TestRecord>>? configure = null) =>
         new(collection, LyingProjector, configure);
 
+    [Theory]
+    [InlineData(true, "hybrid", 0.02)]
+    [InlineData(false, "vector", 0.2)]
+    public async Task Scope_intersects_host_filter_before_skip_and_does_not_mutate_it(
+        bool keywords, string lane, double threshold)
+    {
+        var collection = new FakeHybridVectorCollection("notes", TestCorpus.Rows());
+        var retriever = Retriever(collection, o =>
+        {
+            o.Filter = row => row.Key != "chunk-c";
+            o.ScopeFilter = scope => row => scope.SourceIds!.Contains(row.Key);
+        });
+        var host = retriever.Options.Filter;
+        var request = new RetrievalRequest
+        {
+            Top = 5,
+            Keywords = keywords ? Keywords : [],
+            ScoreThreshold = threshold,
+            Scope = new(["chunk-b", "chunk-c"]),
+        };
+        var token = TestContext.Current.CancellationToken;
+        var hits = await retriever.RetrieveAsync("query", request, token);
+        Assert.Equal(lane, collection.LastLane);
+        Assert.Equal("chunk-b", Assert.Single(hits).Id);
+        request.Skip = 1;
+        Assert.Empty(await retriever.RetrieveAsync("query", request, token));
+        request.Skip = 0;
+        request.ScoreThreshold = keywords ? 0.03 : 0.1;
+        Assert.Empty(await retriever.RetrieveAsync("query", request, token));
+        Assert.Same(host, retriever.Options.Filter);
+        Assert.Equal(2, (await retriever.RetrieveAsync("query", new(), token)).Count);
+    }
+
     [Fact]
     public async Task TheHybridLaneIsTakenWhenTheCollectionCanServeItAndKeywordsArePresent()
     {

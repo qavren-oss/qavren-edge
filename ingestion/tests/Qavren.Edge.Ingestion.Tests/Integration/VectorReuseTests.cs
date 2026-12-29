@@ -184,6 +184,23 @@ public sealed class VectorReuseTests
         Assert.Equal(Paragraphs, host.Generator.Calls.Sum(call => call.Count) - embedded);
     }
 
+    [Fact]
+    public async Task Reusing_the_same_document_id_across_sources_preserves_both_identities()
+    {
+        using var host = await IntegrationHost.StartAsync(Options());
+        await host.Pipeline.RunAsync(new RecordingSource("a").Add("same.txt", Text), cancellationToken: Token);
+        var original = await ColumnsAsync(host.Database, "same.txt");
+        var calls = host.Generator.CallCount;
+        var copy = await host.Pipeline.RunAsync(new RecordingSource("b").Add("same.txt", Text), cancellationToken: Token);
+
+        Assert.Equal(IngestionRunOutcome.Completed, copy.Outcome);
+        Assert.Equal(calls, host.Generator.CallCount);
+        var rows = await ColumnsAsync(host.Database, "same.txt");
+        Assert.Equal(original, rows.Where(row => row.SourceId == "a"));
+        Assert.Equal(Paragraphs, rows.Count(row => row.SourceId == "b"));
+        Assert.Equal(Paragraphs * 2, rows.Select(row => row.Key).Distinct(StringComparer.Ordinal).Count());
+    }
+
     /// <summary>
     /// The copied records carry the NEW document's identity and per-document columns - source id,
     /// document id, key, media type, created time - and only the per-chunk ones come from the

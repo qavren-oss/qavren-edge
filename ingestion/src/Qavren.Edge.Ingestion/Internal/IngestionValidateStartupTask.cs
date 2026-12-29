@@ -46,16 +46,24 @@ internal sealed class IngestionValidateStartupTask(IServiceProvider services, In
         // 1. The tokenizer. There is deliberately NO chars/4 fallback - that is the prior art's
         //    hidden-truncation bug.
         var tokenizer = registration.ResolveTokenizerAsync is null
-            ? services.GetService<IChunkTokenizer>() ?? throw IngestionServiceResolution.TokenizerMissing()
+            ? services.GetService<IChunkTokenizer>()
             : registration.Tokenizer;
+        if (tokenizer is null && registration.ResolveTokenizerAsync is null && !registration.Managed)
+        {
+            throw IngestionServiceResolution.TokenizerMissing();
+        }
 
         // 2. The generator SP3 itself calls in spec 9.5 step a1. Resolved, never invoked.
-        var generator = IngestionServiceResolution.FindGenerator(services, options.StoreName)
-            ?? throw IngestionServiceResolution.GeneratorMissing(options.StoreName);
+        // After cutover the original profile may be offline. Check it if that generation is selected.
+        var generator = IngestionServiceResolution.FindGenerator(services, options.StoreName);
+        if (generator is null && !registration.Managed)
+        {
+            throw IngestionServiceResolution.GeneratorMissing(options.StoreName);
+        }
 
         // 4. The declared width, when the generator publishes one.
         var dimensions = options.Dimensions ?? options.Model.Dimensions;
-        if (generator.GetService(typeof(EmbeddingGeneratorMetadata)) is EmbeddingGeneratorMetadata metadata
+        if (generator?.GetService(typeof(EmbeddingGeneratorMetadata)) is EmbeddingGeneratorMetadata metadata
             && metadata.DefaultModelDimensions is { } declared
             && declared != dimensions)
         {
@@ -80,10 +88,14 @@ internal sealed class IngestionValidateStartupTask(IServiceProvider services, In
         // also surfaces a duplicate extractor id (6004) at START time rather than on the first
         // document.
         _ = IngestionServiceResolution.BuildRegistry(services, options);
-
+        registration.Chunkers = services.GetRequiredService<ChunkerRegistry>();
         if (tokenizer is not null)
         {
             Prepare(registration, tokenizer);
+        }
+        else
+        {
+            _ = registration.Chunkers.BaselineVersion(options.ChunkerId);
         }
     }
 
@@ -198,7 +210,7 @@ internal sealed class IngestionValidateStartupTask(IServiceProvider services, In
             tokenizer.MaxSequenceLength,
             tokenizer.SpecialTokenOverhead,
             options.ChunkerId,
-            ChunkerRecipeVersion(options.ChunkerId),
+            registration.Chunkers.BaselineVersion(options.ChunkerId),
             chunking,
             RecipeComposition.Baseline,
             options.DistanceFunction)
@@ -206,19 +218,4 @@ internal sealed class IngestionValidateStartupTask(IServiceProvider services, In
             EmbeddingIdentity = registration.EmbeddingIdentity,
         };
     }
-
-    /// <summary>
-    /// The chunker half of the recipe. <c>ChunkerIds.Auto</c> can select either built-in chunker
-    /// per document, so its recipe version composes both: bumping either one dirties the corpus,
-    /// which is the behaviour a version exists to produce.
-    /// </summary>
-    private static int ChunkerRecipeVersion(string chunkerId) => chunkerId switch
-    {
-        ChunkerIds.Plain => ChunkerFactory.Resolve(ChunkerIds.Plain, null).Version,
-        ChunkerIds.TokenWindow => ChunkerFactory.Resolve(ChunkerIds.TokenWindow, null).Version,
-        ChunkerIds.MarkdownHeading => ChunkerFactory
-            .Resolve(ChunkerIds.MarkdownHeading, IngestionMediaTypes.Markdown).Version,
-        _ => (ChunkerFactory.Resolve(ChunkerIds.Plain, null).Version * 1000)
-            + ChunkerFactory.Resolve(ChunkerIds.MarkdownHeading, IngestionMediaTypes.Markdown).Version,
-    };
 }

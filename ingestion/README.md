@@ -3,7 +3,7 @@
 An L2 recipe on top of `Qavren.Edge.VectorData` (SP2) and `Qavren.Edge.Sqlite`
 (SP1) that turns a folder, a picker result or a single stream into a
 searchable, hybrid-search-ready collection: plain-text and Markdown
-extraction in the core, opt-in PDF and DOCX extractors, three token-aware
+extraction in the core, opt-in CSV, PDF and DOCX extractors, extensible
 chunkers, content-hash incremental re-index, a budget that suspends on a
 committed boundary, and durable per-document state.
 
@@ -59,10 +59,11 @@ await foreach (var hit in chunks.HybridSearchAsync("water damage", ["roof", "lea
 
 | Package | Depends on | Purpose |
 |---|---|---|
-| `Qavren.Edge.Ingestion` | `Qavren.Edge.VectorData` (project); `Markdig`; `System.IO.Hashing`; `Microsoft.ML.Tokenizers` | The core. `AddIngestion()`, the document model, the plain-text and Markdown extractors, the three chunkers, the token budget, xxHash128 content hashing, the recipe, the incremental diff, the runner, the chunk writer, the state migration, the lifecycle observer, the diagnostics contributor and the exceptions. |
+| `Qavren.Edge.Ingestion` | `Qavren.Edge.VectorData` (project); `Markdig`; `System.IO.Hashing`; `Microsoft.ML.Tokenizers` | The core. `AddIngestion()`, the document model, the plain-text, Markdown and CSV extractors, built-in and registered chunkers, the token budget, xxHash128 content hashing, the recipe, the incremental diff, the runner, the chunk writer, the state migration, the lifecycle observer, the diagnostics contributor and the exceptions. |
 | `Qavren.Edge.Ingestion.Pdf` | `Qavren.Edge.Ingestion`; `PdfPig` | `PdfTextExtractor`. **PdfPig is licensed Apache-2.0**, unlike the rest of this suite (MIT) — see ADR 0009 — which is exactly why it lives in its own opt-in package rather than the core: a Markdown-only app carries neither the Apache-2.0 term nor PdfPig's ~5.7 MB of assets unless it calls `AddPdfExtractor()`. |
 | `Qavren.Edge.Ingestion.OpenXml` | `Qavren.Edge.Ingestion`; `DocumentFormat.OpenXml` | `DocxTextExtractor`. MIT, so this split is size, not licence: the nupkg is 14.66 MB. |
 | `Qavren.Edge.Ingestion.Onnx` | `Qavren.Edge.Ingestion`; `Qavren.Edge.Embeddings.Onnx` (project) | `EdgeChunkTokenizer : IChunkTokenizer` over SP2's `IEdgeTokenizer`, `ResourceMonitorThrottle : IIngestionThrottle` over SP2's `IEdgeResourceMonitor`, and `AddOnnxIngestion()`, which derives the chunk budget from the resolved `EmbeddingPreset`. |
+| [`Qavren.Edge.Ingestion.Rag`](src/Qavren.Edge.Ingestion.Rag/README.md) | `Qavren.Edge.Ingestion` and `Qavren.Edge.Rag` | `AddIngestionRetriever` searches ingested chunks by source and document. |
 | `Qavren.Edge.Ingestion.DataIngestion` | `Qavren.Edge.Ingestion`; `Microsoft.Extensions.DataIngestion.Abstractions` (prerelease) | The MEDI shim, both directions — see ADR 0011. Ships prerelease only, against the zero-dependency Abstractions package; never references the MEDI implementation package. On a stable suite tag `X.Y.Z` it still packs as `X.Y.Z-preview` — `dotnet add package Qavren.Edge.Ingestion.DataIngestion --prerelease` to pick it up. |
 
 No satellite references another. Dependency direction is strictly downward:
@@ -118,6 +119,97 @@ embedding. Raw SQL, manually constructed low-level stores and caller-supplied
 vector values cannot prove vector provenance. Use only vectors generated
 in the registered space.
 
+## Staged index migration
+
+Use this opt-in path for an existing file-backed ingestion collection when
+search must stay available during a rebuild. Keep the original registration
+and both model revisions. Use one **new** application-assigned migration
+version above every version already used in the database. This example
+assumes version 12 is free after the original pair 10 and 11. It is independent
+of the separate-collection example above.
+
+```csharp
+// After AddIngestion(10) and AddOnnxIngestion() for the original "chunks".
+edge.AddIndexMigrations(12, "chunks")
+    .AddOnnxEmbeddings("next", o => o.Preset = EmbeddingPresets.MiniLmL6V2Fp32)
+    .AddOnnxIndexProfile("next");
+```
+
+Use `Qavren.Edge.Ingestion.Onnx` and the same key for the target embedding
+registration, profile and `IEmbeddingModelProvisioner`. Provision the target
+only after approval. The profile checks local files without downloading.
+For an external model register a keyed `IndexProfile` with an explicit
+`EmbeddingRevision`, tokenizer, matching document generator and a local
+availability check that verifies the assets. Supply a query sibling through
+`EdgeVectorData.QueryGeneratorServiceKey` for asymmetric embeddings. Each
+key must keep its original meaning across restarts.
+
+```csharp
+var index = services.GetRequiredService<IngestionIndex>();
+var request = new IndexRebuild("next", sources,
+    [new IndexProbe("first aid", "manuals", "safety.md")])
+{
+    ReserveBytes = 64L * 1024 * 1024,
+};
+var plan = await index.PlanAsync(request, "chunks", ct);
+if (plan.Ready)
+{
+    var published = await index.RebuildAsync(request, "chunks", ct);
+    // Save published.Id if the application may need to roll back.
+}
+```
+
+- Provide **all** sources as a stable snapshot. Each must be repeatedly
+  enumerable and each item reopenable. Exclude a previously indexed document
+  only by listing its exact `(sourceId, documentId)` pair in `request.Removed`.
+  Keep IDs and source order stable during retries. The coordinator hashes
+  documents before building, checks the per-document recipe and scans again
+  before publication. Pin mutable cloud sources to immutable revisions.
+- Inspect `SourceIds`, `DocumentCount`, `TargetIdentity`, `ModelAvailable`,
+  estimated vector, text, index and WAL bytes and `FreeBytes`. Allow extra
+  space for compressed documents, overlap and concurrent WAL growth. Preflight
+  is an estimate. The rebuild checks space again between sources and windows.
+  A nonempty target needs a known query returning its expected document in
+  the first ten results. Include probes representative of the collection.
+- `ListAsync` reports durable state and completed sources. A suspended or
+  failed build remains private. Retry `RebuildAsync` with the same profile
+  and snapshot. A partial source reuses durable per-document state. Failed
+  documents remain retryable. Changed inputs or schema require explicit
+  `DiscardAsync(pending.Id, "chunks", ct)` and a fresh plan. Cancellation,
+  sleep and stop do not auto-resume work. During staging ordinary runs,
+  removal and pruning return the retryable busy code 6008.
+- Validation checks document status and hashes, chunk keys, vector width
+  and row correspondence, FTS5 integrity and known hits. A failed probe
+  returns the build to `Building`. The active row changes in one transaction
+  only if the expected predecessor still matches. Await the result before
+  treating publication as successful. After a crash inspect `ListAsync`.
+- `AddIngestionRetriever` resolves each request once. For direct searches
+  hold `using var snapshot = await index.OpenAsync("chunks", ct);` through
+  the entire enumeration of `snapshot.Collection.SearchAsync(...)` or
+  `HybridSearchAsync(...)`. A missing matching profile or model prevents
+  selection. Never write through this physical handle. Manual VectorData
+  collections, raw SQL and the low-level DataIngestion writer bypass logical
+  routing. Every writer must use the managed pipeline.
+- `RollbackAsync(published.Id, "chunks", ct)` requires a retained, usable
+  predecessor. The first ordinary write attempt clears rollback eligibility
+  before mutation, even if it fails. Rebuild from current sources afterwards.
+  Rollback restores the previous index only. Coordinate source versions with
+  the application. Migration-owned tables stay in the database. Keep the
+  previous generator and its model available. Provisioning a different ONNX
+  revision under the same model ID can purge the previous revision from the
+  shared store. Preserve a separate local copy before changing revisions.
+  Use distinct model IDs if both revisions must remain loaded together.
+- Use `DiscardAsync` only during exclusive maintenance. It refuses active
+  and rollback targets and outstanding managed readers. Use a private local
+  filesystem with reliable file sharing locks. All hosts must use the same
+  database path, registration and migration version. Lock files beside the
+  database coordinate writers and readers. Leave them in place. Stop external
+  readers and writers before cleanup. The application owns model retention
+  and must verify every reference before deleting a model.
+
+The sample leaves staged migration disabled. Its Search and Ask pages both
+use logical reads, so they follow the same generation when enabled.
+
 ## Same-model refreshes
 
 Chunking and extractor changes normally re-index affected documents.
@@ -128,6 +220,79 @@ cannot donate vectors and retries even if size and timestamp match.
 A failed file with no indexed chunks stays skipped while its bytes and
 recipe remain unchanged. Committed windows of an interrupted document
 can be visible before its checkpoint. Re-run the same source to finish it.
+
+## Selecting a chunker
+
+`Auto` uses the highest-priority registration for the extractor's advertised
+input type. An exact input match wins, then the extractor's first advertised
+type, then `application/octet-stream`. An extractor changing its output type
+cannot switch the route after the timestamp and content checks. Without a
+matching registration, Markdown and DOCX use headings, CSV uses records,
+and other inputs use plain chunking. Explicit IDs override Auto. An inapplicable
+built-in structural ID falls back to plain with event 922.
+
+```csharp
+// In the existing builder callback, before or after AddIngestion.
+edge.AddChunker(myChunker, ["text/notes"], priority: 10);
+edge.AddCsvExtractor(hasHeader: true);
+```
+
+Implement `IChunker` as a deterministic, thread-safe synchronous operation
+over the supplied document. Do no I/O. The caller owns the shared instance.
+Omit media types for explicit selection with `IngestionOptions.ChunkerId`.
+Keep IDs stable and ordinal. Use a positive version and bump it for every
+output-affecting change. Reserved or duplicate IDs and tied priorities for
+the same type fail configuration with 6005. Registrations freeze per provider.
+
+Yield zero-based consecutive ordinals, nonempty bodies and embedding text,
+and half-open UTF-16 offsets into `ExtractedDocument.Text`. Report the body
+token count. Respect the body, breadcrumb, prefix and special-token budgets
+and the configured overflow policy. The runner validates custom drafts before
+the first write. Test determinism by repeating the same input and settings.
+Custom extractors can provide `RecipeSettings` for output-affecting settings
+outside their version. Use a stable, non-sensitive value.
+
+The run hash describes the collection baseline. The stored document recipe
+includes the selected extractor and route. Default plain and Markdown
+recipes retain their hashes. Changing the selected chunker version, normalization,
+CSV settings, DOCX output settings or route triggers a same-space refresh.
+Unrelated registrations leave the document alone. `StrictRecipe` refuses
+drift before writing. Display-only edits can repair stored provenance
+without embedding again, even with position-only repairs disabled.
+
+### DOCX headings
+
+`AddDocxExtractor()` enables literal outline titles. Choose split levels 1–9
+with `SplitHeadingLevels` (default 1–3). Preamble and short-section options
+work as for Markdown. Heading-free documents retain plain chunking.
+`PrependHeadingPath = false` keeps the breadcrumb for display and omits it
+from embedding input. A forced refresh repairs old display metadata on
+documents that would otherwise be skipped.
+
+### CSV records
+
+Without registration, `.csv` retains its plain-text handling. Register
+`AddCsvExtractor(hasHeader: true)` or pass `false` for data without a header.
+It handles `text/csv` and plain-text `.csv` items, with the same BOM,
+UTF-8 probe and Latin-1 fallback as plain text. The delimiter is a comma.
+Quotes must start at the field boundary. Double a quote to escape it.
+Quoted line breaks stay in the record. Blank lines outside records are
+ignored. Empty and header-only files produce no chunks.
+
+Defaults allow 1,048,576 UTF-16 units per serialized field (including quotes)
+and 100,000 nonblank records including the header. Configure `maxFieldChars`
+and `maxRecords` alongside the document byte limit. Malformed quotes fail
+with 6104 and size limits with 6052. Rows pack without overlap. A header or
+record that cannot fit intact including required context fails the document
+with 6152 for every overflow policy. No partial row is indexed.
+
+With `RepeatTableHeaderRow` on, each passage includes the header in its
+display and embedding text. Source offsets cover only the original data
+rows. Editing the repeated header changes every affected embedding hash
+and chunk key. Turning repetition off keeps the header once in the original
+stream, so later unchanged chunks can retain their vectors. Changing the
+header choice or repetition policy changes the recipe and reprocesses the
+document. The DataIngestion adapter uses offsets into its rebuilt buffer.
 
 ## The chunk budget
 

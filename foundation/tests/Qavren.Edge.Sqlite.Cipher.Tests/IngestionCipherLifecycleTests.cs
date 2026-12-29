@@ -126,7 +126,75 @@ public class IngestionCipherLifecycleTests
         Delete(root);
     }
 
-    private static async Task<ServiceProvider> StartAsync(string root, SqliteKey key, CountingEmbeddingGenerator generator)
+    [Theory]
+    [InlineData(384)]
+    [InlineData(256)]
+    public async Task Encrypted_cutover_keeps_the_prior_model_available_for_rollback(int width)
+    {
+        Assert.SkipUnless(NativePresent, "Cipher native asset missing.");
+        var root = NewRoot();
+        var generator = new CountingEmbeddingGenerator();
+        var provider = await StartAsync(root, SqliteKey.FromRawBytes(Key), generator, width).ConfigureAwait(true);
+        await using (provider.ConfigureAwait(true))
+        {
+            static IngestionSource Source(string text) => IngestionSource.Single("one", "text/plain",
+                _ => ValueTask.FromResult<Stream>(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text))), SourceId);
+
+            await provider.GetRequiredService<IIngestionPipeline>().RunAsync(Source("orchid amber"), cancellationToken: Token)
+                .ConfigureAwait(true);
+            var index = provider.GetRequiredService<IngestionIndex>();
+            using var reader = await index.OpenAsync(cancellationToken: Token).ConfigureAwait(true);
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            generator.BeforeGenerate = () =>
+            {
+                entered.TrySetResult();
+                return release.Task.WaitAsync(TimeSpan.FromSeconds(20), Token);
+            };
+            var old = HitAsync(reader);
+            try
+            {
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), Token).ConfigureAwait(true);
+                var published = await index.RebuildAsync(new IndexRebuild("target", [Source("orchid blue")],
+                    [new("orchid", SourceId, "one")]), cancellationToken: Token).ConfigureAwait(true);
+                using var newer = await index.OpenAsync(cancellationToken: Token).ConfigureAwait(true);
+                Assert.Equal(published.Id, newer.Generation.Id);
+                Assert.Equal("original", reader.Generation.Id);
+                Assert.Equal("orchid blue", await HitAsync(newer).ConfigureAwait(true));
+                Assert.Equal("orchid blue", await HitAsync(newer, hybrid: true).ConfigureAwait(true));
+                await index.RollbackAsync(published.Id, cancellationToken: Token).ConfigureAwait(true);
+                Assert.Equal("orchid blue", await HitAsync(newer).ConfigureAwait(true));
+                await Assert.ThrowsAsync<EdgeIngestionException>(() =>
+                    index.DiscardAsync(published.Id, cancellationToken: Token)).ConfigureAwait(true);
+            }
+            finally
+            {
+                release.TrySetResult();
+            }
+
+            Assert.Equal("orchid amber", await old.ConfigureAwait(true));
+        }
+
+        SqliteConnection.ClearAllPools();
+        Delete(root);
+    }
+
+    private static async Task<string> HitAsync(IndexSnapshot snapshot, bool hybrid = false)
+    {
+        var hits = hybrid
+            ? snapshot.Collection.HybridSearchAsync("orchid", ["orchid"], 1,
+                new() { AdditionalProperty = row => row[IngestionColumns.Text] }, Token)
+            : snapshot.Collection.SearchAsync("orchid", 1, cancellationToken: Token);
+        await foreach (var hit in hits.ConfigureAwait(true))
+        {
+            return IngestedChunk.FromRecord(hit.Record).Text;
+        }
+
+        return string.Empty;
+    }
+
+    private static async Task<ServiceProvider> StartAsync(string root, SqliteKey key, CountingEmbeddingGenerator generator,
+        int? targetWidth = null)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -140,7 +208,7 @@ public class IngestionCipherLifecycleTests
                 o.Key = key;
             });
             edge.UseSqliteNativeCipher();
-            edge.AddVectorStore();
+            edge.AddVectorStore(o => o.EmbeddingGenerator = generator);
             edge.UseChunkTokenizer(_ => new WhitespaceChunkTokenizer());
             edge.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(generator);
             edge.AddIngestion(migrationVersion: 1, o =>
@@ -148,6 +216,13 @@ public class IngestionCipherLifecycleTests
                 o.CollectionName = Collection;
                 o.Model = o.Model with { EmbeddingRevision = "cipher-fixture-v1" };
             });
+            if (targetWidth is int width)
+            {
+                edge.AddIndexMigrations(3);
+                edge.Services.AddKeyedSingleton("target", new IndexProfile(
+                    ChunkModelProfile.MiniLmL6V2Int8 with { EmbeddingRevision = "cipher-fixture-v2", Dimensions = width },
+                    new WhitespaceChunkTokenizer(), new CountingEmbeddingGenerator(width), _ => ValueTask.FromResult(true)));
+            }
         });
 
         var sp = services.BuildServiceProvider();
@@ -276,28 +351,32 @@ public class IngestionCipherLifecycleTests
     }
 
     /// <summary>A deterministic generator that counts its calls, so "zero embeds" is a number.</summary>
-    private sealed class CountingEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<float>>
+    private sealed class CountingEmbeddingGenerator(int dimensions = 384) : IEmbeddingGenerator<string, Embedding<float>>
     {
-        private const int Dimensions = 384;
+        public Func<Task>? BeforeGenerate { get; set; }
         private readonly ConcurrentQueue<int> _calls = new();
 
         public int CallCount => _calls.Count;
 
-        public Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
+        public async Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
             IEnumerable<string> values,
             EmbeddingGenerationOptions? options = null,
             CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(values);
+            if (BeforeGenerate is { } before)
+            {
+                await before().ConfigureAwait(false);
+            }
 
             var result = new GeneratedEmbeddings<Embedding<float>>();
             var count = 0;
             foreach (var value in values)
             {
                 count++;
-                var vector = new float[Dimensions];
+                var vector = new float[dimensions];
                 var seed = value.Length == 0 ? 1 : value[0];
-                for (var i = 0; i < Dimensions; i++)
+                for (var i = 0; i < dimensions; i++)
                 {
                     vector[i] = (float)Math.Sin((seed + i) * 0.001);
                 }
@@ -306,7 +385,7 @@ public class IngestionCipherLifecycleTests
             }
 
             _calls.Enqueue(count);
-            return Task.FromResult(result);
+            return result;
         }
 
         public object? GetService(Type serviceType, object? serviceKey = null)
@@ -319,7 +398,7 @@ public class IngestionCipherLifecycleTests
             }
 
             return serviceType == typeof(EmbeddingGeneratorMetadata)
-                ? new EmbeddingGeneratorMetadata("counting", defaultModelDimensions: Dimensions)
+                ? new EmbeddingGeneratorMetadata("counting", defaultModelDimensions: dimensions)
                 : serviceType.IsInstanceOfType(this) ? this : null;
         }
 

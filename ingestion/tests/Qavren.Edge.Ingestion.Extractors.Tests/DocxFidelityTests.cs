@@ -125,6 +125,34 @@ public class DocxFidelityTests
     public void TheExtractorVersionMovedSoStoredDocxChunksAreReExtracted() =>
         Assert.Equal(2, new DocxTextExtractor().Version);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Derived_localized_style_and_skipped_levels_keep_literal_text(bool streaming)
+    {
+        var parts = DeterministicOpc.Parts("headings").Select(part => part.Name switch
+        {
+            "word/styles.xml" => (part.Name, Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(part.Content)
+                .Replace("</w:styles>", """
+                    <w:style w:type="paragraph" w:styleId="Derive"><w:name w:val="Titre"/>
+                    <w:basedOn w:val="Heading1"/></w:style></w:styles>
+                    """, StringComparison.Ordinal))),
+            "word/document.xml" => (part.Name, Encoding.UTF8.GetBytes($"""
+                <w:document xmlns:w="{W}"><w:body>
+                <w:p><w:pPr><w:pStyle w:val="Derive"/></w:pPr><w:r><w:t># Titre #</w:t></w:r></w:p>
+                <w:p><w:pPr><w:outlineLvl w:val="8"/></w:pPr><w:r><w:t>Leaf</w:t></w:r></w:p>
+                <w:p><w:r><w:t># Body</w:t></w:r></w:p>
+                </w:body></w:document>
+                """)),
+            _ => part,
+        }).ToArray();
+        var doc = await ExtractAsync(FixtureCorpus.Item("test.docx", DeterministicOpc.Build(parts)), streaming);
+        Assert.Equal([1, 9, null], doc.Blocks.Select(b => b.HeadingLevel));
+        Assert.Equal("# Titre #", Slice(doc, 0));
+        Assert.Equal(DocumentBlockKind.Paragraph, doc.Blocks[2].Kind);
+        Assert.Equal("# Body", Slice(doc, 2));
+    }
+
     private static string Slice(ExtractedDocument document, int block) =>
         document.Text[document.Blocks[block].Start..document.Blocks[block].End];
 

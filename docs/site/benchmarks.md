@@ -15,7 +15,7 @@ synthetic and generated from one fixed seed, so two runs measure the same bytes.
 | SQLite | `VecKnnBenchmarks.Knn10` | A `vec0` k-nearest-neighbour query (`k = 10`, 384 dimensions, cosine) over 1 000, 10 000 and 100 000 rows. `vec0` scans every row, so this is the cost of one vector query as the corpus grows. It runs at two `chunk_size` values: 256, the vector store's default, and 1 024, sqlite-vec's own default. The shipped default had not been benchmarked before this suite. |
 | SQLite | `FtsMatchBenchmarks.MatchTop10` | An FTS5 `MATCH` for one term, top 10 by `bm25`, over the same row counts. About 0.6% of rows match. This is the keyword half of hybrid search. |
 | SQLite | `VecInsertBenchmarks.InsertBatch` | 1 000 and 10 000 vectors inserted into an empty `vec0` table inside one transaction, at both chunk sizes. This is what a bulk load costs. |
-| Vector store | `VectorSearchBenchmarks` | `SearchAsync` and `HybridSearchAsync` (reciprocal rank fusion of the vector and keyword candidates) over 10 000 records, top 10, each with and without a LINQ filter on an indexed property that the store pushes into SQL. |
+| Vector store | `VectorSearchBenchmarks` | `SearchAsync` and `HybridSearchAsync` (reciprocal rank fusion of the vector and keyword candidates) over 10 000 records, top 10, each with and without a LINQ filter on an indexed property that the store pushes into SQL. `HybridExplained` runs the same unfiltered query with per-lane ranks and contributions. |
 | Ingestion | `IngestionBenchmarks` | Over a 200-document Markdown corpus: the plain-text and Markdown extractors, the plain, heading and token-window chunkers, content hashing, and the whole pipeline re-run over the unchanged corpus. |
 | Embeddings | `TokenizerBenchmarks.Encode32`, `EmbeddingBenchmarks.Generate` | WordPiece encoding of 32 short sentences, and `GenerateAsync` with the int8 MiniLM preset for batches of 1, 8 and 32 sentences. Reported as sentences and tokens per second. Needs the model; see below. |
 | Chat | `ChatBenchmarks` | One turn with the Qwen3 0.6B int4 preset on a 120-token prompt, answering with 1 token (prompt processing) and with 64 tokens. Decode speed is `63 / (T64 - T1)` tokens per second. Needs the model. |
@@ -349,6 +349,365 @@ the dedicated M4 above, so treat these numbers as indicative. **Note:** the
   noise, since the hosted error columns are frequently larger than the means
   they attach to.
 
+## Conversation cache study
+
+**Keep the single entry.** A second generator saved prefill time on a
+return to A after B. Both presets failed the greedy output check on
+some hits in the original study, including single-entry hits. Both exceeded
+the 2 GiB process limit at 4,096 tokens with two slots. No multi-entry option ships.
+
+### Reproduce the measurements
+
+Use the verified preset directories for Qwen3 0.6B int4
+(`c1d7bbbbb20630eef24c00d8ad18250bd57b232c`) and Llama 3.2 1B Instruct
+int4 (`333c515af8b9355011c0b295c4356c9c24b463ff`). Set
+`QAVREN_EDGE_CHAT_MODEL_DIR` to the matching local bundle before running
+each preset. The study uses no downloads.
+
+```powershell
+$project = 'benchmarks/Qavren.Edge.Benchmarks'
+dotnet build $project -c Release -p:TargetFrameworks=net10.0
+$preset = 'qwen'  # or 'llama' with its own staged directory
+foreach ($order in @((0,1,2), (2,0,1), (1,2,0))) {
+    foreach ($context in 1024,4096) {
+        foreach ($slots in $order) {
+            dotnet "$project/bin/Release/net10.0/Qavren.Edge.Benchmarks.dll" --chat-cache $preset $context $slots
+        }
+    }
+}
+```
+
+Each process warms one model, then starts each sequence with empty slots.
+Zero disables caching. One uses the existing single-entry cache. For
+two slots the harness simulates least-recently-used eviction by routing
+the fixed sequences through two single-entry clients, strictly serially.
+The host has only one cache-drop callback, so the harness disposes both
+clients explicitly. This setup cannot test production pressure handling.
+
+The harness measures the last turn of each sequence with sampling disabled
+and a six-token output cap. It rejects reduced history, interrupted turns,
+unexpected hits and leaked leases. On a hit it compares the output with
+two fresh runs of the same history. `split_matches` compares the token IDs
+of the re-encoded prompt, answer text and suffix with the whole prompt.
+It cannot establish the original native token sequence. Check `parity` in
+the final line even on a clean exit. False records a mismatch and allows
+the rest of the study to run. With no hits there is no parity comparison.
+
+### Host results
+
+These timings predate the [single-entry fix](#single-entry-fix).
+
+Windows x64, Ryzen 7 5825U, .NET 10.0.12, ONNX Runtime 1.30.0 and
+GenAI 0.15.2. Results are medians of three fresh processes per setting.
+One extra cache-disabled Qwen3 process at 4,096 tokens stalled after
+printing its final zero-lease summary. We excluded that attempt and
+reran it in a new process. The cause remains unknown.
+
+For A–B–A, context is allocated capacity. Appended counts actual prefill
+tokens. First is time to first token. Tail includes remaining decoding and
+turn overhead. RSS is process working set after the turn. Peak includes
+warm-up and all sequences. Post is working set two seconds after the last
+sequence with the model still loaded. Memory is in MiB.
+
+| Preset | Context | Slots | Appended | First ms | Tail ms | RSS | Peak | Post |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Qwen3 | 1024 | 0 | 110 | 422 | 109 | 867 | 975 | 870 |
+| Qwen3 | 1024 | 1 | 110 | 489 | 123 | 1093 | 1167 | 871 |
+| Qwen3 | 1024 | 2 | 17 | 75 | 105 | 1319 | 1383 | 873 |
+| Qwen3 | 4096 | 0 | 302 | 1232 | 131 | 897 | 1152 | 899 |
+| Qwen3 | 4096 | 1 | 302 | 1406 | 127 | 1792 | 1983 | 904 |
+| Qwen3 | 4096 | 2 | 17 | 88 | 121 | 2690 | 2865 | 904 |
+| Llama | 1024 | 0 | 137 | 970 | 175 | 1334 | 1533 | 1339 |
+| Llama | 1024 | 1 | 137 | 971 | 172 | 1399 | 1533 | 1343 |
+| Llama | 1024 | 2 | 17 | 126 | 166 | 1464 | 1533 | 1346 |
+| Llama | 4096 | 0 | 329 | 2240 | 186 | 1366 | 1577 | 1388 |
+| Llama | 4096 | 1 | 329 | 2388 | 193 | 1626 | 1817 | 1393 |
+| Llama | 4096 | 2 | 17 | 124 | 169 | 1883 | 2050 | 1388 |
+
+A–A hit with either cache. Only two slots hit on A–B–A. A–B–C–A
+rebuilt despite a compatible prefix. Editing the history or replacing
+a synthetic retrieved message broke the prefix and forced full prefill.
+These cases test the default RAG message positions without running search.
+Across 180 measured turns, the re-encoded IDs matched on all 36 hits
+and both fresh outputs always agreed. Cached text differed on 27 hits
+(9 of 12 single-slot and 18 of 24 two-slot). Only Qwen3 at 4,096
+matched on every hit. The following checks separate missing keys from batching effects.
+
+Returning to A saved 414 to 2,264 ms (85–95%).
+The largest slowdown elsewhere was 12.7% (Qwen3, 4,096 tokens,
+`evicted`), against a 10% limit. The screen required at least 100 ms
+and 20% savings, matching output, at most 2 GiB peak and at most
+192 MiB extra peak over one slot. Both presets crossed the incremental
+limit at 4,096 tokens.
+
+### Check native token replay
+
+With the same staged preset, run this separate check outside the timing loop.
+
+```powershell
+dotnet "$project/bin/Release/net10.0/Qavren.Edge.Benchmarks.dll" --chat-cache $preset 1024 native
+```
+
+Use either 1024 or 4096. The check takes the first six generated IDs
+directly from GenAI. After appending the follow-up suffix it checks the
+entire native sequence against the rendered prompt. New generators then
+receive those same IDs all at once, in two chunks, or with the assistant
+tokens fed one at a time. A nonzero exit indicates a failed comparison
+or invalid run. No text or token IDs are printed.
+
+On the Windows host, all four model/context combinations had identical
+native input sequences and repeatable fresh output across the three
+input patterns. In the original run only Qwen3 at 4,096 matched after
+generating the first answer and reusing that generator. The comparison
+bypasses the client's cache lookup and history reduction.
+
+#### Last answer token · Windows x64, 2026-12-28
+
+The same `native` command now checks the key tensor for the last answer
+token immediately after the follow-up prefill. On the pinned CPU graphs,
+`empty_key_heads` counts layer-zero heads with an all-zero vector at
+that position. Each fresh replay must have zero empty heads there. The
+control generates the same first answer, rewinds one token and supplies
+that token with the suffix. It checks the full token sequence again.
+The extra tensor reads and control run are outside the timing loop.
+
+| Preset | Context | Prompt tokens | Empty heads on reuse | Greedy output matched fresh | Empty heads in control | Control matched fresh |
+| --- | ---: | ---: | ---: | --- | ---: | --- |
+| Qwen3 | 1,024 | 110 | 8/8 | No | 0/8 | Yes |
+| Qwen3 | 4,096 | 302 | 8/8 | Yes | 0/8 | Yes |
+| Llama 3.2 | 1,024 | 137 | 8/8 | Yes | 0/8 | Yes |
+| Llama 3.2 | 4,096 | 329 | 8/8 | Yes | 0/8 | Yes |
+
+All four commands exited 1 because the key rows were empty, even when
+the six greedy output tokens matched. Llama's text comparison changed
+between runs. The key check catches a gap that text alone can miss.
+
+In GenAI 0.15.2, [generation](https://github.com/microsoft/onnxruntime-genai/blob/v0.15.2/src/generators.cpp#L854-L887)
+selects a token after computing logits. The next
+[append](https://github.com/microsoft/onnxruntime-genai/blob/v0.15.2/src/generators.cpp#L678-L681)
+evaluates the supplied suffix. The results are consistent with the last
+selected token missing its evaluation. The `native` command still tests
+that raw GenAI path. Use capacity `1` to exercise the client fix.
+
+#### Repeated turns · Windows x64, 2026-12-29
+
+A separate CPU probe at 1,024 tokens compared up to three follow-ups
+per conversation. Without the replay control, all 12 appends after a
+capped answer had eight empty heads at the boundary. None of the four
+appends after a natural end of sequence had that gap. One Llama history
+stopped early when the rendered prefix changed. We excluded it from
+that point onward, as the client would rebuild.
+
+Replaying the last token filled the checked row on all 18 control
+appends. It still did **not** guarantee identical output. In three
+fresh processes per preset, we compared six-token replies on turns
+two through four against identical prompt IDs fed in one batch, in
+two batches split immediately before the last answer token, and in
+the same batches as the replay control. The two-batch output matched
+the single batch every time. Matching the control's batch boundaries
+reproduced its output every time, including the Qwen3 turn-three
+difference in all three runs. The empty row and sensitivity to batch
+boundaries need separate checks.
+
+### Single-entry fix
+
+On a hit with a nonempty suffix, the client now replays a pending
+answer token with the suffix. It rewinds one position first, preserving
+the sequence length and IDs. `PromptTokensAppended` counts only the new
+suffix. A rejected rewind follows the existing full-prompt rebuild path.
+If CPU generation ends without extending the sequence, the decoder
+no longer emits or counts the previous token again.
+
+On 2026-12-29, one Windows x64 run of `--chat-cache` with capacity `1`
+per preset and context checked the same six-token follow-up. All four
+runs matched the re-encoded prompt IDs and released every lease.
+A separate probe using the client’s native generator checked layer-zero
+keys and replayed the same IDs on a fresh generator.
+
+| Preset | Context | Empty heads out of 8 | Matched fresh, same batches | Matched fresh, one batch |
+| --- | ---: | ---: | --- | --- |
+| Qwen3 | 1,024 | 0 | Yes | Yes |
+| Qwen3 | 4,096 | 0 | Yes | Yes |
+| Llama | 1,024 | 0 | Yes | No |
+| Llama | 4,096 | 0 | Yes | Yes |
+
+The matching batches were the original prompt, each of the first five
+answer tokens separately, then the sixth token with the suffix. For
+Llama at 1,024, even a fresh generator produced different greedy output
+when given those batches instead of one. Set `options.EnableConversationCache = false`
+in `AddOnnxChat` for full prefill each turn. These host checks do not
+establish mobile memory or pressure behavior.
+
+### Memory accounting
+
+Count model weights once (461 MiB for Qwen3 or 1,168 MiB for Llama).
+Add the workspace and app reserve (192 MiB each), then one KV allocation
+per generator, including the active one. The single-generator budget also
+checks any measured peak plus reserve. KV bytes scale with allocated
+tokens × layers × 2 × KV heads × head size × bytes per element.
+
+At 1,024 and 4,096 tokens, the two-byte estimate gives 112 and 448 MiB
+for Qwen3, 32 and 128 MiB for Llama. Both pinned graphs declare float32
+past keys. At four bytes those numbers become 224 and 896 MiB, 64 and
+256 MiB. Adding the second slot increased A–B–A working set by
+225.8 and 897.6 MiB for Qwen3, 64.8 and 257.4 MiB for Llama. The
+remainder includes generator overhead and process noise. Working set
+alone cannot bound native allocations on a phone.
+
+A–B–A retained zero, one or two leases according to capacity. Explicit
+client disposal left zero leases within 112.06 ms (limit 250 ms).
+Median post-run working sets for one and two slots differed by at most
+4.4 MiB (limit 64 MiB). This measures idle cleanup. Thermal and pressure
+readings were unavailable. Mobile memory limits, lifecycle eviction and
+cross-conversation isolation remain unverified.
+
+## Foreground transfer replay
+
+Stage the pinned MiniLM L6 v2 int8 and Qwen3 0.6B int4 manifests in
+`QAVREN_EDGE_MODEL_DIR` and `QAVREN_EDGE_CHAT_MODEL_DIR` respectively.
+Keep the original filenames and directory layout. From the repository root run
+
+```powershell
+dotnet run --project benchmarks/Qavren.Edge.Benchmarks -c Release -- --foreground-resume
+```
+
+The command uses a file-backed HTTP handler with no network access. It
+cancels the real foreground provisioners after 25% and 75% of the largest
+file, rebuilding the service provider between attempts. It checks each
+new plan and range offset, rejects premature readiness, hashes every
+published file and reopens with requests forbidden.
+
+On Windows x64 (Ryzen 7 5825U, .NET 10.0.12) three runs gave identical
+body byte counts. Elapsed time is the median in milliseconds through
+publication, including host setup and immediate retries. The first MiniLM
+case includes cold startup. These timings measure local replay only.
+
+| Bundle | HTTP behavior | Completed bytes | Repeated bytes | Retries | Elapsed ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| MiniLM | Uninterrupted | 23,257,561 | 0 | 0 | 202 |
+| MiniLM | 206 | 23,257,561 | 0 | 2 | 61 |
+| MiniLM | 200 on resume | 23,257,561 | 23,026,052 | 2 | 74 |
+| Qwen3 | Uninterrupted | 495,088,583 | 0 | 0 | 924 |
+| Qwen3 | 206 | 495,088,583 | 0 | 2 | 899 |
+| Qwen3 | 200 on resume | 495,088,583 | 483,328,000 | 2 | 1,340 |
+
+The two retries are scripted. No physical suspension, OS scheduling,
+network throughput or user interaction is measured.
+
+### Pixel foreground transfers
+
+On 2026-12-29 a Pixel 10 Pro XL running Android 17 (API 37, build
+`CP4A.261205.008.B3`, arm64, 4 KiB pages) ran the same two provisioners
+in an isolated Debug app. A loopback server over USB served the pinned
+files. The server paced the largest file in each bundle for about a
+minute to leave time for the interruptions. Timings compare these runs
+only. The first Qwen3 baseline encountered an activity stop and was
+excluded. A clean installation supplied the replacement.
+
+Each of these six runs used fresh private no-backup storage, one scripted approval
+and one attempt per file. Elapsed time includes setup and pauses through
+publication. We checked all lengths and SHA-256 digests again, then
+reopened with a fresh provider that rejected all HTTP requests.
+
+| Model | Completed bytes per run | Uninterrupted ms | Two Home cycles ms | Two confirmed freezes ms |
+| --- | ---: | ---: | ---: | ---: |
+| MiniLM | 23,257,561 | 59,919 | 60,127 | 59,980 |
+| Qwen3 | 495,088,583 | 64,967 | 69,286 | 73,220 |
+
+Home stopped the activity near 25% and 75% of the largest file. Across
+both Home-only runs Android reported `isFrozen=false` and bytes kept
+arriving. For the controlled runs, the harness froze only the test
+process after Home, confirmed `isFrozen=true` twice at least four seconds
+apart, then unfroze it and brought it back. Each interrupted run had two
+scripted returns and no manual download retries.
+
+| Largest file | First frozen length in bytes | Second frozen length in bytes |
+| --- | ---: | ---: |
+| MiniLM graph | 6,553,600 | 18,104,320 |
+| Qwen3 weights | 137,871,360 | 380,846,080 |
+
+The partial lengths held steady during each freeze. No ready marker
+appeared while frozen. Server writes continued into buffers, so counting
+server bytes alone would overstate on-device progress. All six transfers
+completed with HTTP 200 from offset zero for each file, no repeated bytes
+and one final ready marker. Each process survived its two interruptions.
+#### Force-stop and explicit retry
+
+A separate test paced the largest file for about 25 seconds. The harness
+force-stopped only the test app twice, near 25% and 75%, and checked
+the retained file with the process gone. On each scripted relaunch the
+app requested a new plan and explicitly approved a retry. Times run from
+the first approval to publication, including both stops and restarts.
+This timing is independent of the slower freeze trial.
+
+| Model | HTTP 206 offsets in bytes | Server body bytes | Excess bytes | Elapsed ms |
+| --- | --- | ---: | ---: | ---: |
+| MiniLM | 5,898,240 and 17,448,960 | 25,289,177 | 2,031,616 | 31,543 |
+| Qwen3 | 124,354,560 and 365,117,440 | 533,935,047 | 38,846,464 | 35,707 |
+
+All four ranges started at the saved file length, and each new plan
+accounted for the retained bytes. No partial bundle was marked ready.
+Both final bundles passed the digest and offline checks. Excess bytes
+count successful server body writes above bundle size, including writes
+buffered before disconnect. They are not a measure of carrier billing.
+The remaining-byte estimate cannot guarantee a data cap.
+
+These tests did not cover OS eviction, reboot, network switching,
+authentication, long disconnections or an OS-managed job.
+
+## SQLite maintenance study
+
+Run the opt-in workload on disposable, plain databases.
+
+```powershell
+dotnet run --project benchmarks/Qavren.Edge.Benchmarks -c Release -p:TargetFrameworks=net10.0 -- --sqlite-maintenance
+```
+
+Each run inserts 8,192 seeded 384-dimensional vectors in 256-row vec0 chunks
+and matching FTS5 documents. It updates every seventh pair and deletes interleaved
+rows to reach each target occupancy. A truncate checkpoint, a `VACUUM INTO` copy
+and a separate fresh vec0 and FTS build all use the same surviving data. The
+command fails on any difference in row IDs, vector bytes, document text, the
+`cobalt` FTS matches or the top ten IDs and distances for a fixed query.
+
+### Windows x64, Ryzen 7 5825U, 2026-12-27
+
+Median of 15 warm queries after one warmup per phase. Extra bytes are the
+sampled peak above scratch directory size at the start of each operation,
+including its output and sidecars. Sampling requests a 2 ms delay and can miss
+short spikes or files outside that directory. Allow additional disk headroom.
+One run is shown. A second produced identical row counts, file sizes and free
+page counts.
+
+| Target % | Phase | Rows | Main bytes | WAL bytes | Free pages | KNN ms | Extra bytes |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 90 | churn | 7380 | 16912384 | 11486592 | 33 | 7.431 | 11486592 |
+| 90 | checkpoint | 7380 | 16945152 | 0 | 33 | 11.585 | 32768 |
+| 90 | vacuum | 7380 | 16576512 | 0 | 0 | 12.188 | 16577536 |
+| 90 | rebuild | 7380 | 15310848 | 0 | 0 | 10.758 | 15310848 |
+| 50 | churn | 4100 | 16912384 | 13950352 | 422 | 12.208 | 13950352 |
+| 50 | checkpoint | 4100 | 16945152 | 0 | 422 | 10.097 | 32768 |
+| 50 | vacuum | 4100 | 14942208 | 0 | 0 | 10.575 | 14943232 |
+| 50 | rebuild | 4100 | 8888320 | 0 | 0 | 7.121 | 8930848 |
+| 10 | churn | 820 | 16912384 | 16381152 | 814 | 11.803 | 16381152 |
+| 10 | checkpoint | 820 | 16945152 | 0 | 814 | 9.852 | 32768 |
+| 10 | vacuum | 820 | 13447168 | 0 | 0 | 9.238 | 13448192 |
+| 10 | rebuild | 820 | 2060288 | 0 | 0 | 1.206 | 2060288 |
+
+Checkpointing clears the WAL. Vacuum reclaims free pages while sparse vec0
+chunks still occupy space. With 820 rows, the fresh build used 2.06 MB against
+13.45 MB for vacuum. The rebuild also recreated FTS. These figures describe
+the combined database and exclude model inference, staging and recovery costs.
+Device measurements are still needed before choosing a
+maintenance operation. Backup performs no compaction.
+
+A separate `IndexMigrationTests.Sparse_rebuild_preserves_exact_rows_fts_and_knn_while_packing_vector_chunks`
+test exercises the managed staging path on a smaller deterministic corpus.
+With 52 survivors from 512 documents it went from two allocated vec0 chunks
+to one. Keys, text, vector bytes, 26 FTS hits and ten nearest-neighbour keys
+matched while a reader retained the prior generation. Both generations still
+occupy space until eligible storage is explicitly reclaimed.
+
 ## Retrieval quality evaluation (tier 3)
 
 Speed benchmarks measure throughput and allocation. Ranking quality is measured
@@ -383,6 +742,11 @@ dotnet run --project ingestion/tests/Qavren.Edge.Ingestion.Tests -c Release -f n
 
 ### Report format and metric definitions
 
+`embeddedTokens` sums the ingestion runs' embedding token counts per
+configuration. Compare only completed configurations on the same fixture
+revision and tokenizer. The current text and Markdown fixtures do not
+estimate DOCX or CSV retrieval quality.
+
 `RetrievalEvaluationRunner` ingests each configuration into its own fresh
 SQLite database, runs `PRAGMA wal_checkpoint(TRUNCATE)` before measuring file
 size, and writes a JSON report containing only stable IDs, ranks, numeric
@@ -404,8 +768,18 @@ or local file paths):
   `isolationPassed`.
 - **Comparisons:** pairs configurations on identical query sets and reports
   wins, losses, ties, metric deltas and `largestRegressionsByClass`. Missing
-  optional inputs (such as unstaged alternate presets or reduced-width models)
-  appear with `"status": "skipped"`.
+  alternate presets appear with `"status": "skipped"`.
+
+### Nomic reference check
+
+Set `QAVREN_EDGE_NOMIC_MODEL_DIR` to a separate local directory containing
+the pinned `onnx/model_quantized.onnx` and `vocab.txt` to include the existing
+768-wide preset in the matrix. The MiniLM directory stays unchanged.
+The optional [width study](https://github.com/qavren-oss/qavren-edge/blob/main/docs/superpowers/plans/2026-12-25-roadmap/09-embedding-widths.md)
+runs independently. Its tokenizer control differs from the shipping preset,
+which failed the reference comparison on the study host. Keep existing
+indexes at 768. Changing prefix tokenization would require a new embedding
+identity and a staged rebuild. See [ADR 14](../../embeddings/docs/adr/0014-fixed-output-width.md).
 
 ### Host baseline (AMD Ryzen 7 5825U, x64, AVX2, 2026-12-26)
 

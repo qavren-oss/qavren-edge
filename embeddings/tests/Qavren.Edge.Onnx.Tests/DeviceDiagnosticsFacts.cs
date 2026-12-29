@@ -91,12 +91,18 @@ public sealed class DeviceDiagnosticsFacts : IDisposable
 
         var snapshot = monitor.Read();
 
-        Assert.NotNull(snapshot.AvailableMemoryBytes);
-
-        // Between 1 MB and 64 GB. On Apple, os_proc_available_memory() returning 0 means "unknown or
-        // already over" and 6.4 treats it as unknown, never as a refusal - so 0 is mapped to null by
-        // the monitor and would fail the NotNull above rather than slip through this range.
-        Assert.InRange(snapshot.AvailableMemoryBytes!.Value, 1L << 20, 64L << 30);
+        // Mac Catalyst and iOS simulators can lack a process limit. Require a positive
+        // reading on Android and physical iOS and reject a literal zero everywhere.
+        if (snapshot.AvailableMemoryBytes is { } bytes)
+        {
+            Assert.InRange(bytes, 1L << 20, 64L << 30);
+        }
+        else
+        {
+            var rid = System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier;
+            Assert.True(OperatingSystem.IsMacCatalyst() || rid.StartsWith("iossimulator-", StringComparison.Ordinal),
+                $"Expected an available memory reading on {rid}.");
+        }
 
         // Android reports a thermal status only from API 29 (AndroidResourceMonitor), so below that
         // Unknown is the honest answer and asserting otherwise would be asserting a binding, not a

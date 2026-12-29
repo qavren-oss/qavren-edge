@@ -1,6 +1,6 @@
 # API reference
 
-Every public type of the sixteen `net10.0` packages, generated from the XML documentation on each build. Fifteen packages ship the assemblies below; `Qavren.Edge` is the metapackage (`Qavren.Edge.Core` + `Qavren.Edge.Sqlite` + `Qavren.Edge.Sqlite.Native`) and declares no types of its own. The seventeenth package in the suite, `Qavren.Edge.Maui`, targets mobile and desktop platform TFMs only and is generated in a separate metadata pass under [MAUI API](../api-maui/index.md). Namespaces are listed by the package that ships them; the sidebar has the full tree.
+Every public type of the seventeen `net10.0` packages, generated from the XML documentation on each build. Sixteen packages ship the assemblies below; `Qavren.Edge` is the metapackage (`Qavren.Edge.Core` + `Qavren.Edge.Sqlite` + `Qavren.Edge.Sqlite.Native`) and declares no types of its own. The eighteenth package in the suite, `Qavren.Edge.Maui`, targets mobile and desktop platform TFMs only and is generated in a separate metadata pass under [MAUI API](../api-maui/index.md). Namespaces are listed by the package that ships them; the sidebar has the full tree.
 
 | Namespace | Package |
 |---|---|
@@ -10,6 +10,7 @@ Every public type of the sixteen `net10.0` packages, generated from the XML docu
 | <xref:Qavren.Edge.Embeddings.Onnx> | `Qavren.Edge.Embeddings.Onnx` |
 | <xref:Qavren.Edge.Hosting> | `Qavren.Edge.Core` |
 | <xref:Qavren.Edge.Ingestion> | `Qavren.Edge.Ingestion` |
+| <xref:Qavren.Edge.Ingestion.Rag> | `Qavren.Edge.Ingestion.Rag` |
 | <xref:Qavren.Edge.Ingestion.DataIngestion> | `Qavren.Edge.Ingestion.DataIngestion` |
 | <xref:Qavren.Edge.Ingestion.Onnx> | `Qavren.Edge.Ingestion.Onnx` |
 | <xref:Qavren.Edge.Ingestion.OpenXml> | `Qavren.Edge.Ingestion.OpenXml` |

@@ -67,6 +67,44 @@ public class ConversationCacheUnitTests
     }
 
     [Fact]
+    public async Task ARejectedContinuationRebuildsAndReleasesTheOldLease()
+    {
+        using var harness = ClientHarness.Build(o => o.MaxOutputTokens = 1, script: ["a", "b"]);
+        var first = await TurnAsync(harness, [User("one")], null).ConfigureAwait(true);
+        var cached = harness.Session.LastGenerator;
+        cached.CanContinue = false;
+
+        var next = await TurnAsync(harness, [User("one"), Assistant(first.Text), User("two")], first.ConversationId).ConfigureAwait(true);
+
+        Assert.True(cached.Disposed);
+        Assert.Single(cached.Appended);
+        Assert.Equal(2, harness.Session.Generators.Count);
+        Assert.Equal(next.GetTurnStatus()!.PromptTokens, next.GetTurnStatus()!.PromptTokensAppended);
+        Assert.Equal(1, harness.Host.ActiveLeases);
+    }
+
+    [Fact]
+    public async Task CancellingDuringACachedPrefillDropsThePartialTurnAndAllowsAFreshTurn()
+    {
+        using var harness = ClientHarness.Build(o => o.MaxOutputTokens = 1, script: ["a", "b"]);
+        var first = await TurnAsync(harness, [User("one")], null).ConfigureAwait(true);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var cached = harness.Session.LastGenerator;
+        cached.BeforeAppend = _ => cancellation.Cancel();
+        ChatMessage[] history = [User("one"), Assistant(first.Text), User("two")];
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => harness.Client.GetResponseAsync(
+            history, new ChatOptions { ConversationId = first.ConversationId }, cancellation.Token)).ConfigureAwait(true);
+
+        Assert.True(cached.Disposed);
+        Assert.False(harness.Client.HasCachedConversation);
+        Assert.False(harness.Host.HasActiveGeneration);
+        Assert.Equal(0, harness.Host.ActiveLeases);
+        var retry = await TurnAsync(harness, history, first.ConversationId).ConfigureAwait(true);
+        Assert.Equal(retry.GetTurnStatus()!.PromptTokens, retry.GetTurnStatus()!.PromptTokensAppended);
+    }
+
+    [Fact]
     public async Task ADifferentIdRebuilds()
     {
         using var harness = ClientHarness.Build();

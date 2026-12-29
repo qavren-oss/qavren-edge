@@ -114,7 +114,7 @@ depending on a prerelease one — see "DataIngestion stays prerelease" below.
    suffix logic short of the stable tag itself. On a `-` tag the suffix target
    doesn't fire, so every package, `Qavren.Edge.Ingestion.DataIngestion`
    included, packs untouched as `1.0.0-rc.1`.
-4. Verify the rehearsal before cutting the stable tag: all 17 packages listed
+4. Verify the rehearsal before cutting the stable tag: all packages for that version listed
    on nuget.org, the GitHub release marked prerelease, and
    `dotnet add package Qavren.Edge --prerelease` resolving `1.0.0-rc.1` in a
    scratch project.

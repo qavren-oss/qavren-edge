@@ -3,8 +3,7 @@ using Microsoft.ML.OnnxRuntimeGenAI;
 namespace Qavren.Edge.Chat.Internal;
 
 /// <summary>
-/// One generator, as the decode loop sees it. The five calls spec section 10(f) makes and nothing
-/// else - no tensors, no adapters, no rewinding.
+/// One generator, as the decode loop and conversation cache see it.
 /// </summary>
 /// <remarks>
 /// An interface rather than the GenAI <c>Generator</c> so the decode loop is a tier-1 unit test
@@ -17,7 +16,12 @@ internal interface IChatGenerator : IDisposable
     /// <returns><see langword="true"/> when no further token can be generated.</returns>
     bool IsDone();
 
-    /// <summary>Prefill: appends prompt tokens to the sequence. Not interruptible.</summary>
+    /// <summary>Prepare a cache hit before registering the interruptible prefill.</summary>
+    /// <param name="delta">New prompt tokens.</param>
+    /// <returns>The native prefill batch, or null if the generator must be rebuilt.</returns>
+    int[]? PrepareContinuation(int[] delta) => delta;
+
+    /// <summary>Appends prompt tokens. The host can interrupt this call.</summary>
     /// <param name="tokens">The token ids.</param>
     void AppendTokens(ReadOnlySpan<int> tokens);
 
@@ -98,6 +102,15 @@ internal sealed class TerminationLatchedGenerator(IChatGenerator inner) : IChatG
             // far as the decode loop is concerned, and the loop reports the real reason from the
             // host's termination flags rather than from this answer.
             return _terminated || _disposed || inner.IsDone();
+        }
+    }
+
+    /// <inheritdoc />
+    public int[]? PrepareContinuation(int[] delta)
+    {
+        lock (_sync)
+        {
+            return _terminated || _disposed ? null : inner.PrepareContinuation(delta);
         }
     }
 
@@ -322,15 +335,54 @@ internal sealed class GenAiChatSession(ChatModelLease lease) : IChatModelSession
     /// consumes the parameters at construction, but every GenAI wrapper carries a finalizer and
     /// holding both until the generator goes is the arrangement that cannot be wrong.
     /// </summary>
-    private sealed class NativeGenerator(Generator generator, GeneratorParams parameters) : IChatGenerator
+    internal sealed class NativeGenerator(Generator generator, GeneratorParams parameters) : IChatGenerator
     {
-        public bool IsDone() => generator.IsDone();
+        private bool _pendingToken;
+
+        public bool IsDone()
+        {
+            var done = generator.IsDone();
+            if (done)
+            {
+                _pendingToken = false;
+            }
+
+            return done;
+        }
+
+        public int[]? PrepareContinuation(int[] delta)
+        {
+            if (!_pendingToken || delta.Length == 0)
+            {
+                return delta;
+            }
+
+            // GenAI 0.15.2 selects the last token before evaluating it. Append would skip its KV row.
+            var sequence = generator.GetSequence(0);
+            int[] batch = [sequence[^1], .. delta];
+            try
+            {
+                generator.RewindTo((ulong)(sequence.Length - 1));
+            }
+            catch (OnnxRuntimeGenAIException)
+            {
+                // Some model types and search modes cannot rewind. Discard this generator.
+                return null;
+            }
+
+            _pendingToken = false;
+            return batch;
+        }
 
         public void AppendTokens(ReadOnlySpan<int> tokens) => generator.AppendTokens(tokens);
 
         public ulong TokenCount() => generator.TokenCount();
 
-        public void GenerateNextToken() => generator.GenerateNextToken();
+        public void GenerateNextToken()
+        {
+            generator.GenerateNextToken();
+            _pendingToken = true;
+        }
 
         public int LastToken()
         {

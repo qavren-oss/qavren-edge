@@ -19,10 +19,10 @@ public sealed record ChunkDraft(
 /// <summary>A chunker. Synchronous by design: CPU over an in-memory string, no I/O (spec 8.2).</summary>
 public interface IChunker
 {
-    /// <summary>One of <see cref="ChunkerIds"/>.</summary>
+    /// <summary>Stable, ordinal ID. Custom IDs must not collide with <see cref="ChunkerIds"/>.</summary>
     string Id { get; }
 
-    /// <summary>Bumped when the emitted boundaries change; part of the recipe hash.</summary>
+    /// <summary>Positive. Bump for any output or configuration change; part of the recipe hash.</summary>
     int Version { get; }
 
     /// <summary>Chunk one extracted document against a frozen budget.</summary>
@@ -30,10 +30,10 @@ public interface IChunker
         ExtractedDocument document, ResolvedChunkOptions options, IChunkTokenizer tokenizer);
 }
 
-/// <summary>The four chunker ids SP3 ships.</summary>
+/// <summary>Built-in chunker IDs.</summary>
 public static class ChunkerIds
 {
-    /// <summary>Picks <see cref="MarkdownHeading"/> for Markdown documents and <see cref="Plain"/> otherwise.</summary>
+    /// <summary>Uses a registered media route, then Markdown or DOCX headings, otherwise plain.</summary>
     public const string Auto = "auto";
 
     /// <summary>Sentence/paragraph-boundary chunking with no structural awareness.</summary>
@@ -41,6 +41,12 @@ public static class ChunkerIds
 
     /// <summary>Chunks along Markdown heading boundaries, building the heading-path breadcrumb as it goes.</summary>
     public const string MarkdownHeading = "markdown-heading";
+
+    /// <summary>Splits DOCX outline headings using their literal titles.</summary>
+    public const string DocxHeading = "docx-heading";
+
+    /// <summary>Whole CSV records with optional header context.</summary>
+    public const string CsvRecord = "csv-record";
 
     /// <summary>Fixed-size token windows with configured overlap, for text with no exploitable structure.</summary>
     public const string TokenWindow = "token-window";

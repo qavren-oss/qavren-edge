@@ -38,6 +38,8 @@
       href: ../../embeddings/src/Qavren.Edge.VectorData/README.md
     - name: Qavren.Edge.Ingestion
       href: ../../ingestion/src/Qavren.Edge.Ingestion/README.md
+    - name: Qavren.Edge.Ingestion.Rag
+      href: ../../ingestion/src/Qavren.Edge.Ingestion.Rag/README.md
     - name: Qavren.Edge.Ingestion.DataIngestion
       href: ../../ingestion/src/Qavren.Edge.Ingestion.DataIngestion/README.md
     - name: Qavren.Edge.Ingestion.Onnx

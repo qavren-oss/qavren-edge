@@ -13,14 +13,16 @@
                 <Label Grid.Column="0"
                        Text="Profile CoreML compute plan (per-node EP assignment; iOS/Mac Catalyst only)"
                        VerticalOptions="Center" />
-                <Switch Grid.Column="1" x:Name="ProfileComputePlanSwitch" Toggled="OnProfileComputePlanToggled" />
+                <Switch Grid.Column="1" x:Name="ProfileComputePlanSwitch"
+                        SemanticProperties.Description="Profile CoreML compute plan" Toggled="OnProfileComputePlanToggled" />
             </Grid>
 
             <Grid ColumnDefinitions="*,Auto">
                 <Label Grid.Column="0"
                        Text="Include row counts in diagnostics (one query per collection)"
                        VerticalOptions="Center" />
-                <Switch Grid.Column="1" x:Name="IncludeRowCountsSwitch" Toggled="OnIncludeRowCountsToggled" />
+                <Switch Grid.Column="1" x:Name="IncludeRowCountsSwitch"
+                        SemanticProperties.Description="Include row counts in diagnostics" Toggled="OnIncludeRowCountsToggled" />
             </Grid>
 
             <Label x:Name="RestartHintLabel"

@@ -4,23 +4,23 @@
 
 ## 1. Define scope at the request boundary
 
-- [ ] In `chat/src/Qavren.Edge.Rag/RagSource.cs` extend `RetrievalRequest` with an optional immutable scope. Start with source IDs and source-qualified document IDs. [The current schema](../../../../ingestion/src/Qavren.Edge.Ingestion/IngestionSchema.cs) indexes both. A document ID alone is ambiguous across folders.
-- [ ] Add a typed helper over `ChatOptions.AdditionalProperties`. Snapshot the caller's collections at the start of each turn, normalize duplicates and bound list lengths. Distinguish an absent scope from an empty allowed set. Empty means zero results. Reject malformed input and required-but-missing scope before retrieval. Strip private scope values before passing cloned options to an external chat client.
-- [ ] In `RagChatClient` pass the per-turn snapshot to the retriever. Provide an explicit capability for scoped retrievers so an old delegate cannot silently ignore a supplied restriction. Enforce required scope even when `ShouldRetrieve` would skip retrieval. Preserve existing behavior for unscoped callers.
-- [ ] Keep application authorization outside model output and document metadata. For a mandatory policy, bypass `ContinueOnRetrievalFailure` on scope errors, unsupported translation and unavailable scope enforcement. Do not retry with broader criteria. Document that callers must segregate chat history when switching users or access domains.
+- [x] In `chat/src/Qavren.Edge.Rag/RagSource.cs` extend `RetrievalRequest` with an optional immutable scope. Start with source IDs and source-qualified document IDs. [The current schema](../../../../ingestion/src/Qavren.Edge.Ingestion/IngestionSchema.cs) indexes both. A document ID alone is ambiguous across folders.
+- [x] Add a typed helper over `ChatOptions.AdditionalProperties`. Snapshot the caller's collections at the start of each turn, normalize duplicates and bound list lengths. Distinguish an absent scope from an empty allowed set. Empty means zero results. Reject malformed input and required-but-missing scope before retrieval. Strip private scope values before passing cloned options to an external chat client.
+- [x] In `RagChatClient` pass the per-turn snapshot to the retriever. Provide an explicit capability for scoped retrievers so an old delegate cannot silently ignore a supplied restriction. Enforce required scope even when `ShouldRetrieve` would skip retrieval. Preserve existing behavior for unscoped callers.
+- [x] Keep application authorization outside model output and document metadata. For a mandatory policy, bypass `ContinueOnRetrievalFailure` on scope errors, unsupported translation and unavailable scope enforcement. Do not retry with broader criteria. Document that callers must segregate chat history when switching users or access domains.
 
 ## 2. Reuse the database filter pipeline
 
-- [ ] In `VectorStoreRetriever.cs` add a configured mapping from a validated scope to a typed predicate. Combine it with `Options.Filter` by replacing the lambda parameter and joining with `AndAlso`. Avoid compiled delegates or invocation expressions that the translator cannot inspect. Keep registration options unchanged across requests.
-- [ ] Feed the combined predicate to both search options. Test vector, hybrid, no-keyword fallback, skip, threshold and restricted results fewer than top K. Use [the existing filter translator](../../../../embeddings/src/Qavren.Edge.VectorData/Internal/EdgeFilterTranslator.cs) and parameter binding. Reject unsupported fields. Exercise a dynamic dictionary indexer using real SQLite.
-- [ ] Seed the nearest vectors and strongest keyword matches outside scope, with lower-ranked valid records inside. Assert the full requested number of authorized results when available. Inspect the generated SQL for both candidates before their limits. This tests ranking as well as isolation.
+- [x] In `VectorStoreRetriever.cs` add a configured mapping from a validated scope to a typed predicate. Combine it with `Options.Filter` by replacing the lambda parameter and joining with `AndAlso`. Avoid compiled delegates or invocation expressions that the translator cannot inspect. Keep registration options unchanged across requests.
+- [x] Feed the combined predicate to both search options. Test vector, hybrid, no-keyword fallback, skip, threshold and restricted results fewer than top K. Use [the existing filter translator](../../../../embeddings/src/Qavren.Edge.VectorData/Internal/EdgeFilterTranslator.cs) and parameter binding. Reject unsupported fields. Exercise a dynamic dictionary indexer using real SQLite.
+- [x] Seed the nearest vectors and strongest keyword matches outside scope, with lower-ranked valid records inside. Assert the full requested number of authorized results when available. Inspect the generated SQL for both candidates before their limits. This tests ranking as well as isolation.
 
 ## 3. Provide an ingestion retriever
 
-- [ ] Add a built-in `AddIngestionRetriever` extension in a small optional `Qavren.Edge.Ingestion.Rag` project under `ingestion/src` referencing ingestion and RAG. Keep both existing packages independent so `Qavren.Edge.Rag` remains usable without ONNX, SQLite or ingestion. Include it in the solution, package metadata, pack assertions, DocFX and dependency inventory from [12](12-docs-release.md). Add real SQLite integration coverage in a dedicated test project.
-- [ ] Replace the [quick-start delegate](../../../../docs/site/getting-started.md) with a registration taking the logical ingestion collection name and optional scope policy. In the MAUI sample keep notes searchable and demonstrate the new adapter on ingested chunks. Verify the same registration serves both model and extractive clients.
-- [ ] Resolve the active collection through [02](02-index-migrations.md) at call time, including the query generator and actual schema. Use `IngestedChunk.FromRecord`. Project the stable chunk key, text, breadcrumb, page and source-qualified ID. Allow an application to supply a display title and safe URI. The source item's diagnostic path must stay private. Avoid attaching the raw record to published sources by default.
-- [ ] Exercise model-backed and extractive answers through the same retriever. Check vector distance versus hybrid relevance, ordinals after context trimming, URLs, quoted text and citation spans.
+- [x] Add a built-in `AddIngestionRetriever` extension in a small optional `Qavren.Edge.Ingestion.Rag` project under `ingestion/src` referencing ingestion and RAG. Keep both existing packages independent so `Qavren.Edge.Rag` remains usable without ONNX, SQLite or ingestion. Include it in the solution, package metadata, pack assertions, DocFX and dependency inventory from [12](12-docs-release.md). Add real SQLite integration coverage in a dedicated test project.
+- [x] Replace the [quick-start delegate](../../../../docs/site/getting-started.md) with a registration taking the logical ingestion collection name and optional scope policy. In the MAUI sample keep notes searchable and demonstrate the new adapter on ingested chunks. Verify the same registration serves both model and extractive clients.
+- [x] Resolve the active collection through [02](02-index-migrations.md) at call time, including the query generator and actual schema. Use `IngestedChunk.FromRecord`. Project the stable chunk key, text, breadcrumb, page and source-qualified ID. Allow an application to supply a display title and safe URI. The source item's diagnostic path must stay private. Avoid attaching the raw record to published sources by default.
+- [x] Exercise model-backed and extractive answers through the same retriever. Check vector distance versus hybrid relevance, ordinals after context trimming, URLs, quoted text and citation spans.
 
 ## 4. Add optional metadata in a follow-up
 
@@ -30,7 +30,7 @@
 
 ## Acceptance
 
-- [ ] Interleave requests A and B on one service provider using a barrier inside retrieval. Give them the same document ID in different sources. Assert isolation across SQL hits, context sent to the model, sources, annotations, logs and subsequent requests. Cancel one while the other completes.
+- [x] Interleave requests A and B on one service provider using a barrier inside retrieval. Give them the same document ID in different sources. Assert isolation across SQL hits, context sent to the model, sources, annotations, logs and subsequent requests. Cancel one while the other completes.
 - [ ] Change only a document's selected metadata, then rerun with identical bytes and timestamp. Verify the new filter and citation, zero unnecessary embedding calls and unchanged neighboring documents.
 
 ## Verification

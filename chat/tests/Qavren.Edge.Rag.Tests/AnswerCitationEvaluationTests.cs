@@ -38,7 +38,7 @@ public sealed partial class AnswerCitationEvaluationTests
         // RagPrompts.Format ranks lower Distance first, so err7429 becomes [1] and distractor err7421 becomes [2].
         using var floor = new ExtractiveChatClient(new ExtractiveChatOptions { MaxSources = 1 });
         using var client = new ChatClientBuilder(floor)
-            .UseRag(new FakeRetriever(sources))
+            .UseRag(new FakeRetriever(sources), o => o.AttachEvidenceToResponse = true)
             .Build();
 
         var response = await client
@@ -50,6 +50,10 @@ public sealed partial class AnswerCitationEvaluationTests
             answerable: true,
             relevantSourceIds: new HashSet<string>(StringComparer.Ordinal) { "ops-runbooks/fault-codes.md#err7429" });
 
+        var evidence = Assert.IsType<RagEvidence>(response.GetEvidence());
+        Assert.Equal(metrics.ResolvedMarkerOccurrences, evidence.ResolvedMarkers);
+        Assert.Equal(metrics.UnresolvedMarkerOccurrences, evidence.UnresolvedMarkers);
+        Assert.Equal(RagVerificationStatus.NotRun, evidence.Verification);
         Assert.Equal(1, metrics.TotalMarkerOccurrences);
         Assert.Equal(1, metrics.ResolvedMarkerOccurrences);
         Assert.Equal(0, metrics.UnresolvedMarkerOccurrences);
@@ -90,7 +94,7 @@ public sealed partial class AnswerCitationEvaluationTests
         using var mixedLeaf = new FakeChatClient(
             "Publish the standby public verifier first [2], wait ten minutes, then revoke the signer [2]. See appendix [9].");
         using var mixedClient = new ChatClientBuilder(mixedLeaf)
-            .UseRag(new FakeRetriever(sources))
+            .UseRag(new FakeRetriever(sources), o => o.AttachEvidenceToResponse = true)
             .Build();
 
         var mixedResponse = await mixedClient
@@ -99,6 +103,8 @@ public sealed partial class AnswerCitationEvaluationTests
 
         var mixed = EvaluateResponse(mixedResponse, answerable: true, relevantSet);
         Assert.Equal(3, mixed.TotalMarkerOccurrences);
+        Assert.Equal(mixed.ResolvedMarkerOccurrences, mixedResponse.GetEvidence()!.ResolvedMarkers);
+        Assert.Equal(mixed.UnresolvedMarkerOccurrences, mixedResponse.GetEvidence()!.UnresolvedMarkers);
         Assert.Equal(2, mixed.ResolvedMarkerOccurrences);
         Assert.Equal(1, mixed.UnresolvedMarkerOccurrences);
         Assert.Equal(2.0 / 3.0, mixed.MarkerResolutionRate, Precision);
@@ -111,7 +117,7 @@ public sealed partial class AnswerCitationEvaluationTests
         // Case B: model cites only distractor [1] -> marker resolves cleanly, but relevant citation recall is 0.
         using var distractorLeaf = new FakeChatClient("Run the ceremony during April [1].");
         using var distractorClient = new ChatClientBuilder(distractorLeaf)
-            .UseRag(new FakeRetriever(sources))
+            .UseRag(new FakeRetriever(sources), o => o.AttachEvidenceToResponse = true)
             .Build();
 
         var distractorResponse = await distractorClient
@@ -119,6 +125,8 @@ public sealed partial class AnswerCitationEvaluationTests
             .ConfigureAwait(true);
 
         var distractorOnly = EvaluateResponse(distractorResponse, answerable: true, relevantSet);
+        Assert.Equal(RagCitationStatus.Resolved, distractorResponse.GetEvidence()!.CitationStatus);
+        Assert.Equal(RagVerificationStatus.NotRun, distractorResponse.GetEvidence()!.Verification);
         Assert.Equal(1.0, distractorOnly.MarkerResolutionRate, Precision);
         Assert.Equal(0, distractorOnly.RelevantCitationCount);
         Assert.Equal(1, distractorOnly.DistractorCitationCount);
@@ -130,7 +138,7 @@ public sealed partial class AnswerCitationEvaluationTests
         // Case C: model emits substantive prose with zero resolved citations (only bogus [7]) -> unsupported answer.
         using var uncitedLeaf = new FakeChatClient("Rotate keys every Tuesday at midnight [7].");
         using var uncitedClient = new ChatClientBuilder(uncitedLeaf)
-            .UseRag(new FakeRetriever(sources))
+            .UseRag(new FakeRetriever(sources), o => o.AttachEvidenceToResponse = true)
             .Build();
 
         var uncitedResponse = await uncitedClient
@@ -139,6 +147,7 @@ public sealed partial class AnswerCitationEvaluationTests
 
         var uncited = EvaluateResponse(uncitedResponse, answerable: true, relevantSet);
         Assert.Equal(1, uncited.TotalMarkerOccurrences);
+        Assert.Equal(RagCitationStatus.Unresolved, uncitedResponse.GetEvidence()!.CitationStatus);
         Assert.Equal(0, uncited.ResolvedMarkerOccurrences);
         Assert.Equal(1, uncited.UnresolvedMarkerOccurrences);
         Assert.True(uncited.IsUnsupportedAnswer);

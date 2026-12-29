@@ -31,7 +31,7 @@ public sealed class DiagnosticsContributorTests
     [
         "collection", "database", "store", "dimensions", "distanceFunction", "fullTextIndexed",
         "vectorTable", "fullTextTable", "tokensEmbeddedSource", "recipeHash", "modelProfileId", "embeddingIdentity",
-        "documentPrefixTokens", "chunkerId", "maxTokens", "overlapTokens", "minTokens",
+        "documentPrefixTokens", "chunkerId", "chunkerVersion", "registeredChunkers", "maxTokens", "overlapTokens", "minTokens",
         "headingPathTokenBudget", "tokenizerId", "tokenizerMaxSequenceLength", "specialTokenOverhead",
         "extractors", "throttle", "lastThrottleReason", "writeBatchSize", "effectiveWriteBatchSize",
         "maxDocumentBytes", "stateSchemaVersion", "hashAlgorithm", "activeRunId", "activeRunStage",
@@ -146,6 +146,7 @@ public sealed class DiagnosticsContributorTests
         Assert.Equal("chunks", details["collection"]);
         Assert.Equal("all-minilm-l6-v2-int8", details["modelProfileId"]);
         Assert.Equal("auto", details["chunkerId"]);
+        Assert.Equal("1002", details["chunkerVersion"]);
         Assert.Equal("xxh128-v1", details["hashAlgorithm"]);
         Assert.Equal("1", details["stateSchemaVersion"]);
         Assert.Equal("fixed", details["throttle"]);

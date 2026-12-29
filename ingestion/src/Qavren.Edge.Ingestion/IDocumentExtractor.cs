@@ -15,6 +15,9 @@ public interface IDocumentExtractor
     /// <summary>Bump when output changes for identical input.</summary>
     int Version { get; }
 
+    /// <summary>Stable, non-sensitive identity of output-affecting settings. Null for defaults.</summary>
+    string? RecipeSettings => null;
+
     /// <summary>Lower-case, dotted.</summary>
     IReadOnlyList<string> Extensions { get; }
 

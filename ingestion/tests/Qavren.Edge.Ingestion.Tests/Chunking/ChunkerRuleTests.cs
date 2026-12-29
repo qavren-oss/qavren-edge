@@ -12,6 +12,32 @@ namespace Qavren.Edge.Ingestion.Tests.Chunking;
 /// </summary>
 public sealed class ChunkerRuleTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Docx_uses_literal_outline_titles_and_preserves_source_positions(bool prepend)
+    {
+        ChunkingHarness.RequireVocabulary();
+        const string Text = "# Parent #\nLeaf\n# ordinary body";
+        var document = Document(Text, [
+            Block(Text, "# Parent #", DocumentBlockKind.Heading, 1),
+            Block(Text, "Leaf", DocumentBlockKind.Heading, 9),
+            Block(Text, "# ordinary body", DocumentBlockKind.Paragraph),
+        ]) with
+        { MediaType = IngestionMediaTypes.Docx };
+        var options = Budget(maxTokens: 64, headingPathTokenBudget: 16) with
+        {
+            SplitHeadingLevels = [1, 9],
+            PrependHeadingPath = prepend,
+        };
+        var chunker = ChunkerFactory.Resolve(ChunkerIds.Auto, document.MediaType);
+        var chunk = Assert.Single(chunker.Chunk(document, options, ChunkingHarness.Tokenizer));
+        Assert.Equal(["# Parent #", "Leaf"], chunk.HeadingPath);
+        Assert.Equal("# ordinary body", chunk.Text);
+        Assert.Equal(chunk.Text, Text[chunk.CharStart..chunk.CharEnd]);
+        Assert.Equal(prepend ? chunk.Breadcrumb + "\n\n" + chunk.Text : chunk.Text, chunk.EmbedText);
+    }
+
     private static readonly string[] NoHeadings = [];
 
     // ---- Step 5: the factory ------------------------------------------------------------------
@@ -312,6 +338,7 @@ public sealed class ChunkerRuleTests
 
         var chunk = Assert.Single(chunks);
         Assert.Contains(logger.Collector.GetSnapshot(), r => r.Id.Id == EdgeIngestionEventIds.HeadingPathTruncated);
+        Assert.DoesNotContain(logger.Collector.GetSnapshot(), r => r.Message.Contains("Lambda", StringComparison.Ordinal));
         Assert.Equal(["Lambda mu nu xi omicron"], chunk.HeadingPath);
         Assert.True(
             ChunkingHarness.Tokenizer.CountTokens(chunk.Breadcrumb.AsSpan()) <= options.HeadingPathTokenBudget);

@@ -17,6 +17,63 @@ namespace Qavren.Edge.Sqlite.Cipher.Tests;
 /// </remarks>
 public class CipherTests
 {
+    [Fact]
+    public async Task Backup_uses_the_independent_destination_key()
+    {
+        Assert.SkipUnless(NativePresent, "qedge_sqlcipher was not built on this machine.");
+        var ct = TestContext.Current.CancellationToken;
+        var root = NewRoot();
+        var sp = await StartAsync(root, SqliteKey.FromRawBytes(KeyA), ct).ConfigureAwait(true);
+        await using var scope = sp.ConfigureAwait(true);
+        var db = sp.GetRequiredService<IEdgeDatabase>();
+        var missing = Path.Combine(root, "missing.db");
+        await Assert.ThrowsAsync<EdgeBackupException>(() => db.BackupAsync(missing, cancellationToken: ct)).ConfigureAwait(true);
+        var invalid = SqliteKey.FromPassphrase("invalid\0secret");
+        var error = await Assert.ThrowsAsync<EdgeBackupException>(() =>
+            db.BackupAsync(missing, invalid, cancellationToken: ct)).ConfigureAwait(true);
+        Assert.DoesNotContain("secret", error.ToString(), StringComparison.Ordinal);
+        Assert.False(File.Exists(missing));
+        await Qavren.Edge.Sqlite.Tests.BackupFixture.ProveAsync(db,
+            Path.Combine(root, "copy.db"), SqliteKey.FromRawBytes(KeyB), ct).ConfigureAwait(true);
+    }
+
+    [Fact]
+    public async Task Rekey_is_excluded_until_backup_finishes_and_the_next_backup_uses_the_new_key()
+    {
+        Assert.SkipUnless(NativePresent, "qedge_sqlcipher was not built on this machine.");
+        var root = NewRoot();
+        var ct = TestContext.Current.CancellationToken;
+        var sp = await StartAsync(root, SqliteKey.FromRawBytes(KeyA), ct).ConfigureAwait(true);
+        await using var scope = sp.ConfigureAwait(true);
+        var db = sp.GetRequiredService<IEdgeDatabase>();
+        using (var writer = await db.OpenConnectionAsync(ct).ConfigureAwait(true))
+        {
+            await writer.ExecuteAsync("CREATE TABLE data(x); INSERT INTO data VALUES(zeroblob(600000))",
+                cancellationToken: ct).ConfigureAwait(true);
+        }
+
+        var destinationKey = SqliteKey.FromPassphrase("test-only'destination");
+        var first = Path.Combine(root, "backup.db");
+        var newKey = SqliteKey.FromRawBytes(KeyB);
+        Task? rotation = null;
+        var progress = new Qavren.Edge.Sqlite.Tests.BackupProgress(_ => rotation ??= db.RekeyAsync(newKey, ct));
+        await db.BackupAsync(first, destinationKey, progress, ct).ConfigureAwait(true);
+        Assert.NotNull(rotation);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => rotation).ConfigureAwait(true);
+        await db.RekeyAsync(newKey, ct).ConfigureAwait(true);
+        await db.BackupAsync(Path.Combine(root, "next.db"), newKey, cancellationToken: ct).ConfigureAwait(true);
+        using var restored = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = first,
+            Mode = SqliteOpenMode.ReadOnly,
+            Pooling = false,
+            Password = destinationKey.ToConnectionStringPassword(),
+        }.ToString());
+        restored.Open();
+        Assert.Equal(600000, await restored.ScalarAsync<int>("SELECT length(x) FROM data", cancellationToken: ct)
+            .ConfigureAwait(true));
+    }
+
     private static readonly byte[] KeyA = [.. Enumerable.Range(1, 32).Select(i => (byte)i)];
     private static readonly byte[] KeyB = [.. Enumerable.Range(100, 32).Select(i => (byte)i)];
 

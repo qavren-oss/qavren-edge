@@ -17,6 +17,7 @@ public class ErrorCodeRangeTests
         Assert.Equal(3001, (int)EdgeErrorCode.MigrationFailed);
         Assert.Equal(3002, (int)EdgeErrorCode.MigrationVersionConflict);
         Assert.Equal(4001, (int)EdgeErrorCode.DatabaseKeyRejected);
+        Assert.Equal(4101, (int)EdgeErrorCode.DatabaseBackupFailed);
     }
 
     [Theory]

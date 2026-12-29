@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Qavren.Edge.Hosting;
 using Qavren.Edge.Ingestion.Internal;
+using Qavren.Edge.Onnx;
 using Qavren.Edge.Sqlite;
 using Qavren.Edge.Sqlite.Native;
 using Qavren.Edge.VectorData;
@@ -55,6 +56,9 @@ public sealed class IngestionTestHost : IDisposable
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IEdgePaths>(new FixedPaths(root));
+        // Mobile platform defaults use the app sandbox even when IEdgePaths is overridden.
+        // Keep model markers scoped to this test and its deliberate restarts.
+        services.AddSingleton<IEdgeModelPaths, DefaultEdgeModelPaths>();
 
         services.AddQavrenEdge(edge =>
         {

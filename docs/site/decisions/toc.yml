@@ -20,6 +20,8 @@
       href: ../../../embeddings/docs/adr/0007-mevd9001-experimental-surface.md
     - name: 8. Raise SP2's platform floors above SP1's — android 24.0, Apple 15.1
       href: ../../../embeddings/docs/adr/0008-raised-platform-floors.md
+    - name: 14. Fix the output width at generator registration
+      href: ../../../embeddings/docs/adr/0014-fixed-output-width.md
 - name: Ingestion
   items:
     - name: 9. PdfPig and the Apache-2.0 split

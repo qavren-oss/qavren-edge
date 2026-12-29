@@ -202,7 +202,7 @@ public static class IngestionDocumentStatus
 /// <param name="ChunksAdded">Chunks upserted.</param>
 /// <param name="ChunksRemoved">Chunks deleted.</param>
 /// <param name="ChunksUnchanged">Chunks found already present by hash.</param>
-/// <param name="ChunksRepaired">Chunks whose ordinal or offsets moved.</param>
+/// <param name="ChunksRepaired">Chunks whose ordinal, offsets or display provenance changed.</param>
 /// <param name="TokensEmbedded">Tokens this document cost.</param>
 /// <param name="Duration">Wall time.</param>
 /// <param name="Failure">The document-tier fault, or null.</param>
@@ -232,7 +232,7 @@ public sealed record IngestionDocumentResult(
 /// <param name="ChunksAdded">Chunks upserted.</param>
 /// <param name="ChunksRemoved">Chunks deleted.</param>
 /// <param name="ChunksUnchanged">Chunks already present by hash.</param>
-/// <param name="ChunksRepaired">Chunks whose ordinal or offsets moved.</param>
+/// <param name="ChunksRepaired">Chunks whose ordinal, offsets or display provenance changed.</param>
 /// <param name="TokensEmbedded">Tokens the run cost, as spec 9.5 defines them.</param>
 /// <param name="EmbedCalls">Spec 9.5 step a1 calls, exactly.</param>
 /// <param name="Duration">Wall time.</param>

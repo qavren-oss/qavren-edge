@@ -10,13 +10,13 @@ namespace Qavren.Edge.Ingestion.Internal;
 /// </summary>
 internal static class ChunkAssembly
 {
-    private static readonly Action<ILogger, string, int, int, Exception?> LogHeadingPathTruncated =
-        LoggerMessage.Define<string, int, int>(
+    private static readonly Action<ILogger, int, int, Exception?> LogHeadingPathTruncated =
+        LoggerMessage.Define<int, int>(
             LogLevel.Debug,
             new EventId(
                 EdgeIngestionEventIds.HeadingPathTruncated,
                 nameof(EdgeIngestionEventIds.HeadingPathTruncated)),
-            "Breadcrumb '{Breadcrumb}' costs {Tokens} tokens against a HeadingPathTokenBudget of {Budget}; truncated from the left.");
+            "Breadcrumb costs {Tokens} tokens against a HeadingPathTokenBudget of {Budget}; truncated from the left.");
 
     private static readonly Action<ILogger, string, int, int, Exception?> LogChunkTruncated =
         LoggerMessage.Define<string, int, int>(
@@ -33,7 +33,45 @@ internal static class ChunkAssembly
         ILogger logger, string chunkerId, int unitTokens, int budgetTokens) =>
         LogChunkTruncated(logger, chunkerId, unitTokens, budgetTokens, null);
 
-    /// <summary>A chunk whose stored text is the verbatim slice <c>text[start..end)</c>.</summary>
+    internal static void Validate(
+        string id, ChunkDraft draft, int ordinal, string text, ResolvedChunkOptions options, IChunkTokenizer tokenizer)
+    {
+        if (draft is null || string.IsNullOrWhiteSpace(draft.Text) || string.IsNullOrWhiteSpace(draft.EmbedText))
+        {
+            throw TokenWindow.Empty(id, 0, 0);
+        }
+
+        if (draft.Ordinal != ordinal || draft.CharStart < 0 || draft.CharEnd <= draft.CharStart
+            || draft.CharEnd > text.Length || char.IsLowSurrogate(text[draft.CharStart])
+            || char.IsHighSurrogate(text[draft.CharEnd - 1]) || draft.HeadingPath is null
+            || draft.Breadcrumb != IngestionColumns.RenderBreadcrumb(draft.HeadingPath)
+            || draft.TokenCount != tokenizer.CountTokens(draft.Text) || draft.TokenCount <= 0)
+        {
+            throw new EdgeChunkingException(EdgeErrorCode.IngestionOptionsInvalid,
+                "A custom chunker emitted inconsistent coordinates, provenance or token counts.")
+            { ChunkerId = id };
+        }
+
+        var limit = tokenizer.MaxSequenceLength - options.SpecialTokenOverhead - options.DocumentPrefixTokens;
+        var embedded = tokenizer.CountTokens(draft.EmbedText);
+        var heading = draft.Breadcrumb is null ? 0 : tokenizer.CountTokens(draft.Breadcrumb);
+        if (heading > options.HeadingPathTokenBudget)
+        {
+            throw TokenWindow.Over(id, heading, options.HeadingPathTokenBudget, draft.CharStart, draft.CharEnd);
+        }
+
+        if (embedded <= 0)
+        {
+            throw TokenWindow.Empty(id, draft.CharStart, draft.CharEnd);
+        }
+
+        if (embedded > limit || draft.TokenCount > options.MaxTokens)
+        {
+            throw TokenWindow.Over(id, embedded > limit ? embedded : draft.TokenCount,
+                embedded > limit ? limit : options.MaxTokens, draft.CharStart, draft.CharEnd);
+        }
+    }
+
     internal static ChunkDraft CreateSlice(
         string chunkerId,
         string text,
@@ -85,6 +123,16 @@ internal static class ChunkAssembly
             ? breadcrumb + "\n\n" + body
             : body;
 
+        if (breadcrumb is not null && options.PrependHeadingPath)
+        {
+            var limit = tokenizer.MaxSequenceLength - options.SpecialTokenOverhead - options.DocumentPrefixTokens;
+            var actual = tokenizer.CountTokens(embedText);
+            if (actual > limit)
+            {
+                throw TokenWindow.Over(chunkerId, actual, limit, start, end);
+            }
+        }
+
         return new ChunkDraft(
             ordinal, body, embedText, path, breadcrumb, start, end, tokenCount, kind, page);
     }
@@ -114,7 +162,7 @@ internal static class ChunkAssembly
             return path;
         }
 
-        LogHeadingPathTruncated(logger, rendered, cost, options.HeadingPathTokenBudget, null);
+        LogHeadingPathTruncated(logger, cost, options.HeadingPathTokenBudget, null);
 
         while (path.Count > 1 && cost > options.HeadingPathTokenBudget)
         {

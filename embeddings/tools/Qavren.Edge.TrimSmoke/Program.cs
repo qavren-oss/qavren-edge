@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Qavren.Edge.Embeddings.Onnx;
 using Qavren.Edge.Hosting;
 using Qavren.Edge.Ingestion;
+using Qavren.Edge.Ingestion.Rag;
 using Qavren.Edge.Onnx;
 using Qavren.Edge.Rag;
 using Qavren.Edge.Sqlite;
@@ -195,6 +196,7 @@ internal static class Program
                 o.MaxBatchSize = 4;
             });
             edge.AddVectorStore();
+            edge.AddIngestionRetriever(ChunksCollectionName);
 
             // SP3. UseChunkTokenizer is the ONNX-free construction path (spec 8.1): the same
             // de-duplicated tiny vocabulary, over Microsoft.ML.Tokenizers' BertTokenizer, from a
@@ -203,12 +205,18 @@ internal static class Program
             // startup-time checks, not first-document surprises.
             edge.UseChunkTokenizer(_ => EdgeTokenCounter.CreateWordPiece(
                 new MemoryStream(vocabulary, writable: false), ChunkSequenceLength, lowerCase: preset.LowerCase));
+            edge.AddCsvExtractor(hasHeader: true);
+            var profile = new ChunkModelProfile("trim-smoke-fixture", Dimensions, ChunkSequenceLength, "Mean")
+            { EmbeddingRevision = "hidden-states-v1" };
             edge.AddIngestion(IngestionMigrationVersion, o =>
             {
-                o.Model = new ChunkModelProfile("trim-smoke-fixture", Dimensions, ChunkSequenceLength, "Mean")
-                { EmbeddingRevision = "hidden-states-v1" };
+                o.Model = profile;
                 o.CollectionName = ChunksCollectionName;
-            });
+            }).AddIndexMigrations(IngestionMigrationVersion + 2);
+            edge.Services.AddKeyedSingleton("rebuild", (sp, _) => new IndexProfile(profile,
+                sp.GetRequiredService<IChunkTokenizer>(),
+                sp.GetRequiredService<IEmbeddingGenerator<string, Embedding<float>>>(),
+                _ => ValueTask.FromResult(sp.GetRequiredService<IEmbeddingModelProvisioner>().Plan().IsProvisioned)));
 #if QEDGE_TRIM_SATELLITES
             edge.AddPdfExtractor();
             edge.AddDocxExtractor();
@@ -329,20 +337,61 @@ internal static class Program
             //    in-memory string; OpenAsync is called twice (hash pass, extraction pass), so it
             //    hands out a fresh stream each time.
             var pipeline = provider.GetRequiredService<IIngestionPipeline>();
+            var csv = Encoding.UTF8.GetBytes("item,count\n\"part\nnumber\",2");
+            var csvSource = IngestionSource.Single(
+                "stock.csv", IngestionMediaTypes.PlainText,
+                _ => ValueTask.FromResult<Stream>(new MemoryStream(csv, writable: false)), "csv");
+            var csvRun = await pipeline.RunAsync(csvSource).ConfigureAwait(false);
+            if (Check(csvRun, "csv") is { } csvProblem)
+            {
+                return Fail($"CSV ingestion failed. {csvProblem}");
+            }
+
             var markdown = Encoding.UTF8.GetBytes(MarkdownDocument);
-            var markdownRun = await pipeline.RunAsync(
-                IngestionSource.Single(
+            var markdownSource = IngestionSource.Single(
                     MarkdownDocumentId,
                     IngestionMediaTypes.Markdown,
                     _ => new ValueTask<Stream>(new MemoryStream(markdown, writable: false)),
                     MarkdownSourceId,
-                    sizeBytes: markdown.Length)).ConfigureAwait(false);
+                    sizeBytes: markdown.Length);
+            var markdownRun = await pipeline.RunAsync(markdownSource).ConfigureAwait(false);
 
             Log($"[7/10] ingest  {Describe(markdownRun)}");
 
             if (Check(markdownRun, "markdown") is { } markdownProblem)
             {
                 return Fail($"the Markdown run: {markdownProblem}");
+            }
+
+            var index = provider.GetRequiredService<IngestionIndex>();
+            var published = await index.RebuildAsync(new IndexRebuild("rebuild", [csvSource, markdownSource],
+                [new("trimmed console", MarkdownSourceId, MarkdownDocumentId)])).ConfigureAwait(false);
+            using (var snapshot = await index.OpenAsync().ConfigureAwait(false))
+            {
+                if (snapshot.Generation.Id != published.Id)
+                {
+                    return Fail($"missing published generation for {ChunksCollectionName}");
+                }
+            }
+
+            await index.RollbackAsync(published.Id).ConfigureAwait(false);
+            await index.DiscardAsync(published.Id).ConfigureAwait(false);
+
+            var backup = await provider.GetRequiredService<IEdgeDatabase>()
+                .BackupAsync(Path.Combine(root, "verified.db")).ConfigureAwait(false);
+            if (!backup.Verified || backup.SizeBytes == 0)
+            {
+                return Fail($"SQLite backup verification failed ({backup.SizeBytes} bytes).");
+            }
+
+            var retriever = provider.GetRequiredService<IEdgeRetriever>();
+            var document = new ScopedDocument(MarkdownSourceId, MarkdownDocumentId);
+            var selected = await retriever.RetrieveAsync("trimmed console",
+                new RetrievalRequest { Scope = new(documents: [document]), Keywords = ["console"] },
+                CancellationToken.None).ConfigureAwait(false);
+            if (selected.Count == 0 || selected.Any(hit => hit.Document != document))
+            {
+                return Fail($"scoped ingestion retrieval returned {selected.Count} missing or unrelated chunks");
             }
 
             // 6. Read one chunk back THROUGH the dynamic collection - the same definition
@@ -354,6 +403,18 @@ internal static class Program
             using (chunks)
             {
                 var query = await generator.GenerateAsync(["trimmed console"]).ConfigureAwait(false);
+                var explained = await chunks.HybridSearchWithExplanationAsync(
+                    query[0].Vector, ["console"], 1,
+                    new MEVD.HybridSearchOptions<Dictionary<string, object?>>
+                    {
+                        AdditionalProperty = row => row[IngestionColumns.Text],
+                    }).SingleAsync().ConfigureAwait(false);
+                if (explained.Vector.Rank is null || explained.Result.Score is not { } score ||
+                    Math.Abs(score - explained.Vector.Contribution - explained.Keyword.Contribution) > 1e-12)
+                {
+                    return Fail($"invalid RRF explanation for {ChunksCollectionName}");
+                }
+
                 var chunkHits = new List<MEVD.VectorSearchResult<Dictionary<string, object?>>>();
                 await foreach (var hit in chunks.SearchAsync(query[0].Vector, top: 8).ConfigureAwait(false))
                 {
@@ -425,13 +486,7 @@ internal static class Program
 #endif
         }
 
-        // 8. The RAG recipe, with no model, no natives and no weights. DelegateRetriever over an
-        //    in-memory list and ExtractiveChatClient as the leaf, deliberately: VectorStoreRetriever
-        //    carries [RequiresDynamicCode] and [RequiresUnreferencedCode] because MEVD reflects over
-        //    TRecord, so publishing THAT would prove only that the analyzer works. What this segment
-        //    publishes is RagChatClient, RagPrompts.Format, RagCitations.Build and
-        //    ExtractiveChatClient - pure managed code, and therefore the whole recipe apart from the
-        //    retriever a consumer chooses.
+        // 8. Also exercise the standalone RAG path over an in-memory corpus.
         var rag = await RunRagAsync().ConfigureAwait(false);
         if (rag != 0)
         {
@@ -453,7 +508,8 @@ internal static class Program
         using var client = new ChatClientBuilder(floor)
             .UseRag(new DelegateRetriever(
                 "trim-smoke-memory",
-                (_, _, _) => Task.FromResult<IEnumerable<RagSource>>(RagCorpus())))
+                (_, _, _) => Task.FromResult<IEnumerable<RagSource>>(RagCorpus())),
+                options => options.AttachEvidenceToResponse = true)
             .Build();
 
         var response = await client
@@ -464,6 +520,15 @@ internal static class Program
         if (string.IsNullOrWhiteSpace(answer))
         {
             return Fail($"the RAG pipeline answered '{answer}' for '{RagQuestion}'.");
+        }
+
+        if (response.GetEvidence() is not
+            {
+                ContextAttached: true, CitationStatus: RagCitationStatus.Resolved,
+                Verification: RagVerificationStatus.NotRun
+            })
+        {
+            return Fail($"missing or incorrect RAG evidence for {RagQuestion}");
         }
 
         var citations = Citations(response);

@@ -251,6 +251,9 @@ jobs:
       - name: Ingestion Onnx tests
         run: dotnet run --project ingestion/tests/Qavren.Edge.Ingestion.Onnx.Tests/Qavren.Edge.Ingestion.Onnx.Tests.csproj -c Release -p:TargetFrameworks=net10.0
 
+      - name: Ingestion RAG tests
+        run: dotnet run --project ingestion/tests/Qavren.Edge.Ingestion.Rag.Tests/Qavren.Edge.Ingestion.Rag.Tests.csproj -c Release -p:TargetFrameworks=net10.0
+
       - name: Ingestion MEDI tests
         run: dotnet run --project ingestion/tests/Qavren.Edge.Ingestion.DataIngestion.Tests/Qavren.Edge.Ingestion.DataIngestion.Tests.csproj -c Release -p:TargetFrameworks=net10.0
 

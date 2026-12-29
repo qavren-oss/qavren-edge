@@ -61,10 +61,11 @@ public class SourceChannelTests
     }
 
     [Fact]
-    public void TheThreePropertyKeysAreTheDocumentedLiterals()
+    public void PropertyKeysAreTheDocumentedLiterals()
     {
         Assert.Equal("qavren.edge.rag.sources", RagCitations.SourcesPropertyKey);
         Assert.Equal("qavren.edge.rag.grounded", RagCitations.GroundedPropertyKey);
+        Assert.Equal("qavren.edge.rag.evidence", RagCitations.EvidencePropertyKey);
         Assert.Equal("qavren.edge.rag.context", RagCitations.ContextMessagePropertyKey);
     }
 }

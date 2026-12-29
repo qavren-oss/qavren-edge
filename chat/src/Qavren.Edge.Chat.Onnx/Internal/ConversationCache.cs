@@ -1,7 +1,7 @@
 namespace Qavren.Edge.Chat.Internal;
 
 /// <summary>
-/// ONE cached generator per client, keyed by conversation id, so a follow-up turn skips prefill.
+/// ONE cached generator per client, keyed by conversation id, so a matching follow-up can reuse the prefix.
 /// </summary>
 /// <remarks>
 /// <para>

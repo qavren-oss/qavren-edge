@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Linq.Expressions;
 using Qavren.Edge.Rag.Internal;
@@ -57,6 +56,12 @@ public sealed class VectorStoreRetrieverOptions<TRecord>
 
     /// <summary>Server-side filter. Null, the default, makes the whole collection a candidate.</summary>
     public Expression<Func<TRecord, bool>>? Filter { get; set; }
+
+    /// <summary>Maps a request scope to a store predicate. Always combined with Filter.</summary>
+    public Func<RetrievalScope, Expression<Func<TRecord, bool>>>? ScopeFilter { get; set; }
+
+    /// <summary>Full-text field for collections with more than one searchable field.</summary>
+    public Expression<Func<TRecord, object?>>? KeywordProperty { get; set; }
 }
 
 /// <summary>
@@ -77,8 +82,6 @@ public sealed class VectorStoreRetriever<TKey, TRecord> : IEdgeRetriever, IVecto
     where TKey : notnull
     where TRecord : class
 {
-    private const string TrimMessage = "MEVD reflects over TRecord to build a collection model.";
-
     private readonly MEVD.VectorStoreCollection<TKey, TRecord> _collection;
     private readonly Func<TRecord, RagSource> _project;
 
@@ -108,8 +111,6 @@ public sealed class VectorStoreRetriever<TKey, TRecord> : IEdgeRetriever, IVecto
     /// </para>
     /// </param>
     /// <param name="configure">Configures the retriever options.</param>
-    [RequiresDynamicCode(TrimMessage)]
-    [RequiresUnreferencedCode(TrimMessage)]
     public VectorStoreRetriever(
         MEVD.VectorStoreCollection<TKey, TRecord> collection,
         Func<TRecord, RagSource> project,
@@ -126,6 +127,9 @@ public sealed class VectorStoreRetriever<TKey, TRecord> : IEdgeRetriever, IVecto
 
     /// <inheritdoc />
     public string Name => _collection.Name;
+
+    /// <inheritdoc />
+    public bool SupportsScope => Options.ScopeFilter is not null;
 
     /// <summary>The MEVD collection name, for <c>EdgeRagException.CollectionName</c> and diagnostics.</summary>
     public string CollectionName => _collection.Name;
@@ -150,6 +154,28 @@ public sealed class VectorStoreRetriever<TKey, TRecord> : IEdgeRetriever, IVecto
         ArgumentNullException.ThrowIfNull(request);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(request.Top);
         ArgumentOutOfRangeException.ThrowIfNegative(request.Skip);
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var filter = Options.Filter;
+        if (request.Scope is { } scope)
+        {
+            if (scope.IsEmpty)
+            {
+                return [];
+            }
+
+            var restriction = Options.ScopeFilter?.Invoke(scope) ?? throw RetrievalScope.Invalid();
+            if (filter is null)
+            {
+                filter = restriction;
+            }
+            else
+            {
+                var parameter = filter.Parameters[0];
+                var body = new ReplaceParameter(restriction.Parameters[0], parameter).Visit(restriction.Body);
+                filter = Expression.Lambda<Func<TRecord, bool>>(Expression.AndAlso(filter.Body, body), parameter);
+            }
+        }
 
         var candidates = (long)request.Top + request.Skip;
         if (candidates > Options.MaxCandidates)
@@ -203,8 +229,9 @@ public sealed class VectorStoreRetriever<TKey, TRecord> : IEdgeRetriever, IVecto
         {
             var options = new MEVD.HybridSearchOptions<TRecord>
             {
+                AdditionalProperty = Options.KeywordProperty,
                 Skip = request.Skip,
-                Filter = Options.Filter,
+                Filter = filter,
                 ScoreThreshold = threshold,
             };
 
@@ -220,7 +247,7 @@ public sealed class VectorStoreRetriever<TKey, TRecord> : IEdgeRetriever, IVecto
             var options = new MEVD.VectorSearchOptions<TRecord>
             {
                 Skip = request.Skip,
-                Filter = Options.Filter,
+                Filter = filter,
                 ScoreThreshold = threshold,
             };
 
@@ -233,6 +260,11 @@ public sealed class VectorStoreRetriever<TKey, TRecord> : IEdgeRetriever, IVecto
         }
 
         return sources;
+    }
+
+    private sealed class ReplaceParameter(ParameterExpression from, ParameterExpression to) : ExpressionVisitor
+    {
+        protected override Expression VisitParameter(ParameterExpression node) => node == from ? to : node;
     }
 
     private static List<string> Materialise(IReadOnlyCollection<string>? keywords)

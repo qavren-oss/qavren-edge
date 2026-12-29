@@ -102,6 +102,12 @@ public class NoReadAllBytesTests
 
     private static string? LocateIngestionSrc([CallerFilePath] string callerFilePath = "")
     {
+        // A simulator can see the build host's path but block opening its source tree.
+        if (Platforms.DeviceFactAttribute.IsDeviceLane)
+        {
+            return null;
+        }
+
         var directory = Path.GetDirectoryName(callerFilePath);
         while (!string.IsNullOrEmpty(directory))
         {

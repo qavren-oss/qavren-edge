@@ -6,10 +6,7 @@ namespace Qavren.Edge.Ingestion.Internal;
 
 /// <summary>
 /// Resolves a chunker id plus a media type to one <see cref="IChunker"/> (spec 8.2).
-/// <see cref="ChunkerIds.Auto"/> selects <see cref="MarkdownHeadingChunker"/> for
-/// <c>text/markdown</c> and <see cref="PlainChunker"/> otherwise; an explicit id is honoured
-/// verbatim, and a structure-aware chunker asked to handle a media type it cannot parse falls back
-/// with event 922 rather than silently mis-parsing it.
+/// Auto recognizes Markdown and DOCX headings and CSV rows. Inapplicable heading routes fall back with event 922.
 /// </summary>
 internal static class ChunkerFactory
 {
@@ -23,8 +20,10 @@ internal static class ChunkerFactory
     {
         var log = logger ?? NullLogger.Instance;
         var id = string.IsNullOrWhiteSpace(chunkerId) ? ChunkerIds.Auto : chunkerId;
+        // A null type asks for the explicit implementation at startup, before any item is selected.
         var isMarkdown = string.Equals(mediaType, IngestionMediaTypes.Markdown, StringComparison.OrdinalIgnoreCase);
-
+        var isDocx = string.Equals(mediaType, IngestionMediaTypes.Docx, StringComparison.OrdinalIgnoreCase);
+        var isCsv = string.Equals(mediaType, IngestionMediaTypes.Csv, StringComparison.OrdinalIgnoreCase);
         switch (id)
         {
             case ChunkerIds.Plain:
@@ -33,22 +32,23 @@ internal static class ChunkerFactory
             case ChunkerIds.TokenWindow:
                 return new TokenWindowChunker(log);
 
-            case ChunkerIds.MarkdownHeading:
-                if (!isMarkdown)
-                {
-                    LogChunkerFellBack(log, ChunkerIds.MarkdownHeading, mediaType ?? string.Empty, ChunkerIds.Plain, null);
-                    return new PlainChunker(log);
-                }
-
+            case ChunkerIds.Auto when isMarkdown:
+            case ChunkerIds.MarkdownHeading when isMarkdown || mediaType is null:
                 return new MarkdownHeadingChunker(log);
 
-            case ChunkerIds.Auto:
-                if (isMarkdown)
-                {
-                    return new MarkdownHeadingChunker(log);
-                }
+            case ChunkerIds.Auto when isDocx:
+            case ChunkerIds.DocxHeading when isDocx || mediaType is null:
+                return new MarkdownHeadingChunker(log, docx: true);
 
-                LogChunkerFellBack(log, ChunkerIds.Auto, mediaType ?? string.Empty, ChunkerIds.Plain, null);
+            case ChunkerIds.Auto when isCsv:
+            case ChunkerIds.CsvRecord when isCsv || mediaType is null:
+                return new CsvRecordChunker();
+
+            case ChunkerIds.Auto:
+            case ChunkerIds.CsvRecord:
+            case ChunkerIds.MarkdownHeading:
+            case ChunkerIds.DocxHeading:
+                LogChunkerFellBack(log, id, mediaType ?? string.Empty, ChunkerIds.Plain, null);
                 return new PlainChunker(log);
 
             default:
@@ -56,10 +56,10 @@ internal static class ChunkerFactory
                     EdgeErrorCode.IngestionOptionsInvalid,
                     string.Format(
                         CultureInfo.InvariantCulture,
-                        "'{0}' is not a known chunker id. Use one of ChunkerIds.Auto, .Plain, .MarkdownHeading, .TokenWindow.",
+                        "'{0}' is not a known chunker id. Use a built-in ID or register it with AddChunker.",
                         id))
                 {
-                    Remediation = "Set IngestionOptions.ChunkerId to one of the four ChunkerIds constants.",
+                    Remediation = "Set IngestionOptions.ChunkerId to a registered ID.",
                 };
         }
     }

@@ -41,6 +41,55 @@ public class RagChatClientStreamingTests
         return builder.ToString();
     }
 
+    [Theory]
+    [InlineData("plain", true, 0, 0)]
+    [InlineData("A [1], B [9]", true, 1, 1)]
+    [InlineData("[1] [1] [9]", true, 1, 2)]
+    [InlineData("[1]", false, 0, 0)]
+    public async Task Legacy_source_suppression_keeps_text_and_citation_spans(
+        string answer, bool emit, int annotations, int regions)
+    {
+        using var inner = new FakeChatClient(answer);
+        using var client = new RagChatClient(inner, new FakeRetriever(TestCorpus.Two()),
+            new() { AttachSourcesToResponse = false, EmitCitations = emit });
+        var updates = await DrainAsync(client);
+        Assert.Equal(2, updates.Count);
+        Assert.Equal(answer, Accumulate(updates));
+        Assert.All(updates, u => Assert.Null(u.AdditionalProperties));
+        var citations = updates[^1].Contents.SelectMany(c => c.Annotations ?? []).OfType<CitationAnnotation>().ToList();
+        Assert.Equal(annotations, citations.Count);
+        Assert.Equal(regions, citations.Sum(c => c.AnnotatedRegions!.Count));
+        Assert.All(citations, c => Assert.Equal(TestCorpus.FirstText, c.Snippet));
+    }
+
+    [Fact]
+    public async Task Legacy_empty_stream_is_empty_and_cancellation_does_not_flush_the_pending_update()
+    {
+        using var inner = new FakeChatClient { Updates = [] };
+        using var client = new RagChatClient(inner, new FakeRetriever(TestCorpus.Two()));
+        Assert.Empty(await DrainAsync(client));
+
+        static IEnumerable<ChatResponseUpdate> Cancel()
+        {
+            yield return new(ChatRole.Assistant, "partial");
+            throw new OperationCanceledException();
+        }
+
+        using var cancelled = new FakeChatClient { Updates = Cancel() };
+        using var interrupted = new RagChatClient(cancelled, new FakeRetriever(TestCorpus.Two()));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => DrainAsync(interrupted));
+    }
+
+    [Fact]
+    public async Task Legacy_budget_exhaustion_throws_before_calling_the_model()
+    {
+        using var inner = new FakeChatClient("unused");
+        using var client = new RagChatClient(inner, new FakeRetriever(TestCorpus.Two()), new() { MaxContextTokens = 0 });
+        var error = await Assert.ThrowsAsync<EdgeRagException>(() => DrainAsync(client));
+        Assert.Equal(EdgeErrorCode.RagContextBudgetTooSmall, error.Code);
+        Assert.Equal(0, inner.CallCount);
+    }
+
     [Fact]
     public async Task EveryInnerUpdateIsForwardedVerbatimAndTheAnswerIsTheConcatenation()
     {

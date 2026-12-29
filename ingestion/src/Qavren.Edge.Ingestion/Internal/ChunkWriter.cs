@@ -353,7 +353,12 @@ internal sealed class ChunkWriter(
                    UPDATE "{dataTable}"
                    SET "{IngestionColumns.Ordinal}" = $o,
                        "{IngestionColumns.CharStart}" = $s,
-                       "{IngestionColumns.CharEnd}" = $e
+                       "{IngestionColumns.CharEnd}" = $e,
+                       "{IngestionColumns.HeadingPath}" = $h,
+                       "{IngestionColumns.Page}" = $p,
+                       "{IngestionColumns.BlockKind}" = $b,
+                       "{IngestionColumns.Text}" = $text,
+                       "{IngestionColumns.TokenCount}" = $tokens
                    WHERE "{IngestionColumns.Key}" = $k
                    """;
 
@@ -370,6 +375,11 @@ internal sealed class ChunkWriter(
                             new SqliteParameter("$o", chunk.Draft.Ordinal),
                             new SqliteParameter("$s", chunk.Draft.CharStart),
                             new SqliteParameter("$e", chunk.Draft.CharEnd),
+                            new SqliteParameter("$h", chunk.Draft.Breadcrumb ?? string.Empty),
+                            new SqliteParameter("$p", chunk.Draft.Page),
+                            new SqliteParameter("$b", chunk.Draft.Kind.ToString()),
+                            new SqliteParameter("$text", chunk.Draft.Text),
+                            new SqliteParameter("$tokens", chunk.Draft.TokenCount),
                             new SqliteParameter("$k", chunk.Key),
                         ],
                         ct).ConfigureAwait(false);

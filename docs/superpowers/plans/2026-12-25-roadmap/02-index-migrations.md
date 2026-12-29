@@ -22,23 +22,44 @@
 
 ## B1. Prepare an isolated generation
 
-- [ ] After [01](01-embedding-consent.md) and [03](03-scoped-retrieval.md), add an opt-in migration coordinator beside `IngestionPipeline`. Its plan lists source inventory, target identity, model availability, document count, estimated vector and text storage, index and WAL headroom and free space. Recheck space during staging. Refuse a rebuild if source data is unavailable or headroom is inadequate.
-- [ ] Add a versioned migration for the generation registry through `IngestionEdgeBuilderExtensions`. Use an explicit application-assigned version beyond the existing pair. Persist a unique generation ID, logical and physical names, profile identity, state, expected predecessor and source checkpoints. Enforce one active generation per logical collection. Use validated generated identifiers and the same `IngestionSchema` and VectorData DDL builders as ordinary creation.
-- [ ] Define the durable transitions as `Building → Validating → Active → Retired`. A paused build retains its last committed source checkpoint. A validation failure returns it to Building with the failed items still pending. An abandoned build can be cleaned up after confirming that no active or rollback pointer refers to it. Persist the source cursor only after the corresponding writes are durable.
-- [ ] Resolve each read once to a snapshot containing physical collection, schema and matching keyed query generator. Hold the snapshot through enumeration. Update the ingestion adapter and sample instead of capturing a physical handle at registration. A missing old generator yields an explicit unavailable result. Preserve independent low-level VectorData APIs.
-- [ ] Serialize writers for the logical collection during migration. Initially refuse concurrent incremental updates, deletion and pruning with a retryable status. Require a stable source snapshot or detect source changes before publication and restage affected documents. Reuse the runner, keyed by staging generation so checkpoints, pruning and donor lookup cannot affect the active one.
-- [ ] Resume only when the target identity, source inventory and schema still match. Restart after interruption at each write boundary. On mismatch leave the old generation active and require explicit abandonment of the obsolete staging generation.
+- [x] After [01](01-embedding-consent.md) and [03](03-scoped-retrieval.md), add an opt-in migration coordinator beside `IngestionPipeline`. Its plan lists source inventory, target identity, model availability, document count, estimated vector and text storage, index and WAL headroom and free space. Recheck space during staging. Refuse a rebuild if source data is unavailable or headroom is inadequate.
+- [x] Add a versioned migration for the generation registry through `IngestionEdgeBuilderExtensions`. Use an explicit application-assigned version beyond the existing pair. Persist a unique generation ID, logical and physical names, profile identity, state, expected predecessor and source checkpoints. Enforce one active generation per logical collection. Use validated generated identifiers and the same `IngestionSchema` and VectorData DDL builders as ordinary creation.
+- [x] Define the durable transitions as `Building → Validating → Active → Retired`. A paused build retains its last committed source checkpoint. A validation failure returns it to Building with the failed items still pending. An abandoned build can be cleaned up after confirming that no active or rollback pointer refers to it. Persist the source cursor only after the corresponding writes are durable.
+- [x] Resolve each read once to a snapshot containing physical collection, schema and matching keyed query generator. Hold the snapshot through enumeration. Update the ingestion adapter and sample instead of capturing a physical handle at registration. A missing old generator yields an explicit unavailable result. Preserve independent low-level VectorData APIs.
+- [x] Serialize writers for the logical collection during migration. Initially refuse concurrent incremental updates, deletion and pruning with a retryable status. Require a stable source snapshot or detect source changes before publication and restage affected documents. Reuse the runner, keyed by staging generation so checkpoints, pruning and donor lookup cannot affect the active one.
+- [x] Resume only when the target identity, source inventory and schema still match. Restart after interruption at each write boundary. On mismatch leave the old generation active and require explicit abandonment of the obsolete staging generation.
 
 ## B2. Validate, publish and recover
 
-- [ ] Check every expected source, failed and stale counts, expected chunk keys, dimensions, data-to-vector row correspondence, FTS consistency and known query hits. A completed run with failed documents cannot pass. Handle empty, unsupported and intentionally removed documents explicitly.
-- [ ] Under one SQLite write transaction compare the expected predecessor, mark it retired, activate the validated target and persist the new pointer. Check affected rows. Cancellation before commit rolls back. After commit report the committed generation even if cancellation arrives. Reopen and resolve exclusively from durable state.
-- [ ] Retain the previous generation and model for rollback. Prevent cleanup while a reader still holds a snapshot. If cross-process readers cannot be tracked, restrict cleanup to exclusive maintenance. Allow rollback only while intervening writes can be preserved, otherwise require rebuilding from current sources. Reclaim abandoned tables and model files only after verifying ownership and references.
+- [x] Check every expected source, failed and stale counts, expected chunk keys, dimensions, data-to-vector row correspondence, FTS consistency and known query hits. A completed run with failed documents cannot pass. Handle empty, unsupported and intentionally removed documents explicitly.
+- [x] Under one SQLite write transaction compare the expected predecessor, mark it retired, activate the validated target and persist the new pointer. Check affected rows. Cancellation before commit rolls back. After commit report the committed generation even if cancellation arrives. Reopen and resolve exclusively from durable state.
+- [x] Retain the previous generation and model for rollback. Prevent cleanup while a reader still holds a snapshot. If cross-process readers cannot be tracked, restrict cleanup to exclusive maintenance. Allow rollback only while intervening writes can be preserved, otherwise require rebuilding from current sources. Reclaim abandoned tables and model files only after verifying ownership and references.
+
+### Implementation and limits
+
+`IngestionIndex` uses the unique active registry row as the durable pointer.
+The original collection is migration-owned. Generated collections are named
+`qgi_` plus a validated GUID. The shared state tables already key rows by
+collection. A source cursor advances after the runner commits its checkpoints.
+Failed validation resets the cursor, preserving successful document checkpoints.
+The registry records both expected DDL and the actual SQLite schema digest.
+
+The app supplies an immutable snapshot and explicitly identifies removals.
+Local file-sharing locks serialize managed writers per database and prevent
+exclusive cleanup during a read. All processes must honor that contract.
+Model files remain application-owned. The coordinator never removes them.
+The shared ONNX store purges sibling revisions on provisioning. Applications
+need independent copies when reusing a model ID.
+See [host evidence and open checks](STATUS.md#plan-02b--generation-cutover).
 
 ## Fault matrix
 
-- [ ] Inject interruption before and after each checkpoint, validation and pointer commit. Exercise low disk, stale source, bad digest, conflicting writer, failed extraction, missing query model and process restart.
-- [ ] Hold a slow search open across cutover while issuing new vector and hybrid searches. Every read must return exclusively A or B with its matching generator. Repeat across widths and with encrypted SQLite. Check rollback and cleanup with a retained reader.
+- [x] Inject interruption before and after each checkpoint, validation and pointer commit. Exercise low disk, stale source, bad digest, conflicting writer, failed extraction, missing query model and process restart.
+- [x] Hold a slow search open across cutover while issuing new vector and hybrid searches. Every read must return exclusively A or B with its matching generator. Repeat across widths and with encrypted SQLite. Check rollback and cleanup with a retained reader.
+
+These checks cover host registry transactions, source checkpoints, process
+restart and disk headroom refusal. Physical storage exhaustion and mobile
+filesystem locking remain unverified. See the fault results in STATUS.md.
 
 ## Verification
 

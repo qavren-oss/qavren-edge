@@ -20,7 +20,7 @@ dotnet add package Qavren.Edge.Maui     # MAUI lifecycle bridge and app paths
 ```
 
 Then add what you use: `Qavren.Edge.Embeddings.Onnx`, `Qavren.Edge.VectorData`,
-`Qavren.Edge.Ingestion` (with `.Onnx`, `.Pdf`, `.OpenXml`, `.DataIngestion`), `Qavren.Edge.Chat.Onnx`,
+`Qavren.Edge.Ingestion` (with `.Onnx`, `.Pdf`, `.OpenXml`, `.Rag`, `.DataIngestion`), `Qavren.Edge.Chat.Onnx`,
 `Qavren.Edge.Rag`. Every package is MIT except that `Qavren.Edge.Ingestion.Pdf`
 depends on PdfPig (Apache-2.0), which is why PDF support is a separate package.
 `Qavren.Edge.Ingestion.DataIngestion` is prerelease only regardless of the
@@ -44,7 +44,7 @@ suite's own version — add it with `--prerelease`.
 ## Supported platforms
 
 Managed-only packages (`Qavren.Edge.Core`, `Qavren.Edge.Sqlite`, `Qavren.Edge.VectorData`,
-`Qavren.Edge.Ingestion` with external generators, and `Qavren.Edge.Rag`) target `net10.0`.
+`Qavren.Edge.Ingestion` with external generators, `Qavren.Edge.Ingestion.Rag` and `Qavren.Edge.Rag`) target `net10.0`.
 Platform minimums come from the native libraries your app adopts:
 
 | Adopting | Android | iOS / Mac Catalyst | Desktop .NET 10 RIDs |

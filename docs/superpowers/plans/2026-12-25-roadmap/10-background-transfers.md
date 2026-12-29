@@ -4,9 +4,84 @@
 
 ## 1. Decide whether an adapter is justified
 
-- [ ] Read [the current transfer exclusions](../../../../chat/README.md) and inventory the shared `IOnnxModelStore`, `HttpOnnxModelSource`, `OnnxModelLayout.Paths.cs` and `ChatModelProvisioner`. Benchmark foreground resume under repeated suspension with one embedding and one chat manifest. Record completed bytes, repeated bytes, completion time and user interventions.
+- [x] Read [the current transfer exclusions](../../../../chat/README.md#foreground-transfer-and-retry) and inventory the shared `IOnnxModelStore`, `HttpOnnxModelSource`, `OnnxModelLayout.Paths.cs` and `ChatModelProvisioner`.
+- [x] Measure foreground cancellation and retry on the host with both pinned manifests, using both HTTP 206 and HTTP 200 on resume. Verify the final files and offline reopen.
+- [x] Benchmark foreground resume on Android under repeated suspension with one embedding and one chat manifest. Record completed bytes, repeated bytes, completion time and user interventions.
+- [ ] Physical iOS behavior remains unverified. No physical iOS device is available. Keep this separate from the simulator evidence.
 - [ ] Prototype one platform at a time in the app. Compare an Android OS-managed downloader or scheduled worker against a background URL session on Apple platforms. Recheck current platform documentation, minimum supported versions, transfer destinations, app relaunch callbacks, network constraints and authentication before choosing an API. Record differences for suspension, process eviction, user force-stop and reboot. Promise only behavior demonstrated on a physical device.
 - [ ] Stop after the prototype if the OS mechanism cannot protect private files, enforce the requested network policy or support the required authentication. Document the existing foreground alternative. Write an ADR before adding a supported package.
+
+### Feasibility record, 2026-12-27
+
+**Hold at section 1.** The initial measurements were host-only. See the
+[Pixel follow-up](#pixel-follow-up) for the Android evidence. Keep the
+existing foreground path. No adapter, scheduler dependency or package has been added.
+
+#### Current behavior
+
+- `EmbeddingModelProvisioner` supplies the approved manifest to the store.
+  `ChatModelProvisioner` checks bundle space and calls the application's
+  transfer policy before `EnsureAsync`. Its API accepts no approved plan.
+  Do not assume it can bind a delayed callback to the earlier approval.
+- `OnnxModelStore` serializes by model ID within a store instance. This gate
+  cannot coordinate independent processes. `OnnxModelLayout.Paths.cs` uses
+  the graph digest prefix for the directory and a sibling `.part` file.
+  Two different bundles can share a graph. Match every manifest file.
+- `HttpOnnxModelSource` adopts verified completed files and requests the
+  remaining range for a partial file. The ETag lives only within the call.
+  HTTP 200 replaces a partial file and 416 discards it before retry.
+  A full-size partial can finish verification locally. Only after success
+  does the store publish `.qavren-model.json`.
+- The sample cancels embedding work on page exit. Chat checks for Wi-Fi
+  at admission. Its Cancel button only affects generation.
+  Neither path binds the actual connection to a network for its lifetime.
+
+#### Host evidence
+
+[Replay procedure and results](../../../site/benchmarks.md#foreground-transfer-replay).
+At `f9b1535` plus working tree the replay used MiniLM
+`1110a243fdf4706b3f48f1d95db1a4f5529b4d41` and Qwen3
+`c1d7bbbbb20630eef24c00d8ad18250bd57b232c`. Two explicit retries completed
+each interrupted transfer. The 206 path repeated zero bytes. Ignored ranges
+repeated the equivalent of the entire largest file in each bundle.
+The amount quoted by `Plan()` therefore cannot enforce a hard data cap.
+Elapsed times exclude user delays and network transport.
+
+#### Platform checks before a prototype
+
+These are platform contracts. Device results for every row remain open.
+
+| Candidate | Constraints and remaining checks |
+| --- | --- |
+| Android [user-initiated data transfer job](https://developer.android.com/develop/background-work/background-tasks/uidt) | API 34+, sample minimum 24. Schedule from visible user action with permission, network constraints and notification. A worker could reuse the existing private store and reacquire authorization. Check the [assigned network](https://developer.android.com/reference/android/app/job/JobParameters#getNetwork()) at execution and on changes. Requested constraints can be relaxed. Task Manager Stop can kill the process without a stop callback. Test eviction, Settings force-stop and reboot separately. |
+| Android [DownloadManager](https://developer.android.com/reference/android/app/DownloadManager.Request) and [long-running workers](https://developer.android.com/develop/background-work/background-tasks/persistent/how-to/long-running) | The downloader exposes external destinations and request headers. Neither establishes the required internal staging and credential lifecycle. Long-running workers require the appropriate foreground service type on recent targets and can consume Android 16 job quota. Keep foreground retry below API 34 pending evidence. |
+| iOS [background URL session](https://developer.apple.com/documentation/foundation/urlsessionconfiguration/background(withidentifier:)) | Available since iOS 8, sample minimum 15.4. The system can transfer during suspension and reconnect after eviction using the same identifier. User force-quit cancels transfers and prevents automatic relaunch. Test reboot separately. |
+| iOS [download delegate](https://developer.apple.com/documentation/foundation/downloading-files-in-the-background) | Move the temporary file into private staging before the callback returns. Restore the session on relaunch and complete the app delegate event handler after delivery. Verify [cellular](https://developer.apple.com/documentation/foundation/urlsessionconfiguration/allowscellularaccess), [expensive](https://developer.apple.com/documentation/foundation/urlsessionconfiguration/allowsexpensivenetworkaccess) and [constrained](https://developer.apple.com/documentation/foundation/urlsessionconfiguration/allowsconstrainednetworkaccess) policies separately. Background redirects are automatic. Require evidence for authenticated redirects, token expiry and private file protection before accepting this path. |
+
+On each device, use a fresh test installation and a controlled endpoint
+serving the pinned files. Log the response status, requested range, bytes
+actually sent, elapsed time including suspension, explicit approvals and
+manual retries. Compare an uninterrupted run with two suspensions near
+25% and 75% of the largest file. Record observed offsets even if the OS
+lets the transfer continue. Check the final digests, readiness and offline
+reopen. Keep URLs, headers, paths and credentials out of reports.
+
+### Pixel follow-up
+
+The [Pixel 10 Pro XL results](../../../site/benchmarks.md#pixel-foreground-transfers)
+separate two Home cycles per model from two confirmed process freezes.
+Both bundles resumed in the same process. No duplicate bytes, manual
+retries or early readiness were observed. Qwen3 took 73,220 ms with
+freezes and 64,967 ms uninterrupted. MiniLM took 59,980 and 59,919 ms.
+
+A separate [force-stop test](../../../site/benchmarks.md#force-stop-and-explicit-retry)
+used two explicit relaunches per model. All four HTTP 206 offsets and
+new plan estimates matched retained files. Server body writes exceeded
+bundle sizes by 2,031,616 bytes for MiniLM and 38,846,464 for Qwen3.
+
+Keep foreground retry. Short pauses on this setup did not require a
+scheduler. Longer suspension, network constraints, OS eviction, reboot
+and iOS remain unresolved. No OS-managed job ran.
 
 ## 2. Define ownership and durable state
 

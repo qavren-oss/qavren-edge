@@ -18,6 +18,7 @@ live in the repository.
 - [6. Defer multilingual presets to `Microsoft.ML.Tokenizers` 3.x](../../../embeddings/docs/adr/0006-defer-multilingual-to-tokenizers-3x.md)
 - [7. Accept the `MEVD9001` experimental surface in `Qavren.Edge.VectorData`](../../../embeddings/docs/adr/0007-mevd9001-experimental-surface.md)
 - [8. Raise SP2's platform floors above SP1's — android 24.0, Apple 15.1](../../../embeddings/docs/adr/0008-raised-platform-floors.md)
+- [14. Fix the output width at generator registration](../../../embeddings/docs/adr/0014-fixed-output-width.md)
 
 ## Ingestion
 

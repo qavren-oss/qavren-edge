@@ -15,8 +15,8 @@ namespace Qavren.Edge.Sample.Pages;
 /// refusal with its full explanation rendered rather than swallowed.
 /// </summary>
 /// <remarks>
-/// The registered <see cref="IChatClient"/> is the RAG pipeline (<c>UseRag()</c> over the Search
-/// page's notes), which is what the Ask page wants. This page talks to the model alone, so it
+/// The registered <see cref="IChatClient"/> is the RAG pipeline (<c>UseRag()</c> over the ingested
+/// chunks), which is what the Ask page wants. This page talks to the model alone, so it
 /// unwraps the leaf with <c>GetService&lt;EdgeChatClient&gt;()</c> - MEAI's pipeline contract is
 /// exactly that <c>GetService</c> reaches through every delegating layer to the leaf.
 /// </remarks>
@@ -40,7 +40,7 @@ public partial class ChatPage : ContentPage
         _provisioner = provisioner;
 
         // The leaf, not the RAG wrapper: a general conversation must not short-circuit on "no
-        // notes matched" (RagOptions.ShortCircuitOnNoContext), which is the right behaviour for
+        // chunks matched" (RagOptions.ShortCircuitOnNoContext), which is the right behaviour for
         // the Ask page and the wrong one here.
         _chat = chat.GetService<EdgeChatClient>() ?? chat;
 

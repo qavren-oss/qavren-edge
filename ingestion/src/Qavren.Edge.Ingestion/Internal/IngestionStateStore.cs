@@ -445,7 +445,7 @@ internal sealed class IngestionStateStore
             Remediation = "Use the original generator or rebuild into a new collection with its own migration pair.",
         };
 
-    private static string IdentityKey(string collection) => "active_embedding:" + collection;
+    internal static string IdentityKey(string collection) => "active_embedding:" + collection;
 
     // Read the marker and the legacy-data check in one SQLite snapshot.
     public async Task<bool> CanSearchAsync(IngestionRegistration registration, CancellationToken ct)
@@ -574,6 +574,7 @@ internal sealed class IngestionStateStore
         string? error,
         DateTimeOffset finishedUtc,
         int historyLimit,
+        bool retainSourceHeads,
         CancellationToken cancellationToken) =>
         _database.ExecuteInTransactionAsync(
             async (connection, transaction, ct) =>
@@ -607,8 +608,11 @@ internal sealed class IngestionStateStore
                      WHERE "collection" = $c AND "run_id" NOT IN (
                        SELECT "run_id" FROM "{RunTable}" WHERE "collection" = $c
                        ORDER BY "started_utc" DESC LIMIT $n)
+                     AND ($retain=0 OR "run_id" NOT IN (
+                       SELECT "last_run_id" FROM "{DocumentTable}" WHERE "collection"=$c AND "last_run_id" IS NOT NULL))
                      """,
-                    [new SqliteParameter("$c", collection), new SqliteParameter("$n", historyLimit)],
+                    [new SqliteParameter("$c", collection), new SqliteParameter("$n", historyLimit),
+                     new SqliteParameter("$retain", retainSourceHeads)],
                     ct).ConfigureAwait(false);
 
                 return true;

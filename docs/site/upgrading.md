@@ -8,7 +8,7 @@ Keep every installed `Qavren.Edge.*` package on the same release version. Mixing
 
 - **Standard SQLite stack:** Install `Qavren.Edge` (metapackage pulling `Qavren.Edge.Core`, `Qavren.Edge.Sqlite` and `Qavren.Edge.Sqlite.Native`). Add `Qavren.Edge.Maui` in `.NET MAUI` apps.
 - **Encrypted SQLite stack:** Do **not** reference the `Qavren.Edge` metapackage (it brings `Qavren.Edge.Sqlite.Native`). Reference `Qavren.Edge.Core`, `Qavren.Edge.Sqlite` and `Qavren.Edge.Sqlite.Native.Cipher` directly, plus `Qavren.Edge.Maui` if on MAUI.
-- **Embeddings, vector search and ingestion:** Add `Qavren.Edge.Embeddings.Onnx`, `Qavren.Edge.VectorData` and `Qavren.Edge.Ingestion`, plus only the satellites you use: `Qavren.Edge.Ingestion.Onnx` (preset tokenizer, model revision projection and resource throttle), `Qavren.Edge.Ingestion.Pdf` (PdfPig, **Apache-2.0**), `Qavren.Edge.Ingestion.OpenXml` (DOCX) and `Qavren.Edge.Ingestion.DataIngestion`.
+- **Embeddings, vector search and ingestion:** Add `Qavren.Edge.Embeddings.Onnx`, `Qavren.Edge.VectorData` and `Qavren.Edge.Ingestion`, plus only the satellites you use: `Qavren.Edge.Ingestion.Onnx` (preset tokenizer, model revision projection and resource throttle), `Qavren.Edge.Ingestion.Pdf` (PdfPig, **Apache-2.0**), `Qavren.Edge.Ingestion.OpenXml` (DOCX), `Qavren.Edge.Ingestion.Rag` (scoped retrieval) and `Qavren.Edge.Ingestion.DataIngestion`.
 - **Chat and RAG:** Add `Qavren.Edge.Chat.Onnx` for on-device ONNX Runtime GenAI chat and `Qavren.Edge.Rag` for retrieval-augmented generation and citations (`Qavren.Edge.Rag` has no ONNX dependency and works standalone over remote or extractive `IChatClient` implementations).
 
 ### The `DataIngestion` prerelease exception
@@ -30,7 +30,7 @@ Check your application's direct package pins for conflicts when upgrading:
 
 ## Supported targets and native provider choice
 
-Pure-managed packages (`Core`, `Sqlite`, `VectorData`, `Ingestion`, `Ingestion.Pdf`, `Ingestion.OpenXml`, `Ingestion.DataIngestion`, `Rag`) target `net10.0`. Platform minimums are set by the native packages in your graph:
+Pure-managed packages (`Core`, `Sqlite`, `VectorData`, `Ingestion`, `Ingestion.Pdf`, `Ingestion.OpenXml`, `Ingestion.DataIngestion`, `Ingestion.Rag`, `Rag`) target `net10.0`. Platform minimums are set by the native packages in your graph:
 
 | Stack | Android | iOS / Mac Catalyst | Desktop `.NET 10` RIDs |
 |---|---|---|---|
@@ -41,6 +41,12 @@ Pure-managed packages (`Core`, `Sqlite`, `VectorData`, `Ingestion`, `Ingestion.P
 `UseSqliteNative()` and `UseSqliteNativeCipher()` cannot coexist in one application (`MultipleNativeProvidersRegistered`, `1003`). Switching an existing deployment from plaintext SQLite to SQLCipher requires creating a fresh encrypted database and migrating or re-ingesting records; opening an existing plaintext database file with a SQLCipher key fails with `DatabaseKeyRejected` (`4001`).
 
 ## Behavioral changes
+
+### iOS and Mac Catalyst startup and diagnostics
+
+For scene-based MAUI apps, register a `MauiUISceneDelegate` and declare the scene in `Info.plist`. See the sample's [delegate](https://github.com/qavren-oss/qavren-edge/blob/main/foundation/samples/Qavren.Edge.Sample/Platforms/iOS/AppDelegate.cs) and [manifest](https://github.com/qavren-oss/qavren-edge/blob/main/foundation/samples/Qavren.Edge.Sample/Platforms/iOS/Info.plist). The sample uses the same scene configuration in `Platforms/MacCatalyst`. The MAUI bridge observes app-wide background and foreground notifications. Initial launch does not emit `Resumed`.
+
+On AOT-only iOS, `OnnxOptions.BridgeNativeLogging` now defaults to `false`. Remove any explicit `true` override. ORT 1.30.0 tries to generate code at runtime for the managed callback, which can prevent embedding sessions from starting. ORT's native log sink and Qavren.Edge diagnostics remain available.
 
 ### 1. Explicit embedding provisioning and offline startup
 
@@ -93,12 +99,46 @@ DI-managed ingestion collections now pin `active_embedding:<collection>` inside 
 - When a same-space refresh fails during extraction on a document that already has indexed chunks, the runner keeps the prior chunks searchable as last-known-good content, preserves the last successful content and recipe hashes, counts the row in `RecipeStaleCount`, refuses to use it as a vector-reuse donor, and retries automatically on the next run even when file size and timestamp have not changed. Never-indexed files (`ChunkCount == 0`) still record a terminal failure for unchanged bytes and recipe.
 - `IngestionOptions.StrictRecipe = true` now validates selected `DocumentSourceItem` handles before `BeginRunAsync`, so a `6009` refusal writes no run row.
 
+### 4. Structured chunking
+
+Default plain and Markdown hashes are unchanged. Auto now indexes DOCX
+outline headings, so existing DOCX files refresh once. CSV stays plain until
+`AddCsvExtractor(hasHeader: true)` or `false` is registered. Changing a selected
+custom chunker version or changing normalization can also require a refresh.
+Custom extractors route by advertised input type. If an extractor previously
+relied on changing its output type, declare the intended route and bump its
+version. Multi-type extractors may require a one-time refresh. Strict recipe
+mode raises 6009 before writing drifted documents. These changes consume no
+migration versions. See [chunker selection](../../ingestion/README.md#selecting-a-chunker).
+
+## Optional staged migration
+
+Keep the original ingestion registration. Reserve one unused migration version
+above every shipped migration for `AddIndexMigrations`. Register an independent
+keyed target profile, approve its model and provide a stable source inventory
+with expected search hits. [Staging and recovery](../../ingestion/README.md#staged-index-migration)
+covers interruption, storage, rollback and cleanup. Use logical snapshots or
+the ingestion RAG adapter for reads and the pipeline for all writes. Retain
+the original model and a tested backup. An older binary cannot follow the new
+active pointer. Restore a compatible backup before downgrading.
+
+## Online backup in the candidate packages
+
+`BackupAsync` extends `IEdgeDatabase` without changing the interface. It supports
+file-backed Edge WAL databases. Reserve a new path in a private directory.
+SQLCipher requires an explicit destination key. Sleep and stop cancel a copy.
+Wait for completion before restoring or rotating keys. An overlapping backup
+fails with `EdgeBackupException` (4101). An overlapping `RekeyAsync` now fails
+with `InvalidOperationException` during backup or another rotation.
+[Rehearse restoration](../../foundation/README.md#online-backup-and-restore-rehearsal)
+before switching paths. No migration version is consumed.
+
 ## Migrations, model storage and rollback limitations
 
 - **Monotonic `user_version`:** `Qavren.Edge.Sqlite` records schema progress in SQLite's `PRAGMA user_version` and runs migrations strictly forward. There are no down-migrations. Every `AddIngestion(migrationVersion: N)` call permanently claims `N` and `N + 1` in that database file. Never delete, renumber or reuse versions that have shipped to users; allocate new pairs (`M`, `M + 1`) for rebuilt collections.
 - **Model storage across upgrades:** Verified `1.0.x` model bundles vary in marker metadata. On upgrade, `OnnxModelStore` re-verifies existing complete files on disk against every manifest file length and SHA-256 digest during local resolution or `ProvisionAsync` and atomically rewrites `.qavren-model.json` without re-downloading valid bytes. Keep a previous model's files on disk for as long as your app still reads an older collection built with that model.
 - **Rollback limitations and safe backup procedure:**
-  1. Before opening an existing `1.0.x` database against upgraded migrations (for example, adding versions `12` and `13` for `chunks_v2`), take a quiescent copy of the SQLite database file (after `CheckpointAsync()` or while the database is closed, or via `VACUUM INTO`) and back up any SQLCipher key material alongside it.
+  1. Back up with the old application before starting upgraded migrations. If the installed version supports `BackupAsync`, use it with a new private path and an explicit destination key for encrypted data. Otherwise stop all users of the database, close connections and preserve the complete database including any remaining WAL. Keep the matching key separately in secure storage. Rehearse restoration on a separate path before upgrading.
   2. An older `1.0.x` binary opened against a database whose `user_version` was advanced by new migrations will leave the newer `chunks_v2` tables orphaned, and `1.0.x` lacks the `active_embedding:<collection>` guard that prevents incompatible writes.
   3. If you must roll back the application binary after advancing migrations or rebuilding an index, restore the pre-upgrade database backup (and matching encryption key), or drop and rebuild from the authoritative document sources into a clean database for that binary version.
 

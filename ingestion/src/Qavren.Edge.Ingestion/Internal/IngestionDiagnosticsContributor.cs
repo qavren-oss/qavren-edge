@@ -86,6 +86,8 @@ internal sealed class IngestionDiagnosticsContributor(
         details[prefix + "modelProfileId"] = options.Model.Id;
         details[prefix + "documentPrefixTokens"] = Number(chunking?.DocumentPrefixTokens);
         details[prefix + "chunkerId"] = options.ChunkerId;
+        details[prefix + "chunkerVersion"] = Number(registration.Recipe?.ChunkerVersion);
+        details[prefix + "registeredChunkers"] = registration.Chunkers?.Describe();
         details[prefix + "maxTokens"] = Number(chunking?.MaxTokens);
         details[prefix + "overlapTokens"] = Number(chunking?.OverlapTokens);
         details[prefix + "minTokens"] = Number(chunking?.MinTokens);
@@ -135,6 +137,11 @@ internal sealed class IngestionDiagnosticsContributor(
 
         // ---- The five counting queries, off by default.
         var counted = options.IncludeCountsInDiagnostics ? Count(registration) : null;
+        if (registration.Managed)
+        {
+            details[prefix + "activeGeneration"] = counted?.Generation ?? Disabled;
+        }
+
         details[prefix + "documents"] = Number(counted?.Documents) ?? Disabled;
         details[prefix + "chunks"] = counted?.Chunks.ToString(CultureInfo.InvariantCulture) ?? Disabled;
         details[prefix + "failedDocuments"] = Number(counted?.Failed) ?? Disabled;
@@ -143,7 +150,8 @@ internal sealed class IngestionDiagnosticsContributor(
         // Spec 12's scheduling rule reads recipeStaleDocuments == 0 && staleDocuments == 0 &&
         // lastRunOutcome == Completed as "nothing known is outstanding". Two of those three terms
         // are keys nobody else emits, so dropping this one would make the rule unreadable.
-        details[prefix + "recipeStaleDocuments"] = registration.Recipe is null ? "pending" : Number(counted?.RecipeStale) ?? Disabled;
+        details[prefix + "recipeStaleDocuments"] = registration.Recipe is null || counted?.Generation is not (null or "original")
+            ? "pending" : Number(counted?.RecipeStale) ?? Disabled;
     }
 
     private string Extractors(IngestionOptions options)
@@ -169,17 +177,21 @@ internal sealed class IngestionDiagnosticsContributor(
                 : services.GetRequiredService<IEdgeDatabase>();
 
             var store = new IngestionStateStore(database, registration.Options.StateTablePrefix);
-            var recipes = registration.Recipe is { } baseline
+            var session = registration.Managed ? new IngestionIndex.Session(services, registration) : null;
+            using var lease = session?.Reader();
+            var active = session?.ActiveAsync(CancellationToken.None).GetAwaiter().GetResult().Generation;
+            var nameToCount = active?.PhysicalName ?? registration.CollectionName;
+            var recipes = (active?.Id is null or "original") && registration.Recipe is { } baseline
                 ? RecipeComposition.CurrentHashes(
-                    baseline, IngestionServiceResolution.BuildRegistry(services, registration.Options))
+                    baseline, IngestionServiceResolution.BuildRegistry(services, registration.Options), registration)
                 : [];
-            var counts = store.CountAsync(registration.CollectionName, recipes, CancellationToken.None)
+            var counts = store.CountAsync(nameToCount, recipes, CancellationToken.None)
                 .GetAwaiter().GetResult();
             var chunks = store.ChunkCountAsync(
-                registration.DataTable ?? registration.CollectionName, CancellationToken.None)
+                nameToCount, CancellationToken.None)
                 .GetAwaiter().GetResult();
 
-            return new CountedState(counts.Documents, counts.Failed, counts.Stale, counts.RecipeStale, chunks);
+            return new CountedState(counts.Documents, counts.Failed, counts.Stale, counts.RecipeStale, chunks, active?.Id);
         }
         catch (EdgeException)
         {
@@ -199,5 +211,5 @@ internal sealed class IngestionDiagnosticsContributor(
 
     private static string? Number(int? value) => value?.ToString(CultureInfo.InvariantCulture);
 
-    private sealed record CountedState(int Documents, int Failed, int Stale, int RecipeStale, long Chunks);
+    private sealed record CountedState(int Documents, int Failed, int Stale, int RecipeStale, long Chunks, string? Generation);
 }

@@ -39,6 +39,7 @@ internal sealed class IngestionLifecycleObserver : EdgeLifecycleObserver
     /// <inheritdoc />
     public override async Task OnSleepingAsync(CancellationToken cancellationToken)
     {
+        _control.PauseRebuilds(true);
         _control.RequestStop("lifecycle:sleeping", fromLifecycle: true);
         await AwaitCheckpointAsync(SleepGrace, "sleeping", cancellationToken).ConfigureAwait(false);
     }
@@ -47,6 +48,7 @@ internal sealed class IngestionLifecycleObserver : EdgeLifecycleObserver
     public override Task OnResumedAsync(CancellationToken cancellationToken)
     {
         // Clears the shrink and does NOT auto-restart a run: restarting is the app's decision.
+        _control.PauseRebuilds(false);
         _control.ClearShrink();
         return Task.CompletedTask;
     }
@@ -79,6 +81,7 @@ internal sealed class IngestionLifecycleObserver : EdgeLifecycleObserver
     /// <inheritdoc />
     public override async Task OnStoppingAsync(CancellationToken cancellationToken)
     {
+        _control.PauseRebuilds(true);
         _control.RequestStop("lifecycle:stopping", fromLifecycle: true);
         await AwaitCheckpointAsync(StopGrace, "stopping", cancellationToken).ConfigureAwait(false);
     }

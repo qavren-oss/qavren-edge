@@ -55,8 +55,8 @@ public sealed class RagChatClient : DelegatingChatClient
     internal RagStatistics Statistics { get; } = new();
 
     /// <summary>
-    /// <c>GetStreamingResponseAsync(...).ToChatResponseAsync(ct)</c>, plus exactly one fix-up:
-    /// the citation list is moved from the streaming carrier - an empty <c>TextContent</c> on the
+    /// <c>GetStreamingResponseAsync(...).ToChatResponseAsync(ct)</c>, plus citation and metadata fixes.
+    /// The citation list is moved from the streaming carrier - an empty <c>TextContent</c> on the
     /// final update - onto the aggregated assistant message's first <c>TextContent</c>, whose
     /// <c>Text</c> is the same concatenation the spans already index, and the emptied carrier is
     /// dropped. The offsets are <b>not</b> recomputed, because the string does not change. The
@@ -76,6 +76,23 @@ public sealed class RagChatClient : DelegatingChatClient
             .ToChatResponseAsync(cancellationToken)
             .ConfigureAwait(false);
 
+        // MEAI aggregates updates with MessageId onto the message, including the final metadata.
+        if (Options.AttachSourcesToResponse && response.Messages.LastOrDefault()?.AdditionalProperties is { } metadata &&
+            metadata.TryGetValue(RagCitations.SourcesPropertyKey, out var sources) &&
+            metadata.TryGetValue(RagCitations.GroundedPropertyKey, out var grounded))
+        {
+            response.AdditionalProperties ??= [];
+            response.AdditionalProperties.TryAdd(RagCitations.SourcesPropertyKey, sources);
+            response.AdditionalProperties.TryAdd(RagCitations.GroundedPropertyKey, grounded);
+        }
+
+        if (Options.AttachEvidenceToResponse &&
+            response.Messages.LastOrDefault()?.AdditionalProperties?.TryGetValue(
+                RagCitations.EvidencePropertyKey, out var value) == true && value is RagEvidence evidence)
+        {
+            (response.AdditionalProperties ??= [])[RagCitations.EvidencePropertyKey] = evidence;
+        }
+
         MoveCitationsOntoTheAggregatedText(response);
         return response;
     }
@@ -88,28 +105,45 @@ public sealed class RagChatClient : DelegatingChatClient
     {
         ArgumentNullException.ThrowIfNull(messages);
 
+        RetrievalScope? scope = null;
+        if (options?.AdditionalProperties?.TryGetValue(RetrievalScope.PropertyKey, out var selection) == true)
+        {
+            scope = selection as RetrievalScope ?? throw RetrievalScope.Invalid();
+            options = options.Clone().SetRetrievalScope(null);
+            options.AdditionalProperties?.Remove(RagCitations.SourcesPropertyKey);
+        }
+
+        if (scope is null ? Options.RequireScope : !Retriever.SupportsScope)
+        {
+            throw RetrievalScope.Invalid();
+        }
+
         var conversation = messages as IReadOnlyList<ChatMessage> ?? [.. messages];
 
-        if (Options.ShouldRetrieve is { } shouldRetrieve && !shouldRetrieve(conversation, options))
+        var skipped = Options.ShouldRetrieve is { } shouldRetrieve && !shouldRetrieve(conversation, options);
+        if (skipped && !Options.AttachEvidenceToResponse)
         {
             await foreach (var passthrough in InnerClient
                 .GetStreamingResponseAsync(conversation, options, cancellationToken)
                 .ConfigureAwait(false))
             {
+                ClearInnerMetadata(passthrough);
                 yield return passthrough;
             }
 
             yield break;
         }
 
-        Statistics.Ask();
-
-        var retrieval = await RetrieveAsync(conversation, cancellationToken).ConfigureAwait(false);
+        var retrieval = skipped
+            ? new Retrieval([], null, RagRetrievalOutcome.Skipped, 0)
+            : await RetrieveAsync(conversation, scope, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
 
         // Step 5. An empty *result* short-circuits; an empty result because the retriever THREW
         // does not - that turn continues ungrounded, which is what ContinueOnRetrievalFailure
         // promises.
-        if (retrieval.Included.Count == 0 && !retrieval.Failed && Options.ShortCircuitOnNoContext)
+        if (!skipped && retrieval.Included.Count == 0 && retrieval.Outcome != RagRetrievalOutcome.Failed &&
+            Options.ShortCircuitOnNoContext)
         {
             RagLog.NoContext(_logger, Retriever.Name);
             Statistics.LastGrounded = false;
@@ -124,6 +158,7 @@ public sealed class RagChatClient : DelegatingChatClient
                 Publish(answer, [], grounded: false);
             }
 
+            PublishEvidence(answer, retrieval);
             yield return answer;
             yield break;
         }
@@ -139,10 +174,14 @@ public sealed class RagChatClient : DelegatingChatClient
         if (retrieval.Included.Count > 0)
         {
             innerOptions.AdditionalProperties ??= [];
-            innerOptions.AdditionalProperties[RagCitations.SourcesPropertyKey] = retrieval.Included;
+            // Keep private source and document identifiers on the application side.
+            innerOptions.AdditionalProperties[RagCitations.SourcesPropertyKey] =
+                retrieval.Included.Any(source => source.Document is not null)
+                    ? retrieval.Included.Select(source => source with { Document = null }).ToArray()
+                    : retrieval.Included;
         }
 
-        var accumulated = new StringBuilder();
+        var accumulated = skipped ? null : new StringBuilder();
         ChatResponseUpdate? pending = null;
 
         await foreach (var update in InnerClient
@@ -151,19 +190,35 @@ public sealed class RagChatClient : DelegatingChatClient
         {
             if (pending is not null)
             {
+                ClearInnerMetadata(pending);
                 yield return pending;
             }
 
-            accumulated.Append(update.Text);
+            accumulated?.Append(update.Text);
             pending = update;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         if (pending is null)
         {
-            yield break;
+            if (!Options.AttachEvidenceToResponse)
+            {
+                yield break;
+            }
+
+            pending = new ChatResponseUpdate(ChatRole.Assistant, (string?)null);
         }
 
-        Finalise(pending, accumulated.ToString(), retrieval);
+        ClearInnerMetadata(pending, final: true);
+        if (skipped)
+        {
+            PublishEvidence(pending, retrieval);
+        }
+        else
+        {
+            Finalise(pending, accumulated!.ToString(), retrieval);
+        }
+
         yield return pending;
     }
 
@@ -207,8 +262,9 @@ public sealed class RagChatClient : DelegatingChatClient
     }
 
     private async ValueTask<Retrieval> RetrieveAsync(
-        IReadOnlyList<ChatMessage> conversation, CancellationToken cancellationToken)
+        IReadOnlyList<ChatMessage> conversation, RetrievalScope? scope, CancellationToken cancellationToken)
     {
+        Statistics.Ask();
         var query = BuildQuery(conversation);
         var keywords = (Options.KeywordExtractor ?? RagOptions.ExtractKeywords)(query);
 
@@ -218,13 +274,27 @@ public sealed class RagChatClient : DelegatingChatClient
 
         try
         {
-            var request = new RetrievalRequest { Top = Options.Top, Keywords = keywords };
-            retrieved = await Retriever.RetrieveAsync(query, request, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (scope is not { IsEmpty: true })
+            {
+                var request = new RetrievalRequest { Top = Options.Top, Keywords = keywords, Scope = scope };
+                retrieved = await Retriever.RetrieveAsync(query, request, cancellationToken).ConfigureAwait(false);
+            }
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
             failed = true;
             var failures = Statistics.RetrievalFailed();
+            if (scope is not null)
+            {
+                // Provider messages can contain private filter values.
+                var failure = new EdgeRagException(EdgeErrorCode.RagRetrievalFailed,
+                    "Scoped retrieval failed. Check the index, model availability and filter translation.",
+                    retrieverName: Retriever.Name);
+                RagLog.RetrievalFailed(_logger, Retriever.Name, failures, failure);
+                throw failure;
+            }
+
             RagLog.RetrievalFailed(_logger, Retriever.Name, failures, error);
 
             if (!Options.ContinueOnRetrievalFailure)
@@ -251,17 +321,17 @@ public sealed class RagChatClient : DelegatingChatClient
         if (retrieved.Count == 0)
         {
             Statistics.LastContextTokens = 0;
-            return new Retrieval([], null, Grounded: false, failed);
+            return new Retrieval([], null, failed ? RagRetrievalOutcome.Failed : RagRetrievalOutcome.Empty, 0);
         }
 
-        var block = RagPrompts.Format(retrieved, Options, out var included);
+        var block = RagPrompts.Format(retrieved, Options, out var included, Options.AttachEvidenceToResponse);
         var contextTokens = (Options.TokenCounter ?? RagPrompts.EstimateTokens)(block);
 
         Statistics.LastContextTokens = contextTokens;
         RagLog.ContextAssembled(_logger, included.Count, retrieved.Count, contextTokens);
         RagLog.ContextBlock(_logger, block);
 
-        return new Retrieval(included, block, included.Count > 0, failed);
+        return new Retrieval(included, block, RagRetrievalOutcome.Succeeded, retrieved.Count);
     }
 
     private string BuildQuery(IReadOnlyList<ChatMessage> conversation)
@@ -329,9 +399,12 @@ public sealed class RagChatClient : DelegatingChatClient
 
     private void Finalise(ChatResponseUpdate final, string answer, Retrieval retrieval)
     {
+        var resolved = 0;
+        var unresolved = 0;
         if (Options.EmitCitations && retrieval.Included.Count > 0)
         {
-            var citations = RagCitations.Build(answer, retrieval.Included, out var unresolved);
+            var citations = RagCitations.Build(answer, retrieval.Included, out resolved, out unresolved,
+                includeSourceDetails: !Options.AttachEvidenceToResponse || Options.AttachSourcesToResponse);
 
             RagCitations.AttachTo(final, citations);
             Statistics.LastCitationsAttached = citations.Count;
@@ -352,6 +425,52 @@ public sealed class RagChatClient : DelegatingChatClient
         {
             Publish(final, retrieval.Included, retrieval.Grounded);
         }
+
+        PublishEvidence(final, retrieval, resolved, unresolved);
+    }
+
+    // A nested client cannot describe this stage's retrieval or override its publication policy.
+    private void ClearInnerMetadata(ChatResponseUpdate update, bool final = false)
+    {
+        if (update.AdditionalProperties is not { } properties)
+        {
+            return;
+        }
+
+        // The provider may share one dictionary across updates. Only the final one receives evidence.
+        if (properties.ContainsKey(RagCitations.EvidencePropertyKey) ||
+            (Options.AttachEvidenceToResponse && (final || properties.ContainsKey(RagCitations.SourcesPropertyKey) ||
+                properties.ContainsKey(RagCitations.GroundedPropertyKey))))
+        {
+            update.AdditionalProperties = properties.Clone();
+            update.AdditionalProperties.Remove(RagCitations.EvidencePropertyKey);
+            if (Options.AttachEvidenceToResponse)
+            {
+                update.AdditionalProperties.Remove(RagCitations.SourcesPropertyKey);
+                update.AdditionalProperties.Remove(RagCitations.GroundedPropertyKey);
+            }
+        }
+    }
+
+    private void PublishEvidence(ChatResponseUpdate update, Retrieval retrieval, int resolved = 0, int unresolved = 0)
+    {
+        if (!Options.AttachEvidenceToResponse)
+        {
+            return;
+        }
+
+        var status = (resolved, unresolved) switch
+        {
+            _ when retrieval.Included.Count == 0 => RagCitationStatus.Unprocessed,
+            _ when !Options.EmitCitations => RagCitationStatus.Disabled,
+            (0, 0) => RagCitationStatus.NoMarkers,
+            (0, _) => RagCitationStatus.Unresolved,
+            (_, 0) => RagCitationStatus.Resolved,
+            _ => RagCitationStatus.PartiallyResolved,
+        };
+        (update.AdditionalProperties ??= [])[RagCitations.EvidencePropertyKey] = new RagEvidence(
+            retrieval.Outcome, retrieval.RetrievedCount, retrieval.Included.Count,
+            !string.IsNullOrEmpty(retrieval.Block), status, resolved, unresolved);
     }
 
     private static void Publish(ChatResponseUpdate update, IReadOnlyList<RagSource> sources, bool grounded)
@@ -401,5 +520,8 @@ public sealed class RagChatClient : DelegatingChatClient
     }
 
     private readonly record struct Retrieval(
-        IReadOnlyList<RagSource> Included, string? Block, bool Grounded, bool Failed);
+        IReadOnlyList<RagSource> Included, string? Block, RagRetrievalOutcome Outcome, int RetrievedCount)
+    {
+        public bool Grounded => Included.Count > 0;
+    }
 }

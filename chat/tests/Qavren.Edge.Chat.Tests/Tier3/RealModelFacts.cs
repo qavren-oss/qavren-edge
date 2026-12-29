@@ -241,6 +241,29 @@ public sealed partial class RealModelFacts
         Skip = ChatModelAvailable.SkipReason,
         SkipUnless = nameof(ChatModelAvailable.Yes),
         SkipType = typeof(ChatModelAvailable))]
+    public async Task NaturalEndOfSequenceLeavesExactlyTheRetainedAnswerInTheCachedHistory()
+    {
+        await using var host = Tier3ChatHost.Build(o => o.SearchOptions["do_sample"] = false);
+        await host.LoadAsync(Token).ConfigureAwait(true);
+        ChatMessage[] question = [User("Answer with one word. What color is grass? /no_think")];
+        const int limit = 48;
+        var answer = await host.Client.GetResponseAsync(question, new ChatOptions { MaxOutputTokens = limit }, Token)
+            .ConfigureAwait(true);
+        var status = answer.GetTurnStatus()!;
+        Assert.Equal(EdgeChatStopReason.Completed, status.StopReason);
+
+        var next = await host.Client.GetResponseAsync(
+            [.. question, Assistant(answer.Text), User("Give one more. /no_think")],
+            new ChatOptions { MaxOutputTokens = 1, ConversationId = answer.ConversationId }, Token).ConfigureAwait(true);
+        var follow = next.GetTurnStatus()!;
+        Assert.True(follow.PromptTokensAppended < follow.PromptTokens);
+        Assert.Equal(status.PromptTokens + status.GeneratedTokens + follow.PromptTokensAppended, follow.PromptTokens);
+    }
+
+    [Fact(
+        Skip = ChatModelAvailable.SkipReason,
+        SkipUnless = nameof(ChatModelAvailable.Yes),
+        SkipType = typeof(ChatModelAvailable))]
     public async Task TheConversationCacheSeamIsLosslessForThisPreset()
     {
         // Spec 19 item 11, per preset on the nightly: the append path encodes only the delta, so

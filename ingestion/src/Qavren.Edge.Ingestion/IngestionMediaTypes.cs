@@ -8,6 +8,9 @@ public static class IngestionMediaTypes
     /// <summary>Plain text: <c>.txt</c>, <c>.log</c>, <c>.csv</c>, <c>.text</c>.</summary>
     public const string PlainText = "text/plain";
 
+    /// <summary>Comma-separated records, routed structurally only after CSV registration.</summary>
+    public const string Csv = "text/csv";
+
     /// <summary>Markdown: <c>.md</c>, <c>.markdown</c>.</summary>
     public const string Markdown = "text/markdown";
 
@@ -18,9 +21,7 @@ public static class IngestionMediaTypes
     public const string Docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
     /// <summary>
-    /// The value handed back for anything unmapped. Never null. INTERNAL: spec 11 declares four
-    /// public constants and documents this value in FromExtension's prose rather than naming a
-    /// fifth, and a published MIT surface is easier to add to than to take away from.
+    /// The value handed back for anything unmapped.
     /// </summary>
     internal const string Unknown = "application/octet-stream";
 
