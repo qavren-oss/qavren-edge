@@ -11,8 +11,13 @@
          host (NETSDK1100), so the apple and maccatalyst lanes drop it. -->
     <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('OSX'))">net10.0-android;net10.0-ios;net10.0-maccatalyst</TargetFrameworks>
     <UseMaui>true</UseMaui>
-    <!-- The token-window parity test can spend over 30 seconds between results on mobile. -->
-    <DeviceRunnersDataTimeout>180</DeviceRunnersDataTimeout>
+    <!-- Seconds without a result before the runner calls the app crashed. One token-window test,
+         TokenWindowScalingTests.Every_window_is_cut_exactly_where_the_whole_block_search_cut_it,
+         went 168 s between results on the macos-15-intel iOS simulator in run 52604776609. On a
+         slower runner in 52622679771 nothing arrived for 180 s at the same point and the lane
+         failed after 895 results. 600 is over three times the slowest pass and still ends a
+         hung app. -->
+    <DeviceRunnersDataTimeout>600</DeviceRunnersDataTimeout>
     <SingleProject>true</SingleProject>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
