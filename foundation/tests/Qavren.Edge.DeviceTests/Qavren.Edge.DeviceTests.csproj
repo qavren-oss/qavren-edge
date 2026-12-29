@@ -216,6 +216,38 @@
     </ItemGroup>
   </Target>
 
+  <!-- ...and keep the WRONG .so out of the APK. Microsoft.ML.OnnxRuntime 1.30.0 and
+       Microsoft.ML.OnnxRuntimeGenAI 0.15.2 each ship BOTH runtimes/android/native/*.aar and
+       runtimes/linux-{x64,arm64}/native/*.so, and android-x64 falls back to linux-x64 in the RID
+       graph (android-x64 -> android, linux-bionic-x64 -> linux-x64). Which of the two NuGet restore
+       writes into project.assets.json as the android-x64 `native` asset depends on the build
+       HOST: on GitHub's AWS-hosted ubuntu-24.04 runners it is the .aar, on the Azure-hosted ones
+       (same image version, same SDK) it is the three glibc libraries - sixteen CI builds between
+       2026-12-15 and 2026-12-29, ten on Azure and six on AWS, zero exceptions (run 52618008599
+       has both outcomes side by side from one commit).
+       The Android SDK turns every publish-set .so into an APK native library
+       (_IncludeNativeSystemLibraries), so on those hosts lib/x86_64/libonnxruntime.so is the
+       glibc build, the .aar's bionic copy loses with XA4301 "APK already contains the item", and
+       the first ORT call dies with DllNotFoundException because bionic has no libdl.so.2 or
+       libpthread.so.0 (run 52604776609, device-tests-android). It went unnoticed while this head
+       loaded no ORT test; the .aar still arrives through each package's own buildTransitive
+       AndroidLibrary item, so dropping the loose files loses nothing.
+       linux-bionic-* is left alone: that IS Android's libc. The message is there so a build log
+       says when this fired. BeforeTargets names a private Android SDK target, the same trade the
+       Apple target above makes with _ComputePublishLocation. -->
+  <Target Name="_QedgeDropGlibcNativeFromAndroidApk"
+          Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'"
+          BeforeTargets="_IncludeNativeSystemLibraries">
+    <ItemGroup>
+      <_QedgeGlibcNative Include="@(ResolvedFileToPublish)"
+                         Condition="'%(ResolvedFileToPublish.Extension)' == '.so' And $([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.PathInPackage)', '^runtimes[/\\]linux-(?!bionic)'))" />
+      <ResolvedFileToPublish Remove="@(_QedgeGlibcNative)" />
+    </ItemGroup>
+    <Message Importance="high"
+             Condition="'@(_QedgeGlibcNative)' != ''"
+             Text="Kept a glibc native out of the APK: %(_QedgeGlibcNative.NuGetPackageId) %(_QedgeGlibcNative.NuGetPackageVersion) %(_QedgeGlibcNative.PathInPackage) (%(_QedgeGlibcNative.RuntimeIdentifier))" />
+  </Target>
+
   <!-- ORT's two Apple assemblies (lib/net9.0-ios18.0 and lib/net9.0-maccatalyst18.0) declare
        EVERY P/Invoke against "__Internal" - the static-xcframework model SP2 spec 10.1 describes -
        and that set includes OrtExtensionsNativeMethods.RegisterCustomOps, the entry point of
