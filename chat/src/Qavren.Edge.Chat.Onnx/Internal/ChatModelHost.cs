@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Reflection;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using Microsoft.ML.OnnxRuntime;
@@ -832,18 +831,15 @@ internal sealed class ChatModelHost : IChatTurnHost, IChatLifecycleTarget, IDisp
                 "and a verified provisioning always writes it.",
         };
 
-    /// <summary>The package version, from the assembly metadata the csproj emits out of the CPM pin.</summary>
+    /// <summary>The package version, from the constant the csproj generates out of the CPM pin.</summary>
     /// <remarks>
     /// Plan adjustment 1. <c>Microsoft.ML.OnnxRuntimeGenAI.dll</c> reports <c>AssemblyVersion</c>
     /// 0.0.0.0, <c>FileVersion</c> 0.0.0.0 and carries no
     /// <c>AssemblyInformationalVersionAttribute</c>; there is no version API anywhere on its
-    /// managed surface.
+    /// managed surface. A constant rather than assembly metadata because the iOS and Android
+    /// trimmers remove every <c>AssemblyMetadataAttribute</c> instance.
     /// </remarks>
-    internal static string GenAiVersion { get; } =
-        typeof(ChatModelHost).Assembly
-            .GetCustomAttributes<AssemblyMetadataAttribute>()
-            .FirstOrDefault(a => string.Equals(a.Key, "OnnxRuntimeGenAIVersion", StringComparison.Ordinal))
-            ?.Value ?? "(unknown)";
+    internal static string GenAiVersion => GenAiPin.Version;
 
     /// <summary>The ONNX Runtime assembly version loaded in this process.</summary>
     internal static string OrtVersion { get; } =

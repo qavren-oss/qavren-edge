@@ -114,6 +114,18 @@ estimated:
 On the APK path, trim `$(AndroidSupportedAbis)` to the ABIs you actually
 ship — leave the AAB path's ABI set alone; Play already splits it per device.
 
+A trimmed Apple app gets two `IL2104` warnings from this package's
+dependencies and none from a Qavren assembly. Under the default link mode and
+under `MtouchLink=SdkOnly` the Apple SDK keeps a NuGet assembly whole unless it
+is marked trimmable, so the trimmer analyzes code nothing calls:
+`BpeOptions(string, string)` in `Microsoft.ML.Tokenizers` (`IL2026`) and an
+unused suppression in `Google.Protobuf`'s `JsonFormatter` (`IL2121`). Qavren
+uses neither. If your build treats warnings as errors, add
+`<WarningsNotAsErrors>$(WarningsNotAsErrors);IL2104</WarningsNotAsErrors>`.
+Measured on a non-MAUI `net10.0-ios` consumer of `Qavren.Edge.Embeddings.Onnx`
+and `Qavren.Edge.Chat.Onnx`, iOS 27.3 arm64 simulator, SDK 10.0.401. Not run on
+a device, and `MtouchLink=Full` is unmeasured.
+
 **No size number of our own is stated here until §19 item 3 is measured** —
 the actual `.apk`/`.aab` delta and iOS `__TEXT` delta that adding
 `Qavren.Edge.Onnx` costs a real package. That measurement lands in the

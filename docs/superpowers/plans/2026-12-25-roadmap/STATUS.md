@@ -2,6 +2,15 @@
 
 Phase 4 · [Plan 10](10-background-transfers.md) section 1. Android foreground measurements complete. iOS testing uses only Mac mini simulators. Plan 11 expansion stays deferred.
 
+## iOS trimmed consumer fix · 2026-12-29
+
+- Rebuilt the isolated non-MAUI consumer on the Mac mini snapshot with `TrimmerSingleWarn=false`. iOS 27.3 arm64 simulator, Xcode 27.3, SDK 10.0.401. `IL2045` came only from `ChatModelHost`. The two `IL2104` assemblies expand to `IL2026` at `BpeOptions(String, String)` in Microsoft.ML.Tokenizers and `IL2121` in `JsonFormatter` in Google.Protobuf. No other Qavren assembly warned. No source file under `src` references either API.
+- The iOS and Android SDKs strip every `AssemblyMetadataAttribute` instance, and that attribute carried the GenAI pin. `Qavren.Edge.Chat.Onnx.csproj` now generates a `GenAiPin.Version` constant from the same central pin and fails the build if the pin is missing. No public API change. `genAiVersion` still reads `0.15.2` on the host.
+- With the fix the consumer links under `MtouchLink=SdkOnly` with zero errors and only the two upstream warnings. A copy that calls every diagnostics contributor keeps the `0.15.2` literal in the linked `Qavren.Edge.Chat.Onnx.dll` (84,480 bytes) and carries no attribute key. A clean default-link build with the repository's warnings-as-errors and `WarningsNotAsErrors=IL2104` exited 0 with the same two warnings. Both are in the [embeddings packaging notes](../../../../embeddings/README.md#packaging). Logs and the two check scripts are in `artifacts/ios-trim`.
+- The device runner sets `MtouchLink=None` and the MAUI sample builds reported no trim warnings, so no existing lane covers a trimmed non-MAUI Apple consumer. `MtouchLink=Full` and a physical device are unmeasured. The app was linked, not launched.
+- `dotnet format --verify-no-changes` failed on the working tree after a full restore, with 17 whitespace and one import-order violation across 12 files. Applied the formatter. Eleven files differ in whitespace only and `BackupTests.cs` moved one `using`. The gate now exits 0.
+- All 15 host suites from `ci.yml` passed twice in Release on Windows x64 with SDK 10.0.401, before and after formatting. 2,244 tests, 0 failed, 117 skipped for device lanes and real models, one unselected Nomic study. `assert-workflows.py` and `git diff --check` passed. Summaries are in `artifacts/final-verify`.
+
 ## iOS simulator follow-up · 2026-12-29
 
 - The user confirmed that iOS hardware is unavailable. Use the Mac mini's simulators for functional checks. Keep physical-only evidence explicitly unverified and do not wait for an iPhone.
@@ -339,10 +348,13 @@ Windows x64, private SDK 10.0.401 under ignored `artifacts/sdk401`. Use a local 
 ## Remaining and risks
 
 - Pixel 10 Pro XL tested. Only Mac mini simulators are available for iOS. The stock Xcode 26.2 Intel lane remains unverified. LLVM-enabled iOS Release passed on the Apple Silicon simulator with Xcode 27.3. The Mac mini simulator covers approval and restart with networking enabled. Physical sample UI consent, offline app restart, accessibility, layout and full-sized model inference remain open. The Pixel transfer study used scripted approvals. The GenAI 0.15.2 libmat.so dependency triggered XA0141 for 4 KB page alignment.
+- Trimmed Apple consumers are covered by one simulator link under `MtouchLink=SdkOnly`. `MtouchLink=Full`, a launched trimmed app and a physical device are unmeasured, and no CI lane links a non-MAUI Apple consumer. The two upstream `IL2104` warnings remain.
 - Plan 03 section 4 and the metadata-only acceptance case remain a separate follow-up requiring a migration. No arbitrary metadata fields are supported.
 - No new document recipe fields in 02B. Preserved `IngestionRecipe.CurrentSchemaVersion` and the existing frozen hashes. The physical generation registry has its own explicit application-assigned migration.
 - Plan 09 keeps 768 because the current tokenizer fails reference parity. iOS evidence is simulator-only. No OS-managed transfer guarantee. Plan 11 failed output and memory criteria on the host. The [single-entry correction](#plan-11-single-entry-fix--2026-12-29) restored the checked rows on Windows. Greedy output can still change with batching. Physical pressure and suspension behavior remain open. Measure KV costs on physical devices before reconsidering capacity. Plan 08 physical coverage is limited to Android plain SQLite.
 
 ## Next action
 
-Recheck `git status -sb` and upstream, then inspect the isolated iOS consumer’s linker failure before changing package behavior. Compare the default SDK trimming settings with those in the sample and device runner. Use the Mac mini simulator for iOS functional verification. Do not schedule physical iPhone checks. Keep device-only claims, OS transfer adapters and extra cache entries deferred. No commits or publishing.
+The work through the iOS trimmed consumer fix is committed on `feat/scoped-retrieval`, stacked on `feat/retrieval-evaluation` (#116). Merge #116 first, then rebase this branch onto `main`. CI has not run on this branch's device lanes, so treat its first run as the gate.
+
+[Plan 03](03-scoped-retrieval.md) section 4 is the one remaining item that needs no hardware or decision. It needs its own migration and its own change. Use the Mac mini simulator for iOS functional verification. Do not schedule physical iPhone checks. Keep device-only claims, OS transfer adapters and extra cache entries deferred. No release tag before the open device checks in [Plan 12](12-docs-release.md) are decided.

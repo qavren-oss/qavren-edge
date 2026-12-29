@@ -383,6 +383,13 @@ on a device. There is **no published tokens/sec or peak-RSS figure for ORT
 GenAI on any Apple device** as of this task — every phone number anywhere
 in this repo is a vivo X300 under Android 16.
 
+A non-MAUI `net10.0-ios` consumer of `Qavren.Edge.Chat.Onnx` links on the
+iOS 27.3 simulator with `MtouchLink=SdkOnly` and no trim warning from a Qavren
+assembly, and the linked assembly still carries the `genAiVersion` value. The two
+upstream `IL2104` warnings it does get are in the
+[embeddings packaging notes](../embeddings/README.md#packaging). That is a
+simulator link, not a device run.
+
 ### The tier-2 fixture's tokenizer is accepted, proved end-to-end
 
 The committed tiny fixture carries a **hand-made 256-entry byte-level BPE

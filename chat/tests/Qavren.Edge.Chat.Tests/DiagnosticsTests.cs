@@ -90,8 +90,9 @@ public class DiagnosticsTests
     {
         // Plan adjustment 1: the GenAI managed assembly reports AssemblyVersion 0.0.0.0,
         // FileVersion 0.0.0.0 and carries no AssemblyInformationalVersionAttribute, and its managed
-        // surface has no version API. The value comes from the CPM pin through assembly metadata,
-        // so a bump that forgets the README is loud.
+        // surface has no version API. The value comes from the CPM pin through a generated constant
+        // (the mobile trimmers strip AssemblyMetadataAttribute), so a bump that forgets the README
+        // is loud.
         var (provider, contributor) = Build();
         using (provider)
         {
