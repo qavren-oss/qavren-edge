@@ -477,10 +477,17 @@ internal sealed class ChunkWriter(
     /// <summary>
     /// Writes selected metadata onto every stored chunk of one document, touching no vector. An
     /// unchanged chunk gets its new filter and display values here, and it runs before any embed
-    /// so an access restriction lands whether or not the rest of the document succeeds.
+    /// so an access restriction lands whether or not the rest of the document succeeds. The
+    /// transaction is the CALLER's: the runner withdraws the state row's fingerprint in the same
+    /// one, so the rows and the fingerprint that vouches for them cannot part.
     /// </summary>
     public async Task SetMetadataAsync(
-        string sourceId, string documentId, IReadOnlyDictionary<string, object?> values, CancellationToken cancellationToken)
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string sourceId,
+        string documentId,
+        IReadOnlyDictionary<string, object?> values,
+        CancellationToken cancellationToken)
     {
         if (values.Count == 0)
         {
@@ -502,10 +509,7 @@ internal sealed class ChunkWriter(
                    WHERE "{IngestionColumns.SourceId}" = $s AND "{IngestionColumns.DocumentId}" = $d
                    """;
 
-        await database.ExecuteInTransactionAsync(
-            async (connection, transaction, ct) =>
-                await ExecuteAsync(connection, transaction, sql, parameters, ct).ConfigureAwait(false),
-            cancellationToken).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, sql, parameters, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<(GeneratedEmbeddings<Embedding<float>> Embeddings, int Calls)> GenerateInHalvesAsync(

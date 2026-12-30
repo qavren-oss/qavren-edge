@@ -164,6 +164,21 @@ public sealed class RemovalTests
         Assert.Equal(0, (await host.Pipeline.GetStatusAsync(ct: Token)).ChunkCount);
     }
 
+    [Fact]
+    public async Task Prune_takes_chunks_no_state_row_accounts_for_once_the_source_stops_yielding_them()
+    {
+        using var host = await IngestionTestHost.StartAsync();
+        await host.Pipeline.RunAsync(
+            new RecordingSource().Add("a.txt", "alpha").Add("b.txt", "beta"), cancellationToken: Token);
+        await ExecuteAsync(host, """DELETE FROM "qedge_ingest_document" """);
+
+        // b.txt is still in the source. a.txt is not, and only its chunks say it ever was.
+        var pruned = await host.Pipeline.PruneAsync(new RecordingSource().Add("b.txt", "beta"), cancellationToken: Token);
+
+        Assert.Equal(1, pruned);
+        Assert.Equal(1, (await host.Pipeline.GetStatusAsync(ct: Token)).ChunkCount);
+    }
+
     /// <summary>The canonical wiring with the database wrapped in a spy that counts transactions.</summary>
     private static ServiceProvider BuildWithSpy(out Func<SpyEdgeDatabase> spy)
     {

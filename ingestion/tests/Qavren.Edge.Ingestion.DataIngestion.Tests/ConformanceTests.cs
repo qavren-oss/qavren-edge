@@ -185,6 +185,27 @@ public sealed class ConformanceTests
         Assert.Equal(calls, host.Generator.CallCount);
         Assert.Equal(string.Empty, await TenantAndTitleAsync());
 
+        // A new restriction reaches the stored chunk even when the rewrite never gets its vectors.
+        await writer.WriteAsync(new[] { Chunk("alpha", "red") }.ToAsyncEnumerable(), Token);
+        host.Generator.FailAlways = new InvalidOperationException("the model is gone");
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            writer.WriteAsync(new[] { Chunk("alpha, rewritten", "green") }.ToAsyncEnumerable(), Token));
+        Assert.Equal("green|", await TenantAndTitleAsync());
+
+        // An access value is the document's: two chunks that disagree are refused like a missing one.
+        host.Generator.FailAlways = null;
+        var mixed = await Assert.ThrowsAsync<EdgeIngestionException>(() =>
+            writer.WriteAsync(new[] { Chunk("alpha", "red"), Chunk("beta", "blue") }.ToAsyncEnumerable(), Token));
+        Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, mixed.Code);
+        Assert.Equal(string.Empty, await TenantAndTitleAsync());
+
+        IngestionChunk<string> Chunk(string text, string tenant)
+        {
+            var made = new IngestionChunk<string>(text, document, null);
+            made.Metadata["tenant"] = tenant;
+            return made;
+        }
+
         async Task<string> TenantAndTitleAsync()
         {
             var connection = await host.Database.OpenConnectionAsync(Token).ConfigureAwait(false);

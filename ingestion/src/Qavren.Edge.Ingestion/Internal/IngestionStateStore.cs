@@ -439,6 +439,59 @@ internal sealed class IngestionStateStore
             ],
             cancellationToken);
 
+    /// <summary>
+    /// Withdraws the selected-metadata fingerprint one document's row was written under, inside a
+    /// transaction the CALLER owns. Both skip gates then decline the document until a pass that
+    /// finishes writes the fingerprint back, so rows a pass changed and then abandoned are never
+    /// vouched for by the row an earlier pass left.
+    /// </summary>
+    public Task<int> ClearMetadataHashAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string collection,
+        string sourceId,
+        string documentId,
+        CancellationToken cancellationToken) =>
+        ExecuteAsync(
+            connection,
+            transaction,
+            $"""
+             UPDATE "{DocumentTable}" SET "{IngestionMetadataMigration.HashColumn}" = NULL
+             WHERE "collection" = $c AND "source_id" = $s AND "document_id" = $d
+             """,
+            [
+                new SqliteParameter("$c", collection),
+                new SqliteParameter("$s", sourceId),
+                new SqliteParameter("$d", documentId),
+            ],
+            cancellationToken);
+
+    /// <summary>
+    /// Documents of one source that have chunks in <paramref name="dataTable"/> and no state row.
+    /// A run that stops inside a new document leaves exactly that, and a prune that listed state
+    /// rows alone would never see it once the source stopped yielding the document.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> ListUncheckpointedDocumentsAsync(
+        string dataTable, string collection, string sourceId, CancellationToken cancellationToken)
+    {
+        var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using (connection.ConfigureAwait(false))
+        {
+            return await connection.QueryAsync(
+                $"""
+                 SELECT DISTINCT d."{IngestionColumns.DocumentId}" FROM "{dataTable}" d
+                 WHERE d."{IngestionColumns.SourceId}" = $s
+                   AND NOT EXISTS (
+                     SELECT 1 FROM "{DocumentTable}" r
+                     WHERE r."collection" = $c AND r."source_id" = $s
+                       AND r."document_id" = d."{IngestionColumns.DocumentId}")
+                 """,
+                reader => reader.GetString(0),
+                [new SqliteParameter("$c", collection), new SqliteParameter("$s", sourceId)],
+                cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>Deletes every state row under one source, inside a transaction the caller owns.</summary>
     public Task<int> DeleteSourceAsync(
         SqliteConnection connection,

@@ -103,7 +103,8 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
     /// host's pipeline puts it. A display field falls back to the document's
     /// <see cref="EdgeDocumentConverter.DocumentMetadataPrefix"/> root fact; an access field never
     /// does, and a chunk without a valid one fails the write after the document's stored chunks are
-    /// deleted.
+    /// deleted. An access value belongs to the document: every chunk of one document must carry
+    /// the same one, and the chunks an earlier write stored take it before anything is embedded.
     /// </summary>
     public IReadOnlyList<IngestionMetadataField> MetadataFields { get; init; } = [];
 
@@ -184,7 +185,7 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                 for (var i = 0; i < window.Count; i++)
                 {
                     var chunk = window[i];
-                    metadata[i] = SelectedMetadata.Select(
+                    var selected = SelectedMetadata.Select(
                         MetadataFields,
                         key => chunk.HasMetadata && chunk.Metadata.TryGetValue(key, out var value)
                             ? Convert.ToString(value, CultureInfo.InvariantCulture)
@@ -192,6 +193,30 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                         key => RootFact(chunk.Document, EdgeDocumentConverter.DocumentMetadataPrefix + key),
                         _sourceId,
                         state.DocumentId);
+                    metadata[i] = selected;
+
+                    // An access value is the document's, as it is on IIngestionPipeline: the first
+                    // chunk sets it and a chunk that disagrees is refused like a missing one.
+                    state.Access ??= selected;
+                    foreach (var field in MetadataFields)
+                    {
+                        if (field.Kind == IngestionMetadataKind.Access
+                            && !Equals(selected[field.Name], state.Access[field.Name]))
+                        {
+                            throw new EdgeIngestionException(
+                                EdgeErrorCode.IngestionMetadataInvalid,
+                                string.Format(
+                                    CultureInfo.InvariantCulture,
+                                    "Document '{0}' supplies more than one value for the access field '{1}'.",
+                                    state.DocumentId,
+                                    field.Name))
+                            {
+                                SourceId = _sourceId,
+                                DocumentId = state.DocumentId,
+                                Remediation = "Put the same access value on every chunk of a document.",
+                            };
+                        }
+                    }
                 }
             }
             catch (EdgeIngestionException)
@@ -204,6 +229,15 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
 
                 throw;
             }
+
+            // Before the first embed: the chunks an earlier write stored take the new restriction
+            // even if the generator fails and they are all that is left of the document.
+            if (!state.AccessApplied && state.StoredKeys.Count != 0)
+            {
+                await ApplyAccessAsync(state.DocumentId, state.Access!, cancellationToken).ConfigureAwait(false);
+            }
+
+            state.AccessApplied = true;
         }
 
         var embeddings = await _generator.GenerateAsync(embedTexts, options: null, cancellationToken)
@@ -283,6 +317,47 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
         }
     }
 
+    /// <summary>Plain SQL in its own transaction, around no collection call (spec 9.5).</summary>
+    private Task<int> ApplyAccessAsync(
+        string documentId, Dictionary<string, object?> values, CancellationToken cancellationToken)
+    {
+        // Field names are validated identifiers; the values are bound, and an access value is never null.
+        var assignments = new List<string>();
+        var parameters = new List<SqliteParameter> { new("$s", _sourceId), new("$d", documentId) };
+        foreach (var field in MetadataFields)
+        {
+            if (field.Kind == IngestionMetadataKind.Access)
+            {
+                var name = "$m" + assignments.Count.ToString(CultureInfo.InvariantCulture);
+                assignments.Add($"\"{field.Name}\"={name}");
+                parameters.Add(new SqliteParameter(name, values[field.Name]));
+            }
+        }
+
+        if (assignments.Count == 0)
+        {
+            return Task.FromResult(0);
+        }
+
+        return _database.ExecuteInTransactionAsync(
+            async (connection, transaction, ct) =>
+            {
+                var command = connection.CreateCommand();
+                await using (command.ConfigureAwait(false))
+                {
+                    command.Transaction = transaction;
+                    command.CommandText =
+                        $"""
+                         UPDATE "{_dataTable}" SET {string.Join(",", assignments)}
+                         WHERE "{IngestionColumns.SourceId}" = $s AND "{IngestionColumns.DocumentId}" = $d
+                         """;
+                    command.Parameters.AddRange(parameters);
+                    return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                }
+            },
+            cancellationToken);
+    }
+
     private static string EmbedTextOf(IngestionChunk<string> chunk) =>
         ReadString(chunk, EdgeChunkerMediAdapter.EmbedTextKey) ?? chunk.Content;
 
@@ -313,6 +388,12 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
         public List<IngestionChunk<string>> Pending { get; } = [];
 
         public Dictionary<ContentHash, int> DuplicateOrdinals { get; } = [];
+
+        /// <summary>The first chunk's selection, which every later chunk's access values must equal.</summary>
+        public Dictionary<string, object?>? Access { get; set; }
+
+        /// <summary>True once the stored chunks carry <see cref="Access"/>.</summary>
+        public bool AccessApplied { get; set; }
 
         public int NextOrdinal { get; set; }
     }

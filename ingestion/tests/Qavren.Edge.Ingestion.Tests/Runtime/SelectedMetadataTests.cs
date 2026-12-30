@@ -125,6 +125,115 @@ public sealed class SelectedMetadataTests
 
         Assert.NotEqual(IngestionRunOutcome.Completed, run.Outcome);
         Assert.Equal(("green", null), (await RowsAsync(host))["a.txt"]);
+
+        // The host takes the change back before any pass finished under it. The row the first run
+        // left describes these very bytes and values, and must not vouch for chunks a stopped pass rewrote.
+        host.Generator.FailAlways = null;
+        var reverted = await RunAsync(host, Item("a.txt", "alpha", "red"));
+        Assert.Equal(0, reverted.DocumentsSkipped);
+        Assert.Equal(("red", null), (await RowsAsync(host))["a.txt"]);
+        Assert.Equal(1, (await RunAsync(host, Item("a.txt", "alpha", "red"))).DocumentsSkipped);
+    }
+
+    [Fact]
+    public async Task Chunks_a_stopped_pass_left_without_a_row_take_the_hosts_values_before_the_file_is_opened()
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red"));
+
+        // What a run suspended inside a new document leaves behind: chunks, and no row yet.
+        await ExecuteAsync(host, """DELETE FROM "qedge_ingest_document" """);
+
+        var unreadable = new DocumentSourceItem(
+            "a.txt", IngestionMediaTypes.PlainText, _ => throw new IOException("the file is gone"))
+        {
+            Metadata = new Dictionary<string, string>(StringComparer.Ordinal) { ["tenant"] = "green" },
+        };
+        var run = await RunAsync(host, unreadable);
+
+        Assert.Single(run.Failures);
+        Assert.Equal(("green", null), (await RowsAsync(host))["a.txt"]);
+    }
+
+    [Fact]
+    public async Task A_document_that_failed_for_good_is_skipped_while_its_bytes_and_metadata_stand()
+    {
+        var malformed = new EdgeExtractionException(EdgeErrorCode.DocumentMalformed, "bad") { ExtractorName = "throwing" };
+        using var host = await IngestionTestHost.StartAsync(o =>
+        {
+            Declare(o);
+            o.Extractors.Add(new ThrowingExtractor(malformed));
+        });
+        Assert.Single((await RunAsync(host, Item("a.txt", "alpha", "red"))).Failures);
+
+        var again = await RunAsync(host, Item("a.txt", "alpha", "red"));
+
+        Assert.Equal(1, again.DocumentsSkipped);
+        Assert.Empty(again.Failures);
+    }
+
+    [Fact]
+    public async Task A_field_redeclared_under_another_type_is_refused_before_anything_is_written()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "qedge-ingestion-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (var before = await IngestionTestHost.StartAsync(o => Score(o, typeof(string), 3), root: root))
+            {
+                await RunAsync(before, Item("a.txt", "alpha", null));
+            }
+
+            // "001" and "1" are two strings and one integer. The column keeps the affinity it was
+            // created with, so the declaration is refused whether or not the version moved.
+            using var after = await IngestionTestHost.StartAsync(o => Score(o, typeof(long), 4), root: root);
+            var error = await Assert.ThrowsAsync<EdgeConfigurationException>(
+                () => RunAsync(after, Item("a.txt", "alpha", null)));
+            Assert.Equal(EdgeErrorCode.IngestionCollectionSchemaMismatch, error.Code);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+
+        static void Score(IngestionOptions o, Type type, int version)
+        {
+            o.MetadataFields.Add(new("score") { Type = type });
+            o.MetadataMigrationVersion = version;
+        }
+    }
+
+    [Fact]
+    public async Task An_index_name_another_table_owns_is_refused()
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+
+        // What CREATE INDEX IF NOT EXISTS leaves when collection "a" with field "b_c" and collection
+        // "a_b" with field "c" share a database: one index, on whichever table came first.
+        await ExecuteAsync(host, """DROP INDEX "chunks_tenant_index" """);
+        await ExecuteAsync(host, """CREATE TABLE "other" ("x" TEXT)""");
+        await ExecuteAsync(host, """CREATE INDEX "chunks_tenant_index" ON "other"("x")""");
+
+        var error = await Assert.ThrowsAsync<EdgeConfigurationException>(
+            () => RunAsync(host, Item("a.txt", "alpha", "red")));
+        Assert.Equal(EdgeErrorCode.IngestionCollectionSchemaMismatch, error.Code);
+    }
+
+    [Fact]
+    public async Task A_display_value_the_host_stops_supplying_is_cleared_on_the_unchanged_chunks()
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red", "one"));
+
+        var run = await RunAsync(host, Item("a.txt", "alpha", "red"));
+
+        Assert.Equal(0, run.EmbedCalls);
+        Assert.Equal(("red", null), (await RowsAsync(host))["a.txt"]);
     }
 
     [Fact]
@@ -149,6 +258,7 @@ public sealed class SelectedMetadataTests
         Assert.Equal(EdgeErrorCode.IngestionOptionsInvalid, Refused(o => Add(o, new("tenant"), new("tenant"))));
         Assert.Equal(EdgeErrorCode.IngestionOptionsInvalid, Refused(o => Add(o, new("score") { Type = typeof(int) })));
         Assert.Equal(EdgeErrorCode.IngestionOptionsInvalid, Refused(o => Add(o, new("title") { MaxLength = 0 })));
+        Assert.Equal(EdgeErrorCode.IngestionOptionsInvalid, Refused(o => Add(o, new("tenant", (IngestionMetadataKind)7))));
 
         // The columns arrive through a migration the host numbers, above ingestion's own two.
         Assert.Equal(EdgeErrorCode.IngestionMigrationVersionConflict, Refused(o => o.MetadataFields.Add(new("tenant"))));
@@ -212,6 +322,13 @@ public sealed class SelectedMetadataTests
 
     private static Task<IngestionRunResult> RunAsync(IngestionTestHost host, params DocumentSourceItem[] items) =>
         host.Pipeline.RunAsync(IngestionSource.Items(items, "memory"), cancellationToken: Token);
+
+    private static async Task ExecuteAsync(IngestionTestHost host, string sql)
+    {
+        var connection = await host.Database.OpenConnectionAsync(Token).ConfigureAwait(false);
+        await using var lease = connection.ConfigureAwait(false);
+        await connection.ExecuteAsync(sql, parameters: null, Token).ConfigureAwait(false);
+    }
 
     /// <summary>The stored (tenant, title) of each document. Every document here is one chunk.</summary>
     private static async Task<Dictionary<string, (string? Tenant, string? Title)>> RowsAsync(IngestionTestHost host)

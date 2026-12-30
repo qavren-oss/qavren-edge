@@ -87,6 +87,9 @@ internal sealed class RecordingEmbeddingGenerator(int dimensions = 384)
 
     public int CallCount => _calls.Count;
 
+    /// <summary>When set, every call throws it.</summary>
+    public Exception? FailAlways { get; set; }
+
     /// <summary>Deterministic and distinct per text: a phase shift seeded by a hash of every char.</summary>
     public static float[] VectorFor(string value, int dimensions = 384)
     {
@@ -114,6 +117,10 @@ internal sealed class RecordingEmbeddingGenerator(int dimensions = 384)
 
         var inputs = values.ToList();
         _calls.Enqueue(inputs);
+        if (FailAlways is { } always)
+        {
+            throw always;
+        }
 
         var result = new GeneratedEmbeddings<Embedding<float>>();
         foreach (var value in inputs)

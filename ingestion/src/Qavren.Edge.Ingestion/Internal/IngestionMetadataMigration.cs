@@ -59,4 +59,67 @@ internal sealed class IngestionMetadataMigration(
             }
         }
     }
+
+    /// <summary>
+    /// Asserts every declared column is stored under its declared type and every declared index is
+    /// this table's. <see cref="UpAsync"/> adds only what is missing, so it can neither change a
+    /// column's type nor tell that the index name it found belongs to another collection, and it
+    /// does not run at all when a declaration changes without a new version.
+    /// </summary>
+    /// <exception cref="EdgeConfigurationException">6011, naming the field.</exception>
+    internal static async Task VerifyAsync(
+        IEdgeDatabase database,
+        string dataTable,
+        IReadOnlyList<IngestionMetadataField> fields,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<(string Name, string Type)> columns;
+        IReadOnlyList<(string Name, string Table)> indexes;
+        var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using (connection.ConfigureAwait(false))
+        {
+            columns = await connection.QueryAsync(
+                "SELECT name, type FROM pragma_table_info($t)",
+                reader => (reader.GetString(0), reader.GetString(1)),
+                [new SqliteParameter("$t", dataTable)],
+                cancellationToken).ConfigureAwait(false);
+            indexes = await connection.QueryAsync(
+                "SELECT name, tbl_name FROM sqlite_master WHERE type = 'index'",
+                reader => (reader.GetString(0), reader.GetString(1)),
+                parameters: null,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        foreach (var field in fields)
+        {
+            var stored = columns.FirstOrDefault(c => c.Name == field.Name).Type;
+            if (stored is null)
+            {
+                throw Mismatch(
+                    $"Metadata field '{field.Name}' has no column in collection '{dataTable}'.",
+                    "raise IngestionOptions.MetadataMigrationVersion so the migration adds it.");
+            }
+
+            // SQLite's affinity rule: a declared type containing INT is an integer column, and an
+            // integer column stores the text '001' as the number 1.
+            if (stored.Contains("INT", StringComparison.OrdinalIgnoreCase) != (field.Type == typeof(long)))
+            {
+                throw Mismatch(
+                    $"Metadata field '{field.Name}' is declared {field.Type.Name}; collection '{dataTable}' stores it as {stored}.",
+                    "a column's type cannot change in place. Declare the field under a new name.");
+            }
+
+            var index = $"{dataTable}_{field.Name}_index";
+            if (field.IsIndexed && indexes.FirstOrDefault(i => i.Name == index).Table != dataTable)
+            {
+                throw Mismatch(
+                    $"Metadata field '{field.Name}' is declared indexed; collection '{dataTable}' has no index '{index}' of its own.",
+                    "if another collection's table owns that index name, rename the field or the collection. " +
+                    "Otherwise raise IngestionOptions.MetadataMigrationVersion so the migration creates it.");
+            }
+        }
+
+        static EdgeConfigurationException Mismatch(string message, string remediation) =>
+            new(EdgeErrorCode.IngestionCollectionSchemaMismatch, message + " Remediation: " + remediation);
+    }
 }

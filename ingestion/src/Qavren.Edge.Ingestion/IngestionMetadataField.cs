@@ -91,6 +91,12 @@ public sealed record IngestionMetadataField
                 return $"Metadata field '{name}' is declared more than once.";
             }
 
+            // A cast integer would otherwise be read as Display, which is the weaker of the two.
+            if (!Enum.IsDefined(field.Kind))
+            {
+                return $"Metadata field '{name}' declares a kind that is not Display or Access.";
+            }
+
             if (field.Type != typeof(string) && field.Type != typeof(long))
             {
                 return $"Metadata field '{name}' is declared {field.Type.Name}; string and long are supported.";

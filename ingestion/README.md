@@ -221,6 +221,12 @@ A failed file with no indexed chunks stays skipped while its bytes and
 recipe remain unchanged. Committed windows of an interrupted document
 can be visible before its checkpoint. Re-run the same source to finish it.
 
+A source id owns its documents. A completed run and `PruneAsync` remove
+everything stored under that id that the source no longer yields. That
+includes the chunks of an interrupted document and chunks
+`EdgeVectorStoreMediWriter` wrote under the same id. Write one source id
+through one pipeline.
+
 ## Selected metadata
 
 A collection can store up to 16 declared scalar fields on every chunk, for host
@@ -253,12 +259,18 @@ var item = new DocumentSourceItem("warranty.md", IngestionMediaTypes.Markdown, o
   already applied. It only adds what is missing: to add a field later, declare it
   and raise the version. Rows written before it read back with empty
   `IngestedChunk.Metadata` until the next run.
+- A run is refused with [6011](../foundation/docs/errors.md) when a declared
+  field has no column, when its column was created under the other type, or
+  when another table owns an indexed field's index name
+  (`<collection>_<field>_index`). A type cannot change in place: declare the
+  field under a new name.
 - Each run compares a fingerprint of the policy version, the declared fields and
   the item's values before the timestamp and hash skips. A changed document has
   its rows updated in place with no embedding call. The item's values are written
   before the file is opened, so a tightened access value holds even if extraction
-  or embedding then fails. A reused vector is stored under the receiving
-  document's values. Raise `MetadataPolicyVersion` when the meaning of the values
+  or embedding then fails. A document a run stopped inside is visited again
+  on the next run, whatever the item's values are by then. A reused vector is
+  stored under the receiving document's values. Raise `MetadataPolicyVersion` when the meaning of the values
   changes: every document refreshes on its next run.
 - Read the values from `IngestedChunk.Metadata`. A dynamic collection opened by
   hand needs the four-argument `IngestionSchema.BuildDefinition`.
