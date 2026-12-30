@@ -1,6 +1,16 @@
 # Roadmap status
 
-Phase 4 · [Plan 10](10-background-transfers.md) section 1. Android foreground measurements complete. iOS testing uses only Mac mini simulators. Plan 11 expansion stays deferred.
+Phase 4 feasibility review · [Plan 10](10-background-transfers.md) section 1. Foreground measurements complete on the Pixel and Mac mini simulator. OS adapters and Plan 11 expansion stay deferred. Review follow-up on [Plan 03](03-scoped-retrieval.md) covers identifier isolation.
+
+## Cross-session review · 2026-12-29
+
+- Reviewed `feat/scoped-retrieval` at `4fd227d`, initially clean and even with origin. The tree at `1b2c6ce` matches the squash on `origin/main` (`fd42db7`). The separate OCR and dependency worktrees are clean. Neither is part of this branch. The dependency branch conflicts with main in `.github/dependabot.yml` and `Directory.Packages.props`.
+- [#117](https://github.com/qavren-oss/qavren-edge/pull/117) passed [run 52630511966](https://github.com/qavren-oss/qavren-edge/actions/runs/52630511966) after the timeout change, including all four device jobs and trim smoke. Both real-model jobs were skipped. [#116](https://github.com/qavren-oss/qavren-edge/pull/116) still has a failed gate after its macOS host job was cancelled. Its base is still the original embedding branch.
+- Rechecked the [six simulator transfers](../../../site/benchmarks.md#ios-simulator-foreground-transfers), both simulator backup logs and both Pixel transfer verifiers. All four simulator HTTP 206 offsets matched the saved file lengths and the new estimates accounted for retained bytes. Local copies are in `artifacts/p10/ios`. Removed only the temporary study simulator and cleaned the isolated builds on the Mac mini.
+- **Plan 03 correction.** Two real SQLite probes reproduced an ordinal ID collision. An unpaired surrogate in a source ID matched literal U+FFFD, both on lookup and on write. The existing 15 host suites had passed before the probes. New regression tests failed on the original scope, pipeline and DataIngestion writer. One shared source file now checks Unicode before binding or hashing IDs. The packages keep their existing dependencies. Valid supplementary characters and literal U+FFFD remain usable.
+- Earlier malformed IDs cannot be reconstructed from existing rows. If a producer emitted them, compare with the source of record and rebuild affected collections. No data or schema was rewritten.
+- **Verification after the fix.** Windows x64 with the local MiniLM and Qwen3 bundles: all 15 host suites passed, 2,248 tests, zero failures, 32 skipped, one unselected. Chat was rerun on its own at 495 of 495 after a combined run ended without a summary. The trimmed and Native AOT smoke tests passed. The private SDK 10.0.401 resolves ILCompiler 10.0.12, which NuGet audit rejects (NU1903, GHSA-p3jp-9v83-76w9), so the AOT check used the cached 10.0.16 compiler and runtime. Pins and audit settings are unchanged.
+- **Stack follow-up.** `main`'s tree equals `1b2c6ce`, which #116 already contains, so `51e6267` merges `main` into `feat/retrieval-evaluation` with the branch tree unchanged. #116 now targets `main` with the same 16-file diff, and the push reran its checks. The review changes are committed on this branch for #117.
 
 ## Device lane fixes · 2026-12-29
 
@@ -370,8 +380,6 @@ Windows x64, private SDK 10.0.401 under ignored `artifacts/sdk401`. Use a local 
 
 ## Next action
 
-The work through the iOS trimmed consumer fix is committed on `feat/scoped-retrieval`, stacked on `feat/retrieval-evaluation` (#116). Merge #116 first, then rebase this branch onto `main`. The first CI run failed the Android and Mac Catalyst device lanes. The [fixes](#device-lane-fixes--2026-12-29) are on the branch and both lanes passed in run `52622679771`, Android on an Azure-hosted runner.
-
-Decide whether the packages should carry the Android drop target for consumers. Until then an affected build host ships a broken APK.
-
-[Plan 03](03-scoped-retrieval.md) section 4 is the one remaining item that needs no hardware or decision. It needs its own migration and its own change. Use the Mac mini simulator for iOS functional verification. Do not schedule physical iPhone checks. Keep device-only claims, OS transfer adapters and extra cache entries deferred. No release tag before the open device checks in [Plan 12](12-docs-release.md) are decided.
+1. Reproduce the Android native-library conflict in a clean consumer using the packed ONNX packages. Inspect the final APK for glibc dependencies and run the first ORT and GenAI calls. Decide how to protect consumers before shipping. The [device test fix](#device-lane-fixes--2026-12-29) currently covers only that test head.
+2. Squash #116 into `main` once its checks pass. Then confirm `main`'s tree equals `51e6267`'s, merge `main` into this branch keeping this branch's tree, retarget #117 to `main` and squash it. No merge or release action was taken in this review.
+3. Keep [Plan 03](03-scoped-retrieval.md) section 4 for a separate migration. Use the Mac mini simulator for iOS functional verification. Do not schedule physical iPhone checks. Keep device-only claims, OS transfer adapters and extra cache entries deferred. Review the open [Plan 12](12-docs-release.md) checks before any release.

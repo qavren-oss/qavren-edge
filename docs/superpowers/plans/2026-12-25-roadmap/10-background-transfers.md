@@ -7,6 +7,7 @@
 - [x] Read [the current transfer exclusions](../../../../chat/README.md#foreground-transfer-and-retry) and inventory the shared `IOnnxModelStore`, `HttpOnnxModelSource`, `OnnxModelLayout.Paths.cs` and `ChatModelProvisioner`.
 - [x] Measure foreground cancellation and retry on the host with both pinned manifests, using both HTTP 206 and HTTP 200 on resume. Verify the final files and offline reopen.
 - [x] Benchmark foreground resume on Android under repeated suspension with one embedding and one chat manifest. Record completed bytes, repeated bytes, completion time and user interventions.
+- [x] Verify foreground recovery on the Mac mini simulator after two controlled pauses and, separately, two terminations and explicit retries per model. Check saved lengths, HTTP ranges, digests and offline use.
 - [ ] Physical iOS behavior remains unverified. No physical iOS device is available. Keep this separate from the simulator evidence.
 - [ ] Prototype one platform at a time in the app. Compare an Android OS-managed downloader or scheduled worker against a background URL session on Apple platforms. Recheck current platform documentation, minimum supported versions, transfer destinations, app relaunch callbacks, network constraints and authentication before choosing an API. Record differences for suspension, process eviction, user force-stop and reboot. Promise only behavior demonstrated on a physical device.
 - [ ] Stop after the prototype if the OS mechanism cannot protect private files, enforce the requested network policy or support the required authentication. Document the existing foreground alternative. Write an ADR before adding a supported package.
@@ -80,8 +81,16 @@ new plan estimates matched retained files. Server body writes exceeded
 bundle sizes by 2,031,616 bytes for MiniLM and 38,846,464 for Qwen3.
 
 Keep foreground retry. Short pauses on this setup did not require a
-scheduler. Longer suspension, network constraints, OS eviction, reboot
-and iOS remain unresolved. No OS-managed job ran.
+scheduler. Longer suspension, network constraints, OS eviction and reboot
+remain unresolved. No OS-managed job ran.
+
+### iOS simulator follow-up
+
+The [six simulator runs](../../../site/benchmarks.md#ios-simulator-foreground-transfers)
+verified both bundles offline. Process pauses needed no retries. After
+termination, all four HTTP 206 offsets matched the retained files. Excess
+server writes totaled 229,376 bytes for MiniLM and 2,310,144 for Qwen3.
+These results leave physical iOS suspension and OS-managed transfers open.
 
 ## 2. Define ownership and durable state
 

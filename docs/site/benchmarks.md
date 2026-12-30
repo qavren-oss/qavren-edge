@@ -631,6 +631,7 @@ appeared while frozen. Server writes continued into buffers, so counting
 server bytes alone would overstate on-device progress. All six transfers
 completed with HTTP 200 from offset zero for each file, no repeated bytes
 and one final ready marker. Each process survived its two interruptions.
+
 #### Force-stop and explicit retry
 
 A separate test paced the largest file for about 25 seconds. The harness
@@ -654,6 +655,38 @@ The remaining-byte estimate cannot guarantee a data cap.
 
 These tests did not cover OS eviction, reboot, network switching,
 authentication, long disconnections or an OS-managed job.
+
+### iOS simulator foreground transfers
+
+On 2026-12-29 an isolated iPhone 17 simulator on the Mac mini ran the
+same two pinned bundles over loopback. The Debug app used iOS 27.3,
+Xcode 27.3, .NET SDK 10.0.401 and `MtouchLink=None`. Each number is one
+run from first approval to publication, including interruptions.
+
+| Model | Bundle bytes | Uninterrupted ms | Two process pauses ms | Two relaunches ms |
+| --- | ---: | ---: | ---: | ---: |
+| MiniLM | 23,257,561 | 17,713 | 21,934 | 23,766 |
+| Qwen3 | 495,088,583 | 17,943 | 23,048 | 23,424 |
+
+Near 25% and 75% of the largest file, the harness stopped just the app
+process with `SIGSTOP` and confirmed its partial file held steady for
+2.5 seconds before `SIGCONT`. Both paused transfers finished on the
+original connections with zero excess body bytes.
+
+In separate runs the harness terminated the app twice with `simctl` and
+explicitly approved each retry on relaunch. Each HTTP 206 offset matched
+the saved partial length. Qwen3 also reused its completed 331,869-byte
+graph. Excess bytes measure server writes above bundle size.
+
+| Model | HTTP 206 offsets in bytes | Server body bytes | Excess bytes |
+| --- | --- | ---: | ---: |
+| MiniLM | 5,816,320 and 17,367,040 | 23,486,937 | 229,376 |
+| Qwen3 | 124,108,800 and 365,608,960 | 497,398,727 | 2,310,144 |
+
+All six runs published one ready marker, verified every file length and
+digest, then reopened the bundle with HTTP refused. These controlled
+pauses and relaunches establish foreground recovery only. Actual iOS
+suspension, eviction and background transfers on hardware remain untested.
 
 ## SQLite maintenance study
 
