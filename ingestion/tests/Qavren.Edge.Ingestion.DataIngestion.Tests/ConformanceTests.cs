@@ -157,6 +157,47 @@ public sealed class ConformanceTests
         Assert.Equal("collection", error.ParamName);
     }
 
+    [Fact]
+    public async Task Declared_metadata_is_written_and_a_chunk_without_its_access_value_is_refused()
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access), new("title")];
+        using var host = await MediTestHost.StartAsync(o =>
+        {
+            o.MetadataFields.Add(fields[0]);
+            o.MetadataFields.Add(fields[1]);
+            o.MetadataMigrationVersion = 3;
+        });
+        using var collection = host.Store.GetDynamicCollection("chunks", IngestionSchema.BuildDefinition(
+            384, Microsoft.Extensions.VectorData.DistanceFunction.CosineDistance, fullTextIndexed: true, fields));
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        var document = new IngestionDocument("doc");
+
+        var chunk = new IngestionChunk<string>("alpha", document, null);
+        chunk.Metadata["tenant"] = "red";
+        await writer.WriteAsync(new[] { chunk }.ToAsyncEnumerable(), Token);
+        Assert.Equal("red|", await TenantAndTitleAsync());
+
+        // The same document again, now with nothing the host vouches for: it leaves the index.
+        var calls = host.Generator.CallCount;
+        var error = await Assert.ThrowsAsync<EdgeIngestionException>(() =>
+            writer.WriteAsync(new[] { new IngestionChunk<string>("alpha", document, null) }.ToAsyncEnumerable(), Token));
+        Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, error.Code);
+        Assert.Equal(calls, host.Generator.CallCount);
+        Assert.Equal(string.Empty, await TenantAndTitleAsync());
+
+        async Task<string> TenantAndTitleAsync()
+        {
+            var connection = await host.Database.OpenConnectionAsync(Token).ConfigureAwait(false);
+            await using (connection.ConfigureAwait(false))
+            {
+                return string.Join(',', await connection.QueryAsync(
+                    "SELECT \"tenant\" || '|' || coalesce(\"title\", '') FROM \"chunks\"",
+                    reader => reader.GetString(0),
+                    cancellationToken: Token).ConfigureAwait(false));
+            }
+        }
+    }
+
     private static async Task<FileInfo> WriteFileAsync(MediTestHost host, string name, string content)
     {
         var directory = Path.Combine(host.Root, "docs");

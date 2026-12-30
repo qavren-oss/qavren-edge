@@ -26,6 +26,13 @@ generator to `EdgeVectorStoreMediWriter`. The writer checks the embedding space
 before it generates vectors. External generators require a stable
 `ChunkModelProfile.EmbeddingRevision`.
 
+For a collection with declared metadata fields, open it with the four-argument
+`IngestionSchema.BuildDefinition` and set the writer's `MetadataFields` to the same
+list. Each value is read from the chunk's own metadata under the field's name. A
+display field falls back to the document's `qedge.meta.<name>` fact. A chunk
+without a valid access value fails the write with 6056 before any embedding, and
+the document's stored chunks are deleted.
+
 Why a shim rather than a dependency on MEDI's implementation package is ADR 0011.
 
 Sub-project README: [ingestion/README.md](https://github.com/qavren-oss/qavren-edge/blob/main/ingestion/README.md).

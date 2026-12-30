@@ -49,11 +49,22 @@ public static partial class IngestionEdgeBuilderExtensions
         //         DocumentPrefix reserve, no tokenizer exists at builder time, and
         //         AddOnnxIngestion() has not even been chained yet.
         Validate(options);
+        if (IngestionMetadataField.Validate([.. options.MetadataFields]) is { } problem)
+        {
+            throw Invalid(problem);
+        }
+
+        if (options.MetadataFields.Count != 0 && !(options.MetadataMigrationVersion > migrationVersion + 1))
+        {
+            throw new EdgeConfigurationException(EdgeErrorCode.IngestionMigrationVersionConflict,
+                "IngestionOptions.MetadataFields needs MetadataMigrationVersion, above both ingestion migrations.");
+        }
 
         // ---- 2. The definition, programmatically. No attributed record type, no reflection.
         var dimensions = options.Dimensions ?? options.Model.Dimensions;
+        IngestionMetadataField[] metadata = [.. options.MetadataFields];
         var definition = IngestionSchema.BuildDefinition(
-            dimensions, options.DistanceFunction, options.FullTextIndexed);
+            dimensions, options.DistanceFunction, options.FullTextIndexed, metadata);
 
         var collectionOptions = new EdgeVectorStoreCollectionOptions { Definition = definition };
         options.ConfigureCollection?.Invoke(collectionOptions);
@@ -85,6 +96,18 @@ public static partial class IngestionEdgeBuilderExtensions
         builder.AddMigrations(
             [new IngestionStateMigration(migrationVersion + 1, options.StateTablePrefix)],
             options.DatabaseName);
+
+        // A fresh database gets the metadata columns from the definition above and a database from
+        // an earlier release gets them here; either way this adds the state table's fingerprint.
+        if (metadata.Length != 0)
+        {
+            builder.AddMigrations(
+                [
+                    new IngestionMetadataMigration(
+                        options.MetadataMigrationVersion!.Value, options.CollectionName, options.StateTablePrefix, metadata),
+                ],
+                options.DatabaseName);
+        }
 
         // ---- 4. TryAdd everything else. Every registration is guarded, because SP2 has two paths
         //         that are not and SP3 must not add a third.
@@ -139,6 +162,14 @@ public static partial class IngestionEdgeBuilderExtensions
         {
             throw new EdgeConfigurationException(EdgeErrorCode.IngestionMigrationVersionConflict,
                 "Assign one new index registry version above both ingestion migrations.");
+        }
+
+        // shortcut: a generation records a fingerprint of its tables' DDL, which adding a column
+        // changes. Lift this when generations get a metadata migration of their own.
+        if (registration.Options.MetadataFields.Count != 0)
+        {
+            throw new EdgeConfigurationException(EdgeErrorCode.IngestionOptionsInvalid,
+                "Selected metadata fields are not supported together with managed index generations.");
         }
 
         var shape = registration.CollectionOptions;

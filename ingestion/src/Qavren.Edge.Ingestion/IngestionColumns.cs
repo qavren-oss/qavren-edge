@@ -65,6 +65,14 @@ public static class IngestionColumns
     public const string HeadingPathSeparator = " \u203A ";
 
     /// <summary>
+    /// True for a name a selected metadata field cannot take: a column above, or one of SQLite's
+    /// own names for the row id, which a real column of that name would hide.
+    /// </summary>
+    internal static bool IsReserved(string name) => name is Key or Embedding or SourceId or DocumentId or Ordinal
+        or Text or HeadingPath or ContentHash or CharStart or CharEnd or TokenCount or Page or BlockKind
+        or ExtractorId or MediaType or CreatedUtc or "rowid" or "oid";
+
+    /// <summary>
     /// Makes one heading safe to join: control characters go, whitespace runs collapse to a single
     /// space, every occurrence of <see cref="HeadingPathSeparator"/> collapses to a single space,
     /// and the result is trimmed. Heading text is display text, so this is lossless in every way a
