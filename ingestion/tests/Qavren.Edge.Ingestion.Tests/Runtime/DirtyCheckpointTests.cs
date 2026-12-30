@@ -58,11 +58,13 @@ public sealed class DirtyCheckpointTests
     }
 
     [Theory]
-    [InlineData("NoTextLayer")]
-    [InlineData("Unsupported")]
-    public async Task Chunks_removed_before_their_checkpoint_was_written_come_back_with_the_old_bytes(string status)
+    [InlineData("NoTextLayer", false)]
+    [InlineData("Unsupported", false)]
+    [InlineData("NoTextLayer", true)]
+    public async Task Chunks_removed_before_their_checkpoint_was_written_come_back_with_the_old_bytes(
+        string status, bool thenOversized)
     {
-        using var host = await IngestionTestHost.StartAsync();
+        using var host = await IngestionTestHost.StartAsync(o => o.MaxDocumentBytes = 100);
         var source = new RecordingSource().Add("note", "alpha");
         await host.Pipeline.RunAsync(source, cancellationToken: Token);
 
@@ -80,6 +82,14 @@ public sealed class DirtyCheckpointTests
         Assert.Equal(IngestionRunOutcome.Failed, stopped.Outcome);
         Assert.Equal(0, await ChunksAsync(host));
         await ExecuteAsync(host, """DROP TRIGGER "refuse_checkpoint" """);
+
+        // A verdict in between that never opens the file has no hash of its own to record, and the
+        // stopped row's must not be recorded for it: with no chunk left the next run would skip on it.
+        if (thenOversized)
+        {
+            Assert.Single((await host.Pipeline.RunAsync(
+                source.Replace("note", new string('x', 101)), cancellationToken: Token)).Failures);
+        }
 
         await host.Pipeline.RunAsync(source.Remove("note").Add("note", "alpha"), cancellationToken: Token);
 

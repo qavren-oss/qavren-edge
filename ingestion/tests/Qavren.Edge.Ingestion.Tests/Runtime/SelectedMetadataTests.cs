@@ -398,11 +398,17 @@ public sealed class SelectedMetadataTests
                     o.MetadataMigrationVersion = 3;
                 },
                 root: root).ConfigureAwait(true);
-            var error = await Record.ExceptionAsync(() => RunAsync(after, Item("a.txt", "alpha", "acme"))).ConfigureAwait(true);
+            if (accepted)
+            {
+                var run = await RunAsync(after, Item("a.txt", "alpha", "acme")).ConfigureAwait(true);
+                Assert.Equal(IngestionRunOutcome.Completed, run.Outcome);
+                Assert.Equal(1, run.DocumentsIndexed);
+                return;
+            }
 
-            Assert.Equal(
-                accepted ? null : EdgeErrorCode.IngestionCollectionSchemaMismatch,
-                (error as EdgeConfigurationException)?.Code);
+            var error = await Assert.ThrowsAsync<EdgeConfigurationException>(
+                () => RunAsync(after, Item("a.txt", "alpha", "acme"))).ConfigureAwait(true);
+            Assert.Equal(EdgeErrorCode.IngestionCollectionSchemaMismatch, error.Code);
         });
     }
 
