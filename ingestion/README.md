@@ -271,7 +271,9 @@ var item = new DocumentSourceItem("warranty.md", IngestionMediaTypes.Markdown, o
   the item's values before the timestamp and hash skips. A changed document has
   its rows updated in place with no embedding call. The item's values are written
   before the file is opened, so a tightened access value holds even if extraction
-  or embedding then fails. A document a run stopped inside is visited again
+  or embedding then fails. If an access value cannot be written, or the chunks of a
+  document without one cannot be removed, the run ends `Failed` with
+  [6205](../foundation/docs/errors.md). A document a run stopped inside is visited again
   on the next run, whatever the item's values are by then. A reused vector is
   stored under the receiving document's values. Raise `MetadataPolicyVersion` when the meaning of the values
   changes: every document refreshes on its next run.

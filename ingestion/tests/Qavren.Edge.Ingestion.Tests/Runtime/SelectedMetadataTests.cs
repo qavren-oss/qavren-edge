@@ -39,6 +39,35 @@ public sealed class SelectedMetadataTests
         Assert.Equal(0, (await host.Pipeline.GetStatusAsync(ct: Token)).ChunkCount);
     }
 
+    [Theory]
+    [InlineData("UPDATE", "green")]
+    [InlineData("UPDATE", null)]
+    [InlineData("DELETE", null)]
+    public async Task An_access_value_that_cannot_be_enforced_fails_the_run(string refused, string? tenant)
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red"));
+        await ExecuteAsync(
+            host,
+            $"""
+             CREATE TRIGGER "refuse_state" BEFORE {refused} ON "qedge_ingest_document"
+             BEGIN SELECT RAISE(ABORT, 'refused'); END
+             """);
+
+        var run = await RunAsync(host, Item("a.txt", "alpha", tenant));
+
+        // Enforced, or a run that says it was not. Never a completed run over the old value.
+        if ((await RowsAsync(host)).ContainsValue(("red", null)))
+        {
+            Assert.Equal(IngestionRunOutcome.Failed, run.Outcome);
+            Assert.Equal(EdgeErrorCode.IngestionCheckpointWriteFailed, run.Failure!.Code);
+        }
+
+        await ExecuteAsync(host, """DROP TRIGGER "refuse_state" """);
+        await RunAsync(host, Item("a.txt", "alpha", tenant));
+        Assert.DoesNotContain(("red", null), (await RowsAsync(host)).Values);
+    }
+
     [Fact]
     public async Task Changing_only_the_metadata_rewrites_that_documents_rows_and_embeds_nothing()
     {

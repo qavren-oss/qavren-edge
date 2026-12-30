@@ -40,6 +40,7 @@ internal sealed class IngestionRunner
     private readonly string _dataTable;
     private readonly int _dimensions;
     private readonly IngestionMetadataField[] _metadataFields;
+    private readonly bool _access;
 
     public IngestionRunner(
         IngestionRegistration registration,
@@ -64,6 +65,7 @@ internal sealed class IngestionRunner
         _logger = logger;
         _dataTable = dataTable;
         _metadataFields = [.. registration.Options.MetadataFields];
+        _access = _metadataFields.Any(f => f.Kind == IngestionMetadataKind.Access);
 
         // The width the collection was created with, which a reused vector must have. The
         // definition is the one the pipeline opened the collection with.
@@ -642,8 +644,6 @@ internal sealed class IngestionRunner
         var opts = _registration.Options;
         var collection = opts.CollectionName;
         var started = _time.GetTimestamp();
-        var stored = await _state.GetDocumentAsync(
-            collection, source.Id, item.DocumentId, cancellationToken).ConfigureAwait(false);
 
         // ---- Selected metadata, ahead of everything a consumer supplies - extractor selection
         // included, because a CanExtract that throws must not leave an old access value standing.
@@ -655,49 +655,31 @@ internal sealed class IngestionRunner
         // gate, the extractor or the embedder below does with the document.
         var host = HostMetadata(item);
         var metadataHash = MetadataHash(host);
-        var metadataCurrent = true;
-        if (_metadataFields.Length != 0)
+        IngestionDocumentState? stored;
+        bool metadataCurrent;
+        EdgeIngestionException? invalid;
+        try
         {
-            Dictionary<string, object?> supplied;
-            try
-            {
-                supplied = SelectedMetadata.Select(
-                    _metadataFields, Lookup(host), extracted: null, source.Id, item.DocumentId);
-            }
-            catch (EdgeIngestionException ex) when (ex.Code is EdgeErrorCode.IngestionMetadataInvalid)
-            {
-                // Required policy data is missing, so nothing of the document stays searchable. The
-                // chunks and the row that vouched for them go in ONE transaction: a stop between
-                // the two would leave a row the gates skip over chunks that are gone. Counted from
-                // the table, because a run that stopped inside the document left chunks and no row.
-                if (await StoredChunkCountAsync(source.Id, item.DocumentId, cancellationToken).ConfigureAwait(false) != 0)
-                {
-                    counters.ChunksRemoved += await _database.ExecuteInTransactionAsync(
-                        async (connection, transaction, ct) =>
-                        {
-                            var removed = await _writer.DeleteDocumentChunksAsync(
-                                connection, transaction, source.Id, item.DocumentId, ct).ConfigureAwait(false);
-                            await _state.DeleteDocumentAsync(
-                                connection, transaction, collection, source.Id, item.DocumentId, ct).ConfigureAwait(false);
-                            return removed;
-                        },
-                        cancellationToken).ConfigureAwait(false);
-                }
+            stored = await _state.GetDocumentAsync(
+                collection, source.Id, item.DocumentId, cancellationToken).ConfigureAwait(false);
+            (metadataCurrent, invalid) = await ApplyHostMetadataAsync(
+                source.Id, item.DocumentId, stored, host, metadataHash, counters, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (_access && (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
+        {
+            // The chunks still carry the value the host withdrew. One failed document in a completed
+            // run would hide that, so the run fails.
+            throw CheckpointFailed(
+                "The access values of document '{0}' could not be applied to its stored chunks.",
+                source.Id, item.DocumentId, runId, ex);
+        }
 
-                return await RecordFailureAsync(
-                    item, source.Id, runId, stored: null, Failure(ex), started, cancellationToken, ex,
-                    metadataHash: metadataHash)
-                    .ConfigureAwait(false);
-            }
-
-            // By the table again, not by the row: chunks without a row take the host's values too.
-            metadataCurrent = stored is { Status: not IngestionDocumentStatus.InProgress }
-                && stored.MetadataHash == metadataHash;
-            if (!metadataCurrent
-                && await StoredChunkCountAsync(source.Id, item.DocumentId, cancellationToken).ConfigureAwait(false) != 0)
-            {
-                await ApplyMetadataAsync(source.Id, item.DocumentId, supplied, cancellationToken).ConfigureAwait(false);
-            }
+        if (invalid is not null)
+        {
+            return await RecordFailureAsync(
+                item, source.Id, runId, stored: null, Failure(invalid), started, cancellationToken, invalid,
+                metadataHash: metadataHash)
+                .ConfigureAwait(false);
         }
 
         // ---- Extractor selection comes before the gates, because spec 9.2's ExtractorFingerprint
@@ -1422,6 +1404,51 @@ internal sealed class IngestionRunner
         : IngestionMetadataField.Fingerprint(_metadataFields, _registration.Options.MetadataPolicyVersion, host);
 
     /// <summary>
+    /// Brings a document's stored chunks under the host's values before anything else looks at it.
+    /// Without a valid access value nothing of the document stays searchable. What is stored is read
+    /// from the table, not from the row: a run that stopped inside a new document left chunks and
+    /// no row, and they take the host's values too.
+    /// </summary>
+    /// <returns>Whether the row was already written under these values, and why they are unusable, or null.</returns>
+    private async Task<(bool Current, EdgeIngestionException? Invalid)> ApplyHostMetadataAsync(
+        string sourceId,
+        string documentId,
+        IngestionDocumentState? stored,
+        Dictionary<string, string>? host,
+        ContentHash metadataHash,
+        RunCounters counters,
+        CancellationToken cancellationToken)
+    {
+        if (_metadataFields.Length == 0)
+        {
+            return (true, null);
+        }
+
+        Dictionary<string, object?> supplied;
+        try
+        {
+            supplied = SelectedMetadata.Select(_metadataFields, Lookup(host), extracted: null, sourceId, documentId);
+        }
+        catch (EdgeIngestionException ex) when (ex.Code is EdgeErrorCode.IngestionMetadataInvalid)
+        {
+            await RemoveIndexedChunksAsync(sourceId, documentId, counters, cancellationToken).ConfigureAwait(false);
+            return (false, ex);
+        }
+
+        if (stored is { Status: not IngestionDocumentStatus.InProgress } && stored.MetadataHash == metadataHash)
+        {
+            return (true, null);
+        }
+
+        if (await StoredChunkCountAsync(sourceId, documentId, cancellationToken).ConfigureAwait(false) != 0)
+        {
+            await ApplyMetadataAsync(sourceId, documentId, supplied, cancellationToken).ConfigureAwait(false);
+        }
+
+        return (false, null);
+    }
+
+    /// <summary>
     /// Writes the values onto the document's stored chunks and marks its state row, in one
     /// transaction. Until a pass finishes, both gates decline the document, so values a pass wrote
     /// and then did not finish under are never vouched for by the row an earlier pass left,
@@ -1466,26 +1493,30 @@ internal sealed class IngestionRunner
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            throw new EdgeIngestionException(
-                EdgeErrorCode.IngestionCheckpointWriteFailed,
-                string.Format(
-                    CultureInfo.InvariantCulture,
-                    "The ingestion state row for document '{0}' could not be written.",
-                    row.DocumentId),
-                ex)
-            {
-                SourceId = row.SourceId,
-                DocumentId = row.DocumentId,
-                RunId = row.LastRunId,
-                Remediation =
-                    "An unwritten checkpoint means the next run would redo work it believes is done, so the run " +
-                    "aborts. The transaction rolled back, so the document stays at its previous state.",
-            };
+            throw CheckpointFailed(
+                "The ingestion state row for document '{0}' could not be written.",
+                row.SourceId, row.DocumentId, row.LastRunId, ex);
         }
 
         IngestionLog.StateCommitted(_logger, row.DocumentId, row.Status);
         _control.SignalCheckpoint();
     }
+
+    /// <summary>6205, which ends the run.</summary>
+    private static EdgeIngestionException CheckpointFailed(
+        string message, string sourceId, string documentId, string? runId, Exception inner) =>
+        new(
+            EdgeErrorCode.IngestionCheckpointWriteFailed,
+            string.Format(CultureInfo.InvariantCulture, message, documentId),
+            inner)
+        {
+            SourceId = sourceId,
+            DocumentId = documentId,
+            RunId = runId,
+            Remediation =
+                "An unwritten checkpoint means the next run would redo work it believes is done, so the run " +
+                "aborts. The transaction rolled back, so the document stays at its previous state.",
+        };
 
     /// <summary>
     /// <see cref="Evaluate"/> plus the waiting spec 10.2 attaches to it, which is the ONLY form the

@@ -927,6 +927,12 @@ document stays at its previous recorded state, and the run aborts: an
 unwritten checkpoint would make the next run believe finished work is still
 owed.
 
+Also raised when a document's `Access` metadata could not be applied to the
+chunks it already has: the update to a new value, or the removal of the
+chunks when the value is missing. Those chunks still carry the old value, so
+the run ends `Failed` and later documents are not reached. Do not serve
+searches that rely on the new values until a run completes.
+
 Remediation: Free disk space, raise `BusyTimeout`, or reduce write
 concurrency against the database, then re-run.
 
