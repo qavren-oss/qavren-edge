@@ -29,6 +29,21 @@ Phase 4 feasibility review · [Plan 10](10-background-transfers.md) section 1. F
 - New cases: metadata-only change with identical bytes, size and timestamp (zero embed calls, neighbour skipped), previous-release database, policy bump, missing, empty and oversized access values, oversized display value, embed failure after an access change, vector reuse, registration refusals, the retriever filter and citation title, and the DataIngestion writer.
 - Not run: device lanes, the trimmed and Native AOT smoke tests, DocFX and pack assertions. CI covers them on the pull request.
 
+### Review round · 2026-12-30
+
+Two read-only reviews of `2b96c0d`, both by OpenAI models (GPT-6.3 Astra on the runner, GPT-6 Luna on the schema and the bridge). The two Gemini reviews did not start: the OpenCode Google key was rejected. Thirteen findings, each checked against the code before it was changed. A third review covered [#118](https://github.com/qavren-oss/qavren-edge/pull/118): its one finding, a package-id prefix match in the Android guard, is fixed there in `fc96a02`.
+
+- **Stopped pass, then a revert.** The early write of the host's values now withdraws the state row's fingerprint in the same transaction (`metadata_hash = NULL`), and so does the full write after extraction. A row left by an earlier finished pass no longer vouches for chunks a stopped pass rewrote.
+- **Chunks with no row.** The early write keys on what is in the table. Chunks a suspended run left take the host's values too.
+- **Order.** The access check runs before extractor selection, so a `CanExtract` that throws cannot leave an old value standing. The host's values are read once per document.
+- **Invalid access value.** The chunks and the state row go in one transaction.
+- **Failure rows** carry the fingerprint. A document that failed for good is skipped again while its bytes and values stand.
+- **Schema.** Each run checks that every declared column exists under its declared type and that each index belongs to this table (6011). An undefined `IngestionMetadataKind` is refused at registration.
+- **DataIngestion writer.** An access value is the document's: chunks that disagree fail with 6056, and stored chunks take the new value before the embed.
+- **Prune.** It now also removes chunks with no state row under a source id the source no longer yields. This was wrong on `main` before this branch. It also removes `EdgeVectorStoreMediWriter` chunks written under that id, which the README now says.
+- **Verification.** Windows x64, SDK 10.0.401, Release, `net10.0`. Ingestion 543 tests, zero failures, 70 skipped for the absent vocabulary and models, one unselected. DataIngestion 18 of 18, Ingestion.Rag 11 of 11. `dotnet format --verify-no-changes` is clean on the four touched projects. New cases: a stopped pass followed by a revert, chunks with no row, a terminal failure skipped, a type change, a foreign index name, an undefined kind, a withdrawn display value, orphan prune, and the writer's failed embed and mixed access values. Not run: Core (unchanged), device lanes, trim and AOT smoke tests.
+- **Still open.** A collection with no declared field has no dirty marker: new bytes written in part, then a revert to the old bytes, are skipped by the hash gate. A general marker is a follow-up. No test covers a throwing `CanExtract`. The new cases were not run against the old code to watch them fail. A second vendor has not reviewed the change.
+
 ## Cross-session review · 2026-12-29
 
 - Reviewed `feat/scoped-retrieval` at `4fd227d`, initially clean and even with origin. The tree at `1b2c6ce` matches the squash on `origin/main` (`fd42db7`). The separate OCR and dependency worktrees are clean. Neither is part of this branch. The dependency branch conflicts with main in `.github/dependabot.yml` and `Directory.Packages.props`.
