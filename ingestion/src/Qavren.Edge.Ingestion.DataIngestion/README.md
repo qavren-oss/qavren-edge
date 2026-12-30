@@ -30,7 +30,8 @@ For a collection with declared metadata fields, open it with the four-argument
 `IngestionSchema.BuildDefinition` and set the writer's `MetadataFields` to the same
 list, including each field's kind. The writer freezes and validates the list and
 checks it against the collection model and SQLite table columns before reading
-chunks. A retired column remains in the table: keep that field in both the
+chunks. A string Access field's column must use the `BINARY` collation.
+A retired column remains in the table: keep that field in both the
 writer's and the collection's list, because an undeclared column could still
 be an access field. SQLite does not record whether a field was registered as
 Access or Display, so the writer cannot detect a kind mismatch. If a native

@@ -329,6 +329,16 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                 {
                     throw MetadataMismatch();
                 }
+
+                if (field.Kind == IngestionMetadataKind.Access && field.Type == typeof(string)
+                    && !ColumnCollation.IsBinary(connection, _dataTable, field.Name))
+                {
+                    throw new EdgeConfigurationException(
+                        EdgeErrorCode.IngestionCollectionSchemaMismatch,
+                        $"Access field '{field.Name}' is stored in collection '{_dataTable}' under a collation other than BINARY, " +
+                        "so a filter for one value also matches others. " +
+                        "Remediation: a column's collation cannot change in place. Declare the field under a new name.");
+                }
             }
         }
 

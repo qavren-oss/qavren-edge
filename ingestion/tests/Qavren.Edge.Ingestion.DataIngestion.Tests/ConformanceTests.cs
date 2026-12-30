@@ -558,6 +558,72 @@ public sealed class ConformanceTests
         Assert.Contains("INTEGER", error.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("NOCASE")]
+    [InlineData("RTRIM")]
+    public async Task Inexact_text_access_collation_is_refused_before_reading_chunks(string collation)
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        var connection = await host.Database.OpenConnectionAsync(Token);
+        await using (connection.ConfigureAwait(false))
+        {
+            await connection.ExecuteAsync(
+                $"ALTER TABLE chunks DROP COLUMN tenant; ALTER TABLE chunks ADD COLUMN tenant TEXT COLLATE {collation}",
+                cancellationToken: Token);
+        }
+
+        var read = false;
+        var error = await Assert.ThrowsAsync<EdgeConfigurationException>(() => writer.WriteAsync(Chunks(), Token));
+        Assert.Equal(EdgeErrorCode.IngestionCollectionSchemaMismatch, error.Code);
+        Assert.Contains("tenant", error.Message, StringComparison.Ordinal);
+        Assert.Contains("BINARY", error.Message, StringComparison.Ordinal);
+        Assert.False(read);
+        Assert.Equal(0, host.Generator.CallCount);
+
+        async IAsyncEnumerable<IngestionChunk<string>> Chunks()
+        {
+            read = true;
+            yield return TenantChunk("doc", "acme");
+            await Task.Yield();
+        }
+    }
+
+    [Fact]
+    public async Task Default_binary_text_access_collation_is_accepted()
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+
+        await writer.WriteAsync(new[] { TenantChunk("doc", "acme") }.ToAsyncEnumerable(), Token);
+        Assert.Single(await ReadRowsAsync(host.Database, "doc"));
+        Assert.Equal("acme", await ReadTenantAsync(host.Database));
+    }
+
+    [Fact]
+    public async Task Inexact_display_collation_remains_supported()
+    {
+        IngestionMetadataField[] fields = [new("tenant")];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        var connection = await host.Database.OpenConnectionAsync(Token);
+        await using (connection.ConfigureAwait(false))
+        {
+            await connection.ExecuteAsync(
+                "ALTER TABLE chunks DROP COLUMN tenant; ALTER TABLE chunks ADD COLUMN tenant TEXT COLLATE NOCASE",
+                cancellationToken: Token);
+        }
+
+        await writer.WriteAsync(new[] { TenantChunk("doc", "acme") }.ToAsyncEnumerable(), Token);
+        Assert.Single(await ReadRowsAsync(host.Database, "doc"));
+        Assert.Equal("acme", await ReadTenantAsync(host.Database));
+    }
+
     [Fact]
     public async Task Columns_with_non_metadata_affinity_do_not_block_the_writer()
     {

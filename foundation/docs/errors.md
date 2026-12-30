@@ -644,8 +644,9 @@ missing, its column does not have the affinity of the declared type (`TEXT`
 for `string`, `INTEGER` for `long`), an `Access` field of type `string` has a
 column whose collation is not `BINARY`, or another table owns its index name.
 The message names the field.
-`EdgeVectorStoreMediWriter` also refuses undeclared metadata-affinity columns
-and collection models that do not expose the declared fields with matching types.
+`EdgeVectorStoreMediWriter` also refuses non-`BINARY` string `Access` columns,
+undeclared metadata-affinity columns, and collection models that do not expose
+the declared fields with matching types.
 
 Remediation: Pass the same shaping values to `AddIngestion`'s
 `ConfigureCollection` that you passed to `AddVectorStore` — including
