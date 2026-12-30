@@ -113,7 +113,8 @@ public sealed class EdgeChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
 
         // A host can spell four special tokens its own way, with a tab or a hyphen inside one, and
         // the tokenizer does not say how. But "[SEP]" costs one token only as a special token: as
-        // text each bracket costs one as well. So when all four defaults cost one, no other is set.
+        // text each bracket costs one as well. So when all four defaults cost one, no other is set,
+        // except the same word in lower case, which adds no character that is a break.
         var defaults = new WordPieceTokenizerOptions();
         return tokenizer.CountTokens(defaults.UnknownToken) == 1
             && tokenizer.CountTokens(defaults.PaddingToken) == 1
