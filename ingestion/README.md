@@ -221,6 +221,55 @@ A failed file with no indexed chunks stays skipped while its bytes and
 recipe remain unchanged. Committed windows of an interrupted document
 can be visible before its checkpoint. Re-run the same source to finish it.
 
+## Selected metadata
+
+A collection can store up to 16 declared scalar fields on every chunk, for host
+filters and citation display. Nothing is stored unless a field is declared.
+
+```csharp
+edge.AddIngestion(1, o =>
+{
+    o.MetadataFields.Add(new("tenant", IngestionMetadataKind.Access) { IsIndexed = true });
+    o.MetadataFields.Add(new("title"));
+    o.MetadataMigrationVersion = 3;
+});
+
+var item = new DocumentSourceItem("warranty.md", IngestionMediaTypes.Markdown, open)
+{
+    Metadata = new Dictionary<string, string> { ["tenant"] = "acme", ["title"] = "Warranty" },
+};
+```
+
+- A field name is a lower-case identifier (`^[a-z][a-z0-9_]{0,62}$`) and the
+  metadata key it is read from. It cannot reuse a schema column or repeat. Types
+  are `string` (the default, `MaxLength` 256, at most 4096) and `long`.
+- An `Access` field is read from `DocumentSourceItem.Metadata` only, never from
+  extracted content. A document without a valid value fails with
+  [6056](../foundation/docs/errors.md) and its chunks are removed.
+- A `Display` field takes the item's value, otherwise `ExtractedDocument.Metadata`.
+  A malformed or oversized value is stored as null. Nothing is truncated.
+- `MetadataMigrationVersion` numbers the migration that adds the columns. It must
+  be above both ingestion migrations and above every migration the database has
+  already applied. It only adds what is missing: to add a field later, declare it
+  and raise the version. Rows written before it read back with empty
+  `IngestedChunk.Metadata` until the next run.
+- Each run compares a fingerprint of the policy version, the declared fields and
+  the item's values before the timestamp and hash skips. A changed document has
+  its rows updated in place with no embedding call. The item's values are written
+  before the file is opened, so a tightened access value holds even if extraction
+  or embedding then fails. A reused vector is stored under the receiving
+  document's values. Raise `MetadataPolicyVersion` when the meaning of the values
+  changes: every document refreshes on its next run.
+- Read the values from `IngestedChunk.Metadata`. A dynamic collection opened by
+  hand needs the four-argument `IngestionSchema.BuildDefinition`.
+
+Limits: filtering is equality in the host filter (see
+[Qavren.Edge.Ingestion.Rag](src/Qavren.Edge.Ingestion.Rag/README.md)), with no
+per-request metadata scope. Declared fields cannot be combined with
+`AddIndexMigrations`. Rows change only when a run reaches their document, so
+after changing an item's values or the policy version, run ingestion before
+serving searches.
+
 ## Selecting a chunker
 
 `Auto` uses the highest-priority registration for the extractor's advertised

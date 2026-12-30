@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DataIngestion;
+using Qavren.Edge.Ingestion.Internal;
 using Qavren.Edge.Sqlite;
 using Qavren.Edge.VectorData;
 using MEVD = Microsoft.Extensions.VectorData;
@@ -9,7 +10,7 @@ using MEVD = Microsoft.Extensions.VectorData;
 namespace Qavren.Edge.Ingestion.DataIngestion;
 
 /// <summary>
-/// Writes MEDI chunks into an SP2 collection shaped by <see cref="IngestionSchema.BuildDefinition"/>
+/// Writes MEDI chunks into an SP2 collection shaped by <see cref="IngestionSchema.BuildDefinition(int, string, bool)"/>
 /// (spec 11, plan task 6.3 step 4), so a MEDI pipeline and SP3's own <see cref="IIngestionPipeline"/>
 /// can share one collection and one search.
 /// <para>
@@ -53,7 +54,7 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
     /// <summary>Creates the writer.</summary>
     /// <param name="collection">
     /// An SP2 dynamic collection over the ingestion schema — what <c>EdgeVectorStore.GetDynamicCollection</c>
-    /// returns for <see cref="IngestionSchema.BuildDefinition"/>. Its data table and database are
+    /// returns for <see cref="IngestionSchema.BuildDefinition(int, string, bool)"/>. Its data table and database are
     /// resolved through <c>GetService</c>, so any other provider's collection is refused.
     /// </param>
     /// <param name="generator">The embedding generator. Called once per batch, outside any transaction.</param>
@@ -94,6 +95,17 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
 
     /// <summary>The source id every written row carries.</summary>
     public string SourceId => _sourceId;
+
+    /// <summary>
+    /// The selected metadata fields the collection declares: the list given to
+    /// <see cref="IngestionSchema.BuildDefinition(int, string, bool, IEnumerable{IngestionMetadataField})"/>.
+    /// A value is read from the chunk's own metadata under the field's name, which is where the
+    /// host's pipeline puts it. A display field falls back to the document's
+    /// <see cref="EdgeDocumentConverter.DocumentMetadataPrefix"/> root fact; an access field never
+    /// does, and a chunk without a valid one fails the write after the document's stored chunks are
+    /// deleted.
+    /// </summary>
+    public IReadOnlyList<IngestionMetadataField> MetadataFields { get; init; } = [];
 
     /// <inheritdoc />
     public override async Task WriteAsync(
@@ -163,6 +175,37 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
             embedTexts[i] = EmbedTextOf(window[i]);
         }
 
+        // Before the embed: a rejected chunk costs no inference, and its document leaves the index.
+        var metadata = new Dictionary<string, object?>?[window.Count];
+        if (MetadataFields.Count != 0)
+        {
+            try
+            {
+                for (var i = 0; i < window.Count; i++)
+                {
+                    var chunk = window[i];
+                    metadata[i] = SelectedMetadata.Select(
+                        MetadataFields,
+                        key => chunk.HasMetadata && chunk.Metadata.TryGetValue(key, out var value)
+                            ? Convert.ToString(value, CultureInfo.InvariantCulture)
+                            : null,
+                        key => RootFact(chunk.Document, EdgeDocumentConverter.DocumentMetadataPrefix + key),
+                        _sourceId,
+                        state.DocumentId);
+                }
+            }
+            catch (EdgeIngestionException)
+            {
+                var indexed = state.StoredKeys.Union(state.WrittenKeys).Cast<object>().ToList();
+                if (indexed.Count != 0)
+                {
+                    await _collection.DeleteAsync(indexed, cancellationToken).ConfigureAwait(false);
+                }
+
+                throw;
+            }
+        }
+
         var embeddings = await _generator.GenerateAsync(embedTexts, options: null, cancellationToken)
             .ConfigureAwait(false);
         if (embeddings.Count != window.Count)
@@ -209,6 +252,10 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                 RootFact(chunk.Document, EdgeDocumentConverter.MediaTypeKey) ?? EdgeDocumentConverter.DefaultMediaType,
                 contentHash,
                 createdUtc);
+            if (metadata[i] is { } selected)
+            {
+                ingested = ingested with { Metadata = selected };
+            }
 
             state.NextOrdinal++;
             state.WrittenKeys.Add(key);

@@ -54,7 +54,7 @@ internal sealed class MediTestHost : IDisposable
         return options.Resolve(ChunkModelProfile.MiniLmL6V2Int8, Tokenizer);
     }
 
-    public static async Task<MediTestHost> StartAsync()
+    public static async Task<MediTestHost> StartAsync(Action<IngestionOptions>? configure = null)
     {
         var root = Path.Combine(Path.GetTempPath(), "qedge-medi-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -75,7 +75,11 @@ internal sealed class MediTestHost : IDisposable
             edge.AddVectorStore();
             edge.Services.AddSingleton<IChunkTokenizer>(tokenizer);
             edge.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(generator);
-            edge.AddIngestion(1, o => o.Model = o.Model with { EmbeddingRevision = "recording-v1" });
+            edge.AddIngestion(1, o =>
+            {
+                o.Model = o.Model with { EmbeddingRevision = "recording-v1" };
+                configure?.Invoke(o);
+            });
         });
 
         var provider = services.BuildServiceProvider();

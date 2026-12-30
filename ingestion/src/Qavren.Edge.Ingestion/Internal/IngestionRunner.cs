@@ -39,6 +39,7 @@ internal sealed class IngestionRunner
     private readonly ILogger _logger;
     private readonly string _dataTable;
     private readonly int _dimensions;
+    private readonly IngestionMetadataField[] _metadataFields;
 
     public IngestionRunner(
         IngestionRegistration registration,
@@ -62,6 +63,7 @@ internal sealed class IngestionRunner
         _time = timeProvider;
         _logger = logger;
         _dataTable = dataTable;
+        _metadataFields = [.. registration.Options.MetadataFields];
 
         // The width the collection was created with, which a reused vector must have. The
         // definition is the one the pipeline opened the collection with.
@@ -638,6 +640,38 @@ internal sealed class IngestionRunner
         // registering an extractor for it later retries it automatically.
         var documentRecipe = DocumentRecipe(item, scope.Recipe, out var extractor, out var selected);
 
+        // ---- Selected metadata. The fingerprint covers what the HOST supplied, which is known
+        // before the file is opened, so it is compared ahead of every skip. A row written under
+        // another fingerprint takes the host's values now, and so an access restriction holds
+        // whatever a gate, the extractor or the embedder below does with the document.
+        var metadataCurrent = true;
+        if (_metadataFields.Length != 0)
+        {
+            Dictionary<string, object?> supplied;
+            try
+            {
+                supplied = SelectedMetadata.Select(
+                    _metadataFields, Lookup(item.Metadata), extracted: null, source.Id, item.DocumentId);
+            }
+            catch (EdgeIngestionException ex) when (ex.Code is EdgeErrorCode.IngestionMetadataInvalid)
+            {
+                // Required policy data is missing, so nothing of the document stays searchable. The
+                // row is recorded from the table, not from the stored count the delete just emptied.
+                await RemoveIndexedChunksAsync(source.Id, item.DocumentId, counters, cancellationToken)
+                    .ConfigureAwait(false);
+                return await RecordFailureAsync(
+                    item, source.Id, runId, stored: null, Failure(ex), started, cancellationToken, ex)
+                    .ConfigureAwait(false);
+            }
+
+            metadataCurrent = stored is not null && stored.MetadataHash == MetadataHash(item);
+            if (stored is not null && !metadataCurrent)
+            {
+                await _writer.SetMetadataAsync(source.Id, item.DocumentId, supplied, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+
         // ---- Size gate, enforcement point 1: the source declared a size, so the file is never
         // opened at all (spec 9.1).
         if (item.SizeBytes is { } declared && declared > opts.MaxDocumentBytes)
@@ -701,6 +735,7 @@ internal sealed class IngestionRunner
             && stored.SizeBytes == item.SizeBytes
             && stored.ModifiedUtc == item.LastModifiedUtc
             && stored.RecipeHash == documentRecipe.HashValue
+            && metadataCurrent
             && IngestionDocumentStatus.IsTerminal(stored.Status, stored.ChunkCount))
         {
             StampLater(collection, source.Id, item.DocumentId, runId);
@@ -734,6 +769,7 @@ internal sealed class IngestionRunner
             && (_registration.CheckSpace is null || stored.Status != IngestionDocumentStatus.Failed)
             && stored.ContentHash == hash
             && stored.RecipeHash == documentRecipe.HashValue
+            && metadataCurrent
             && IngestionDocumentStatus.IsTerminal(stored.Status, stored.ChunkCount))
         {
             StampLater(collection, source.Id, item.DocumentId, runId);
@@ -911,8 +947,23 @@ internal sealed class IngestionRunner
             diff = diff with { Added = identified, Unchanged = [], Repaired = [] };
         }
 
+        // Every declared field, now that the extractor's values exist. Unchanged and repaired chunks
+        // keep their vectors and take the values here, before any embed, so a failure below cannot
+        // leave them under the old ones.
+        Dictionary<string, object?>? metadata = null;
+        if (_metadataFields.Length != 0)
+        {
+            metadata = SelectedMetadata.Select(
+                _metadataFields, Lookup(item.Metadata), Lookup(document.Metadata), source.Id, item.DocumentId);
+            if (storedRows.Count != 0)
+            {
+                await _writer.SetMetadataAsync(source.Id, item.DocumentId, metadata, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+
         var facts = new DocumentFacts(
-            source.Id, item.DocumentId, extractor.Id, document.MediaType, _time.GetUtcNow());
+            source.Id, item.DocumentId, extractor.Id, document.MediaType, _time.GetUtcNow(), metadata);
 
         var added = 0;
         var reused = 0;
@@ -1285,8 +1336,17 @@ internal sealed class IngestionRunner
                 status,
                 error,
                 runId,
-                _time.GetUtcNow()),
+                _time.GetUtcNow(),
+                MetadataHash(item)),
             cancellationToken);
+
+    /// <summary>The fingerprint a document's state row is written under. Zero when no field is declared.</summary>
+    private ContentHash MetadataHash(DocumentSourceItem item) => _metadataFields.Length == 0
+        ? ContentHash.Zero
+        : IngestionMetadataField.Fingerprint(_metadataFields, _registration.Options.MetadataPolicyVersion, item.Metadata);
+
+    private static Func<string, string?> Lookup(IReadOnlyDictionary<string, string>? values) =>
+        key => values is not null && values.TryGetValue(key, out var value) ? value : null;
 
     private async Task CheckpointAsync(IngestionDocumentState row, CancellationToken cancellationToken)
     {

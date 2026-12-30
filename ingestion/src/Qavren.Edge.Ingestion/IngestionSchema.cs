@@ -34,10 +34,31 @@ public static class IngestionSchema
     /// <param name="fullTextIndexed">Mark <c>text</c> and <c>heading_path</c> full-text indexed.</param>
     /// <returns>The definition.</returns>
     public static MEVD.VectorStoreCollectionDefinition BuildDefinition(
-        int dimensions, string distanceFunction, bool fullTextIndexed)
+        int dimensions, string distanceFunction, bool fullTextIndexed) =>
+        BuildDefinition(dimensions, distanceFunction, fullTextIndexed, []);
+
+    /// <summary>
+    /// <see cref="BuildDefinition(int, string, bool)"/> plus one data property per selected metadata
+    /// field, after the schema's own columns.
+    /// </summary>
+    /// <param name="dimensions">The vector width.</param>
+    /// <param name="distanceFunction">One of MEVD's <c>DistanceFunction</c> constants.</param>
+    /// <param name="fullTextIndexed">Mark <c>text</c> and <c>heading_path</c> full-text indexed.</param>
+    /// <param name="metadataFields">The declared fields. The same set <c>AddIngestion</c> was given.</param>
+    /// <returns>The definition.</returns>
+    /// <exception cref="ArgumentException">A field is reserved, duplicated or out of bounds.</exception>
+    public static MEVD.VectorStoreCollectionDefinition BuildDefinition(
+        int dimensions, string distanceFunction, bool fullTextIndexed, IEnumerable<IngestionMetadataField> metadataFields)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(dimensions);
         ArgumentException.ThrowIfNullOrWhiteSpace(distanceFunction);
+        ArgumentNullException.ThrowIfNull(metadataFields);
+
+        IngestionMetadataField[] fields = [.. metadataFields];
+        if (IngestionMetadataField.Validate(fields) is { } problem)
+        {
+            throw new ArgumentException(problem, nameof(metadataFields));
+        }
 
         return new MEVD.VectorStoreCollectionDefinition
         {
@@ -68,6 +89,7 @@ public static class IngestionSchema
                 new MEVD.VectorStoreDataProperty(IngestionColumns.ExtractorId, typeof(string)),
                 new MEVD.VectorStoreDataProperty(IngestionColumns.MediaType, typeof(string)),
                 new MEVD.VectorStoreDataProperty(IngestionColumns.CreatedUtc, typeof(DateTimeOffset)),
+                .. fields.Select(f => new MEVD.VectorStoreDataProperty(f.Name, f.Type) { IsIndexed = f.IsIndexed }),
             ],
         };
     }

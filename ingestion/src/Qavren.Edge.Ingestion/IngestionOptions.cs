@@ -149,4 +149,24 @@ public sealed class IngestionOptions
 
     /// <summary>Consumer extractors, ahead of the built-ins in registration order.</summary>
     public IList<IDocumentExtractor> Extractors { get; } = [];
+
+    /// <summary>
+    /// Opt-in metadata columns stored on every chunk, for equality filters and citation display.
+    /// Empty by default, which keeps the schema of earlier releases. Declaring any requires
+    /// <see cref="MetadataMigrationVersion"/>, and is refused together with <c>AddIndexMigrations</c>.
+    /// </summary>
+    public IList<IngestionMetadataField> MetadataFields { get; } = [];
+
+    /// <summary>
+    /// The migration that adds the <see cref="MetadataFields"/> columns. Above both versions
+    /// <c>AddIngestion</c> claims, and unique across the database. It adds only what is missing, so
+    /// assign a new, higher version each time a field is added.
+    /// </summary>
+    public int? MetadataMigrationVersion { get; set; }
+
+    /// <summary>
+    /// Raise it when the meaning of a selected value changes. The next run then extracts every
+    /// document again and rewrites its fields in place, without new vectors.
+    /// </summary>
+    public int MetadataPolicyVersion { get; set; } = 1;
 }

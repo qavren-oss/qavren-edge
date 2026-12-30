@@ -18,6 +18,7 @@ namespace Qavren.Edge.Ingestion.Internal;
 /// <param name="Error">The last failure message, when the status is <c>Failed</c>.</param>
 /// <param name="LastRunId">The run that last touched it. Drives pruning.</param>
 /// <param name="UpdatedUtc">When the row was written.</param>
+/// <param name="MetadataHash">The selected-metadata fingerprint the row was written under, or zero.</param>
 internal sealed record IngestionDocumentState(
     string SourceId,
     string DocumentId,
@@ -30,7 +31,8 @@ internal sealed record IngestionDocumentState(
     string Status,
     string? Error,
     string? LastRunId,
-    DateTimeOffset UpdatedUtc);
+    DateTimeOffset UpdatedUtc,
+    ContentHash MetadataHash = default);
 
 /// <summary>The four populations spec 12's diagnostics keys report.</summary>
 /// <param name="Documents">All state rows.</param>
@@ -60,14 +62,19 @@ internal sealed class IngestionStateStore
 {
     private readonly IEdgeDatabase _database;
     private readonly string _prefix;
+    private readonly string _metadataHash;
 
-    public IngestionStateStore(IEdgeDatabase database, string tablePrefix)
+    public IngestionStateStore(IEdgeDatabase database, string tablePrefix, bool metadata = false)
     {
         ArgumentNullException.ThrowIfNull(database);
         ArgumentException.ThrowIfNullOrWhiteSpace(tablePrefix);
 
         _database = database;
         _prefix = tablePrefix;
+
+        // The column exists only where the collection declares selected metadata. Only the runner's
+        // store names it: every other reader gets a zero fingerprint and writes none.
+        _metadataHash = metadata ? "\"" + IngestionMetadataMigration.HashColumn + "\"" : "NULL";
         DocumentTable = tablePrefix + "_document";
         RunTable = tablePrefix + "_run";
         MetaTable = tablePrefix + "_meta";
@@ -168,7 +175,7 @@ internal sealed class IngestionStateStore
             var rows = await connection.QueryAsync(
                 $"""
                  SELECT "source_id","document_id","content_hash","recipe_hash","size_bytes","modified_utc",
-                        "extractor_id","chunk_count","status","error","last_run_id","updated_utc"
+                        "extractor_id","chunk_count","status","error","last_run_id","updated_utc",{_metadataHash}
                  FROM "{DocumentTable}"
                  WHERE "collection" = $c AND "source_id" = $s AND "document_id" = $d
                  """,
@@ -194,7 +201,7 @@ internal sealed class IngestionStateStore
             return await connection.QueryAsync(
                 $"""
                  SELECT "source_id","document_id","content_hash","recipe_hash","size_bytes","modified_utc",
-                        "extractor_id","chunk_count","status","error","last_run_id","updated_utc"
+                        "extractor_id","chunk_count","status","error","last_run_id","updated_utc",{_metadataHash}
                  FROM "{DocumentTable}"
                  WHERE "collection" = $c AND "source_id" = $s
                  ORDER BY "document_id"
@@ -258,7 +265,7 @@ internal sealed class IngestionStateStore
             return await connection.QueryAsync(
                 $"""
                  SELECT "source_id","document_id","content_hash","recipe_hash","size_bytes","modified_utc",
-                        "extractor_id","chunk_count","status","error","last_run_id","updated_utc"
+                        "extractor_id","chunk_count","status","error","last_run_id","updated_utc",{_metadataHash}
                  FROM "{DocumentTable}"
                  WHERE "collection" = $c AND "recipe_hash" = $rh AND "content_hash" = $ch AND "status" = $st
                    AND NOT ("source_id" = $s AND "document_id" = $d)
@@ -289,6 +296,12 @@ internal sealed class IngestionStateStore
     {
         ArgumentNullException.ThrowIfNull(row);
 
+        // Written in the row's own statement, so a row never claims a fingerprint it was not written under.
+        var (column, value, update) = _metadataHash == "NULL"
+            ? (string.Empty, string.Empty, string.Empty)
+            : ($",{_metadataHash}", ",$mh", $"{_metadataHash}=excluded.{_metadataHash},");
+        SqliteParameter[] fingerprint = column.Length == 0 ? [] : [Blob("$mh", row.MetadataHash)];
+
         return _database.ExecuteInTransactionAsync(
             async (connection, transaction, ct) =>
             {
@@ -298,9 +311,10 @@ internal sealed class IngestionStateStore
                     $"""
                      INSERT INTO "{DocumentTable}"
                        ("collection","source_id","document_id","content_hash","recipe_hash","size_bytes",
-                        "modified_utc","extractor_id","chunk_count","status","error","last_run_id","updated_utc")
-                     VALUES($c,$s,$d,$ch,$rh,$sz,$mt,$ex,$cc,$st,$er,$lr,$up)
+                        "modified_utc","extractor_id","chunk_count","status","error","last_run_id","updated_utc"{column})
+                     VALUES($c,$s,$d,$ch,$rh,$sz,$mt,$ex,$cc,$st,$er,$lr,$up{value})
                      ON CONFLICT("collection","source_id","document_id") DO UPDATE SET
+                       {update}
                        "content_hash"=excluded."content_hash",
                        "recipe_hash"=excluded."recipe_hash",
                        "size_bytes"=excluded."size_bytes",
@@ -326,6 +340,7 @@ internal sealed class IngestionStateStore
                         Nullable("$er", row.Error),
                         Nullable("$lr", row.LastRunId),
                         new SqliteParameter("$up", Stamp(row.UpdatedUtc)!),
+                        .. fingerprint,
                     ],
                     ct).ConfigureAwait(false);
 
@@ -769,7 +784,8 @@ internal sealed class IngestionStateStore
         reader.GetString(8),
         reader.IsDBNull(9) ? null : reader.GetString(9),
         reader.IsDBNull(10) ? null : reader.GetString(10),
-        ParseStamp(reader.GetString(11)) ?? default);
+        ParseStamp(reader.GetString(11)) ?? default,
+        ReadHash(reader, 12));
 
     private static ContentHash ReadHash(SqliteDataReader reader, int ordinal)
     {
