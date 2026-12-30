@@ -641,7 +641,8 @@ emitted SQL. Naming the first differing statement.
 
 Also raised when a run starts, for a selected metadata field: its column is
 missing, its column does not have the affinity of the declared type (`TEXT`
-for `string`, `INTEGER` for `long`), or another table owns its index name.
+for `string`, `INTEGER` for `long`), an `Access` field of type `string` has a
+column whose collation is not `BINARY`, or another table owns its index name.
 The message names the field.
 
 Remediation: Pass the same shaping values to `AddIngestion`'s
@@ -650,8 +651,8 @@ Remediation: Pass the same shaping values to `AddIngestion`'s
 `EdgeVectorStoreCollectionOptions.RemoveDiacritics` is `internal` and cannot
 otherwise be set to match from outside `Qavren.Edge.VectorData`. For a
 metadata field, raise `MetadataMigrationVersion` to add a missing column or
-index. A column's type cannot change in place and an index name cannot be
-shared: declare the field under a new name.
+index. A column's type or collation cannot change in place and an index name
+cannot be shared: declare the field under a new name.
 
 ### Sub-project 3 — `Qavren.Edge.Ingestion` (6051–6056): source
 

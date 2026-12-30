@@ -274,6 +274,10 @@ var item = new DocumentSourceItem("warranty.md", IngestionMediaTypes.Markdown, o
   when another table owns an indexed field's index name
   (`<collection>_<field>_index`). A type cannot change in place: declare the
   field under a new name.
+- An `Access` field of type `string` whose column already exists must use
+  SQLite's `BINARY` collation, the default. A run is refused with
+  [6011](../foundation/docs/errors.md) over a column declared `COLLATE NOCASE`,
+  `RTRIM` or anything else: a filter for `acme` would also return `ACME`.
 - Each run compares a fingerprint of the policy version, the declared fields and
   the item's values before the timestamp and hash skips. A changed document has
   its rows updated in place with no embedding call. The item's values are written

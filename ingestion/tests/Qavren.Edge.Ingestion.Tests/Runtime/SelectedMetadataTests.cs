@@ -242,6 +242,37 @@ public sealed class SelectedMetadataTests
         });
     }
 
+    [Theory]
+    [InlineData("TEXT COLLATE NOCASE", IngestionMetadataKind.Access, false)]
+    [InlineData("TEXT COLLATE RTRIM", IngestionMetadataKind.Access, false)]
+    [InlineData("TEXT COLLATE binary", IngestionMetadataKind.Access, true)]
+    [InlineData("TEXT CHECK (\"tenant\" <> 'x' COLLATE NOCASE) /* COLLATE NOCASE */", IngestionMetadataKind.Access, true)]
+    [InlineData("TEXT COLLATE NOCASE", IngestionMetadataKind.Display, true)]
+    public async Task An_access_column_that_was_already_there_compares_its_text_exactly(
+        string stored, IngestionMetadataKind kind, bool accepted)
+    {
+        await OverOneDatabaseAsync(async root =>
+        {
+            using (var before = await IngestionTestHost.StartAsync(root: root).ConfigureAwait(true))
+            {
+                await ExecuteAsync(before, $"""ALTER TABLE "chunks" ADD COLUMN "tenant" {stored}""").ConfigureAwait(true);
+            }
+
+            using var after = await IngestionTestHost.StartAsync(
+                o =>
+                {
+                    o.MetadataFields.Add(new("tenant", kind));
+                    o.MetadataMigrationVersion = 3;
+                },
+                root: root).ConfigureAwait(true);
+            var error = await Record.ExceptionAsync(() => RunAsync(after, Item("a.txt", "alpha", "acme"))).ConfigureAwait(true);
+
+            Assert.Equal(
+                accepted ? null : EdgeErrorCode.IngestionCollectionSchemaMismatch,
+                (error as EdgeConfigurationException)?.Code);
+        });
+    }
+
     [Fact]
     public async Task Changing_only_the_metadata_rewrites_that_documents_rows_and_embeds_nothing()
     {
