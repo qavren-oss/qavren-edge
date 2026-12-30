@@ -277,8 +277,9 @@ var item = new DocumentSourceItem("warranty.md", IngestionMediaTypes.Markdown, o
   field under a new name.
 - An `Access` field of type `string` whose column already exists must use
   SQLite's `BINARY` collation, the default. A run is refused with
-  [6011](../foundation/docs/errors.md) over a column declared `COLLATE NOCASE`,
-  `RTRIM` or anything else: a filter for `acme` would also return `ACME`.
+  [6011](../foundation/docs/errors.md) over any other collation. Under `NOCASE` a
+  filter for `acme` would also return `ACME`; under `RTRIM`, `acme` followed by
+  spaces.
 - Each run compares a fingerprint of the policy version, the declared fields and
   the item's values before the timestamp and hash skips. A changed document has
   its rows updated in place with no embedding call. The item's values are written
@@ -311,8 +312,12 @@ it is being read is not: the source must not yield an item until its values are
 final.
 
 `IngestionSource.Items(IEnumerable<DocumentSourceItem>, string)` copies each
-item's `Metadata` when it is called. A dictionary that computes its values must
-list its keys to be copied; yield it from the streaming overload otherwise.
+item's `Metadata` when it is called, before the declared fields are known.
+Metadata that is not a `Dictionary<string, string>` must list its keys, and a
+listed key is matched by its exact and its lower-case form only. A declared field
+that matches neither counts as missing, so an `Access` field fails the document
+with 6056 and its chunks are removed. Yield any other dictionary from the
+streaming overload, which asks it for each declared field.
 
 ## Selecting a chunker
 

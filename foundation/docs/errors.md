@@ -977,8 +977,14 @@ Meaning: SP2's `UpsertAsync` or `DeleteAsync` threw. Reported, not retried;
 the original `EdgeVectorStoreException` is preserved as inner. Distinguished
 from `IngestionEmbeddingFailed` (6206) by call site, not by exception type.
 
+Also raised, with no inner exception, when a document's stored chunks are read
+back after an update or a removal that reported no error and did not take it.
+When that write enforced `Access` metadata, this is the inner exception of the
+6205 that fails the run.
+
 Remediation: Inspect the inner `EdgeVectorStoreException` for the
-underlying store failure.
+underlying store failure. Without one, remove the trigger that suppresses or
+rewrites writes to the collection's table.
 
 ## 6208
 
