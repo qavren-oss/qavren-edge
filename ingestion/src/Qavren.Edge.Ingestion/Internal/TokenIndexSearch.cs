@@ -49,11 +49,12 @@ internal static class TokenIndexSearch
 {
     /// <summary>
     /// The one character every tokenizer this search serves splits words on: U+0020, and nothing
-    /// else that looks like whitespace. Measured against the shipped <c>BertTokenizer</c> on
-    /// 2026-11-11: its normaliser DROPS control characters, line feed, carriage return and tab
-    /// among them, so sixty <c>q</c>s, a newline and sixty more are ONE 120-character word costing
-    /// a single <c>[UNK]</c>, where either half alone costs 60 tokens. A prefix that ends at a
-    /// newline therefore proves nothing about the text it is a prefix of.
+    /// else that looks like whitespace. The built-in WordPiece tokenizer splits on line feed,
+    /// carriage return and tab too since <c>wordpiece-v2</c>, but before that its normaliser
+    /// DROPPED them, and a tokenizer the host supplies may still: sixty <c>q</c>s, a newline and
+    /// sixty more were ONE 120-character word costing a single <c>[UNK]</c>, where either half
+    /// alone costs 60 tokens. A prefix that ends at a newline therefore proves nothing about the
+    /// text it is a prefix of, for every tokenizer.
     /// </summary>
     private const char WordBreak = ' ';
 
