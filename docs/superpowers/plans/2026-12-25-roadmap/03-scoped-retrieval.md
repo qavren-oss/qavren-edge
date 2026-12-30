@@ -24,15 +24,15 @@
 
 ## 4. Add optional metadata in a follow-up
 
-- [ ] Define an opt-in schema of named, bounded scalar fields, their types and indexes. Start with equality on a small declared set. Keep host-controlled access fields separate from extractor output. Reject collisions, reserved columns, conflicting types and oversized values. Define a deterministic precedence for display metadata from `DocumentSourceItem` and `ExtractedDocument`.
-- [ ] Update `IngestionSchema`, `IngestionColumns`, `IngestedChunk`, `ChunkWriter`, `ChunkDiff` and the DataIngestion writer and converter together. Keep existing constructors and old records readable. Version the selection policy and use an explicit migration for new columns. Test a previous-release database without metadata.
-- [ ] Check a canonical selected-metadata fingerprint before timestamp and content skips. Refresh changed display or filter fields on unchanged chunks without generating new vectors. Re-extract when extractor or policy versions change. For vector reuse, always write the receiving document's metadata. An access restriction must take effect even if re-embedding fails. If required policy data is missing or stale, exclude the affected document.
+- [x] Define an opt-in schema of named, bounded scalar fields, their types and indexes. Start with equality on a small declared set. Keep host-controlled access fields separate from extractor output. Reject collisions, reserved columns, conflicting types and oversized values. Define a deterministic precedence for display metadata from `DocumentSourceItem` and `ExtractedDocument`.
+- [x] Update `IngestionSchema`, `IngestionColumns`, `IngestedChunk`, `ChunkWriter`, `ChunkDiff` and the DataIngestion writer and converter together. Keep existing constructors and old records readable. Version the selection policy and use an explicit migration for new columns. Test a previous-release database without metadata.
+- [x] Check a canonical selected-metadata fingerprint before timestamp and content skips. Refresh changed display or filter fields on unchanged chunks without generating new vectors. Re-extract when extractor or policy versions change. For vector reuse, always write the receiving document's metadata. An access restriction must take effect even if re-embedding fails. If required policy data is missing or stale, exclude the affected document. Declared limits: a row is refreshed when a run reaches its document, so run ingestion after a policy or value change before serving. Fields cannot yet be combined with managed index generations.
 
 ## Acceptance
 
 - [x] Reject unpaired surrogates before a scope can match a different source or document through UTF-8 replacement. Cover ingestion, removal, the DataIngestion writer and real SQLite retrieval. Keep literal U+FFFD and valid surrogate pairs usable.
 - [x] Interleave requests A and B on one service provider using a barrier inside retrieval. Give them the same document ID in different sources. Assert isolation across SQL hits, context sent to the model, sources, annotations, logs and subsequent requests. Cancel one while the other completes.
-- [ ] Change only a document's selected metadata, then rerun with identical bytes and timestamp. Verify the new filter and citation, zero unnecessary embedding calls and unchanged neighboring documents.
+- [x] Change only a document's selected metadata, then rerun with identical bytes and timestamp. Verify the new filter and citation, zero unnecessary embedding calls and unchanged neighboring documents.
 
 ## Verification
 

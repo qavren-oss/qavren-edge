@@ -2,6 +2,21 @@
 
 Phase 4 feasibility review · [Plan 10](10-background-transfers.md) section 1. Foreground measurements complete on the Pixel and Mac mini simulator. OS adapters and Plan 11 expansion stay deferred. Review follow-up on [Plan 03](03-scoped-retrieval.md) covers identifier isolation.
 
+## Plan 03 section 4 · selected metadata · 2026-12-29
+
+- Branch `feat/selected-metadata`, based on #117's head `8f63394`. Opt-in `IngestionOptions.MetadataFields`: up to 16 `string` or `long` columns per collection, each `Access` (read from `DocumentSourceItem.Metadata` only, required) or `Display` (the item's value, otherwise the extractor's). Names are checked against the schema's own columns. Oversized or malformed values are rejected, never truncated.
+- A missing or invalid access value removes the document's chunks and records it failed with the new code 6056. An invalid display value is stored as null.
+- The columns arrive through an explicit, idempotent migration numbered by `MetadataMigrationVersion`. It also adds `metadata_hash` to the document state table. A database from the previous release gains the columns and keeps its vectors. Old rows read back with empty `IngestedChunk.Metadata`.
+- Each run compares a fingerprint of `MetadataPolicyVersion`, the declared fields and the item's values before the timestamp and hash skips. The item's values are written to stored rows before the file is opened, so a new access value holds when extraction or embedding then fails. Unchanged chunks get their full values before any embed. Vector reuse writes the receiving document's values.
+- Filters and citations use what already existed: the host `Filter` expression and the `Title` and `Uri` delegates, now with `IngestedChunk.Metadata`. The DataIngestion writer takes the same field list. `ChunkDiff` and the converter needed no change: the refresh is one document-level `UPDATE`, and the converter already carries `qedge.meta.*`.
+- **Declared limits.** Fields cannot be combined with `AddIndexMigrations`: a generation fingerprints its DDL, and registration refuses the pair. Rows change only when a run reaches their document, so no retrieval-time check hides rows written under an older policy version. There is no per-request metadata scope, no range or `IN` filter and no type beyond `string` and `long`.
+
+### Verification
+
+- Windows x64, SDK 10.0.401, Release, `net10.0`. Ingestion 537 tests, zero failures, 70 skipped for the absent vocabulary and one unselected. Ingestion.Rag 11 of 11, DataIngestion 18 of 18, Core 135 of 135. `dotnet format --verify-no-changes` is clean on the seven touched projects.
+- New cases: metadata-only change with identical bytes, size and timestamp (zero embed calls, neighbour skipped), previous-release database, policy bump, missing, empty and oversized access values, oversized display value, embed failure after an access change, vector reuse, registration refusals, the retriever filter and citation title, and the DataIngestion writer.
+- Not run: device lanes, the trimmed and Native AOT smoke tests, DocFX and pack assertions. CI covers them on the pull request.
+
 ## Cross-session review · 2026-12-29
 
 - Reviewed `feat/scoped-retrieval` at `4fd227d`, initially clean and even with origin. The tree at `1b2c6ce` matches the squash on `origin/main` (`fd42db7`). The separate OCR and dependency worktrees are clean. Neither is part of this branch. The dependency branch conflicts with main in `.github/dependabot.yml` and `Directory.Packages.props`.
@@ -374,7 +389,7 @@ Windows x64, private SDK 10.0.401 under ignored `artifacts/sdk401`. Use a local 
 - Pixel 10 Pro XL tested. Only Mac mini simulators are available for iOS. The stock Xcode 26.2 Intel lane remains unverified. LLVM-enabled iOS Release passed on the Apple Silicon simulator with Xcode 27.3. The Mac mini simulator covers approval and restart with networking enabled. Physical sample UI consent, offline app restart, accessibility, layout and full-sized model inference remain open. The Pixel transfer study used scripted approvals. The GenAI 0.15.2 libmat.so dependency triggered XA0141 for 4 KB page alignment.
 - Trimmed Apple consumers are covered by one simulator link under `MtouchLink=SdkOnly`. `MtouchLink=Full`, a launched trimmed app and a physical device are unmeasured, and no CI lane links a non-MAUI Apple consumer. The two upstream `IL2104` warnings remain.
 - Android apps that take ONNX Runtime through these packages can get the same glibc libraries when built on an affected host. The drop target lives only in the device test head. Nothing ships it to consumers, and the sample and Tier 0 smoke heads do not have it.
-- Plan 03 section 4 and the metadata-only acceptance case remain a separate follow-up requiring a migration. No arbitrary metadata fields are supported.
+- Selected metadata cannot be combined with managed index generations, and rows written under an older policy version stay searchable until a run reaches their document. See [Plan 03 section 4](#plan-03-section-4--selected-metadata--2026-12-29).
 - No new document recipe fields in 02B. Preserved `IngestionRecipe.CurrentSchemaVersion` and the existing frozen hashes. The physical generation registry has its own explicit application-assigned migration.
 - Plan 09 keeps 768 because the current tokenizer fails reference parity. iOS evidence is simulator-only. No OS-managed transfer guarantee. Plan 11 failed output and memory criteria on the host. The [single-entry correction](#plan-11-single-entry-fix--2026-12-29) restored the checked rows on Windows. Greedy output can still change with batching. Physical pressure and suspension behavior remain open. Measure KV costs on physical devices before reconsidering capacity. Plan 08 physical coverage is limited to Android plain SQLite.
 
@@ -382,4 +397,4 @@ Windows x64, private SDK 10.0.401 under ignored `artifacts/sdk401`. Use a local 
 
 1. Reproduce the Android native-library conflict in a clean consumer using the packed ONNX packages. Inspect the final APK for glibc dependencies and run the first ORT and GenAI calls. Decide how to protect consumers before shipping. The [device test fix](#device-lane-fixes--2026-12-29) currently covers only that test head.
 2. Squash #116 into `main` once its checks pass. Then confirm `main`'s tree equals `51e6267`'s, merge `main` into this branch keeping this branch's tree, retarget #117 to `main` and squash it. No merge or release action was taken in this review.
-3. Keep [Plan 03](03-scoped-retrieval.md) section 4 for a separate migration. Use the Mac mini simulator for iOS functional verification. Do not schedule physical iPhone checks. Keep device-only claims, OS transfer adapters and extra cache entries deferred. Review the open [Plan 12](12-docs-release.md) checks before any release.
+3. Use the Mac mini simulator for iOS functional verification. Do not schedule physical iPhone checks. Keep device-only claims, OS transfer adapters and extra cache entries deferred. Review the open [Plan 12](12-docs-release.md) checks before any release.
