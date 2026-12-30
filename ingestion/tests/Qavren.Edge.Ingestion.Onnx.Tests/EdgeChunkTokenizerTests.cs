@@ -140,6 +140,31 @@ public sealed class EdgeChunkTokenizerTests
         Assert.Equal(1, count);
     }
 
+    /// <summary>
+    /// A host may spell a special token with a character that splits words everywhere else. All of
+    /// it costs one token and its first three letters cost three, so the character is no word break.
+    /// </summary>
+    [Theory]
+    [InlineData("xxx\tyyyyyyyyyy")]
+    [InlineData("xxx\u00A0yyyyyyyyyy")]
+    [InlineData("xxx-yyyyyyyyyy")]
+    public void A_special_token_spelled_with_a_word_break_is_not_cut_short(string separator)
+    {
+        using var vocabulary = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
+            $"[PAD]\n[UNK]\n[CLS]\n[SEP]\n[MASK]\nx\n##x\ny\n##y\n{separator}\n"));
+        using var edge = EdgeTokenizer.CreateWordPiece(vocabulary, new WordPieceTokenizerOptions { SeparatorToken = separator });
+        var tokenizer = new EdgeChunkTokenizer(edge);
+
+        // The package takes the spelling: it ends every sequence, and costs one token inside one.
+        Span<int> ids = stackalloc int[4];
+        Assert.Equal(3, edge.Encode(separator, 4, ids, out _));
+        Assert.Equal([2, 9, 9], ids[..3].ToArray());
+        Assert.Equal(3, tokenizer.CountTokens("xxx"));
+
+        Assert.Equal(separator.Length, tokenizer.IndexByTokenCount(separator, 1, out var count));
+        Assert.Equal(1, count);
+    }
+
     [Theory(Skip = Vocabulary.SkipReason, SkipUnless = nameof(Vocabulary.Available), SkipType = typeof(Vocabulary))]
     [MemberData(nameof(Inputs))]
     public void The_offset_contract_holds_on_the_real_vocabulary(string text)

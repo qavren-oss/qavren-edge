@@ -44,8 +44,6 @@ public sealed class EdgeChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
 
     private readonly IEdgeTokenizer _tokenizer;
 
-    // Proof that the tokenizer is this library's own: the embeddings package has one implementation,
-    // internal and always built with the reference normalizer. A host's own type is in another assembly.
     private readonly SearchValues<char>? _wordBreaks;
 
     /// <summary>Wraps a built SP2 tokenizer.</summary>
@@ -60,9 +58,7 @@ public sealed class EdgeChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(tokenizer.MaxSequenceLength, 0);
 
         _tokenizer = tokenizer;
-        _wordBreaks = tokenizer.GetType().Assembly == typeof(EdgeTokenizer).Assembly
-            ? TokenIndexSearch.WordPieceBreaks
-            : null;
+        _wordBreaks = HasProvenBreaks(tokenizer) ? TokenIndexSearch.WordPieceBreaks : null;
         Id = EdgeTokenCounter.WordPieceId(tokenizer.MaxSequenceLength, lowerCase);
     }
 
@@ -100,5 +96,27 @@ public sealed class EdgeChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
         ArgumentOutOfRangeException.ThrowIfNegative(maxTokens);
 
         return TokenIndexSearch.Find(CountTokens, text, start, end, maxTokens, out tokenCount, _wordBreaks);
+    }
+    /// <summary>
+    /// Whether <see cref="TokenIndexSearch.WordPieceBreaks"/> holds for <paramref name="tokenizer"/>:
+    /// it is this library's own, and it has the default special tokens.
+    /// </summary>
+    private static bool HasProvenBreaks(IEdgeTokenizer tokenizer)
+    {
+        // The embeddings package has one implementation, internal and always built with the reference
+        // normalizer. A host's own type is in another assembly.
+        if (tokenizer.GetType().Assembly != typeof(EdgeTokenizer).Assembly)
+        {
+            return false;
+        }
+
+        // A host can spell four special tokens its own way, with a tab or a hyphen inside one, and
+        // the tokenizer does not say how. But "[SEP]" costs one token only as a special token: as
+        // text each bracket costs one as well. So when all four defaults cost one, no other is set.
+        var defaults = new WordPieceTokenizerOptions();
+        return tokenizer.CountTokens(defaults.UnknownToken) == 1
+            && tokenizer.CountTokens(defaults.PaddingToken) == 1
+            && tokenizer.CountTokens(defaults.ClassificationToken) == 1
+            && tokenizer.CountTokens(defaults.SeparatorToken) == 1;
     }
 }

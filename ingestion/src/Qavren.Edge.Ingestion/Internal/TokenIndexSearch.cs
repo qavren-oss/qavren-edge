@@ -53,15 +53,18 @@ internal static class TokenIndexSearch
     /// may DROP any other whitespace, as the one in <c>Microsoft.ML.Tokenizers</c> 2.0.1 does with a
     /// line feed: sixty <c>q</c>s, a line feed and sixty more are then ONE 120-character word
     /// costing a single <c>[UNK]</c>, where either half alone costs 60 tokens. A prefix that ends at
-    /// that line feed proves nothing about the text it is a prefix of.
+    /// that line feed proves nothing about the text it is a prefix of. A special token that a host
+    /// spells with a space keeps the same gap: the part before the space can cost more than the
+    /// token, and a cut can then fall short of the largest prefix that fits.
     /// </summary>
     private static readonly SearchValues<char> Space = SearchValues.Create(" ");
 
     /// <summary>
     /// Every character <c>BertTextNormalizer</c> turns into a space, which makes it a word break of
-    /// the library's own <c>wordpiece-v2</c> tokenizers and of no other. It normalises one character
-    /// at a time, so the text before such a character and the text after it cost the same apart as
-    /// together. Punctuation is left out: <c>[SEP</c> costs more than <c>[SEP]</c>.
+    /// the library's own <c>wordpiece-v2</c> tokenizers with the default special tokens, and of no
+    /// other. It normalises one character at a time, so the text before such a character and the
+    /// text after it cost the same apart as together. A special token is the exception, so a
+    /// character that is part of one is no word break.
     /// </summary>
     internal static readonly SearchValues<char> WordPieceBreaks = SearchValues.Create(
         " \t\n\r\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000");

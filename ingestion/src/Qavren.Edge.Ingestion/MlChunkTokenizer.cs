@@ -28,7 +28,8 @@ public sealed class MlChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
     private readonly Tokenizer _tokenizer;
 
     // Proof that the tokenizer is this library's own: only BertTextNormalizer.Configure creates one,
-    // together with its pre-tokenizer, and no public member hands it out.
+    // together with its pre-tokenizer, and no public member hands it out. Here that means
+    // EdgeTokenCounter.CreateWordPiece, which always keeps the default special tokens.
     private readonly SearchValues<char>? _wordBreaks;
 
     /// <summary>Wraps <paramref name="tokenizer"/> as an <see cref="IChunkTokenizer"/>.</summary>
