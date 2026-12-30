@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.ExceptionServices;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using Qavren.Edge.Sqlite;
 
@@ -995,10 +996,8 @@ internal sealed class IngestionRunner
         }
         else if (stored is not null && diff.Added.Count + diff.Removed.Count + diff.Repaired.Count != 0)
         {
-            await _database.ExecuteInTransactionAsync(
-                (connection, transaction, ct) => _state.MarkInProgressAsync(
-                    connection, transaction, collection, source.Id, item.DocumentId, ct),
-                cancellationToken).ConfigureAwait(false);
+            await ChangeChunksAsync(
+                source.Id, item.DocumentId, static (_, _, _) => Task.FromResult(true), cancellationToken).ConfigureAwait(false);
         }
 
         var facts = new DocumentFacts(
@@ -1142,17 +1141,56 @@ internal sealed class IngestionRunner
             return 0;
         }
 
-        var removed = await _database.ExecuteInTransactionAsync(
+        var removed = await ChangeChunksAsync(
+            sourceId,
+            documentId,
             async (connection, transaction, ct) =>
             {
-                await _state.MarkInProgressAsync(
-                    connection, transaction, _registration.CollectionName, sourceId, documentId, ct).ConfigureAwait(false);
-                return await _writer.DeleteDocumentChunksAsync(connection, transaction, sourceId, documentId, ct)
+                var deleted = await _writer.DeleteDocumentChunksAsync(connection, transaction, sourceId, documentId, ct)
                     .ConfigureAwait(false);
+                await _writer.ThrowIfChunksRemainAsync(connection, transaction, sourceId, documentId, [], ct)
+                    .ConfigureAwait(false);
+                return deleted;
             },
             cancellationToken).ConfigureAwait(false);
         counters.ChunksRemoved += removed;
         return removed;
+    }
+
+    /// <summary>
+    /// Marks a document's state row and changes its stored chunks, in one transaction. The mark is a
+    /// checkpoint write, so when it does not land the run fails as it does for the final one: the
+    /// fault is the state table's, not the document's. A fault in <paramref name="change"/> itself
+    /// passes through unchanged. Either way the transaction rolls back and the row still describes
+    /// the chunks that are there.
+    /// </summary>
+    private async Task<T> ChangeChunksAsync<T>(
+        string sourceId,
+        string documentId,
+        Func<SqliteConnection, SqliteTransaction, CancellationToken, Task<T>> change,
+        CancellationToken cancellationToken)
+    {
+        var changing = false;
+        try
+        {
+            return await _database.ExecuteInTransactionAsync(
+                async (connection, transaction, ct) =>
+                {
+                    await _state.MarkInProgressAsync(
+                        connection, transaction, _registration.CollectionName, sourceId, documentId, ct).ConfigureAwait(false);
+                    changing = true;
+                    var result = await change(connection, transaction, ct).ConfigureAwait(false);
+                    changing = false;
+                    return result;
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!changing && (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
+        {
+            throw CheckpointFailed(
+                "The ingestion state row for document '{0}' could not be marked before its chunks changed.",
+                sourceId, documentId, runId: null, ex);
+        }
     }
 
     /// <summary>
@@ -1453,7 +1491,7 @@ internal sealed class IngestionRunner
 
         if (await StoredChunkCountAsync(sourceId, documentId, cancellationToken).ConfigureAwait(false) != 0)
         {
-            await ApplyMetadataAsync(sourceId, documentId, supplied, cancellationToken).ConfigureAwait(false);
+            await ApplyMetadataAsync(sourceId, documentId, supplied, cancellationToken, enforce: _access).ConfigureAwait(false);
         }
 
         return (false, null);
@@ -1463,17 +1501,32 @@ internal sealed class IngestionRunner
     /// Writes the values onto the document's stored chunks and marks its state row, in one
     /// transaction. Until a pass finishes, both gates decline the document, so values a pass wrote
     /// and then did not finish under are never vouched for by the row an earlier pass left,
-    /// whatever the host supplies next.
+    /// whatever the host supplies next. With <paramref name="enforce"/> the access values are read
+    /// back before it commits.
     /// </summary>
-    private Task<int> ApplyMetadataAsync(
-        string sourceId, string documentId, IReadOnlyDictionary<string, object?> values, CancellationToken cancellationToken) =>
-        _database.ExecuteInTransactionAsync(
+    private Task<bool> ApplyMetadataAsync(
+        string sourceId,
+        string documentId,
+        Dictionary<string, object?> values,
+        CancellationToken cancellationToken,
+        bool enforce = false) =>
+        ChangeChunksAsync(
+            sourceId,
+            documentId,
             async (connection, transaction, ct) =>
             {
                 await _writer.SetMetadataAsync(connection, transaction, sourceId, documentId, values, ct)
                     .ConfigureAwait(false);
-                return await _state.MarkInProgressAsync(
-                    connection, transaction, _registration.CollectionName, sourceId, documentId, ct).ConfigureAwait(false);
+                if (enforce)
+                {
+                    KeyValuePair<string, object?>[] access = [.. _metadataFields
+                        .Where(f => f.Kind == IngestionMetadataKind.Access)
+                        .Select(f => KeyValuePair.Create(f.Name, values[f.Name]))];
+                    await _writer.ThrowIfChunksRemainAsync(connection, transaction, sourceId, documentId, access, ct)
+                        .ConfigureAwait(false);
+                }
+
+                return true;
             },
             cancellationToken);
 

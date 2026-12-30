@@ -300,7 +300,13 @@ per-request metadata scope. Declared fields cannot be combined with
 before its first write, and an access value is written before any extractor is
 asked. Rows change only when a run reaches their document, so
 after changing an item's values or the policy version, run ingestion before
-serving searches.
+serving searches. Host-defined triggers on the collection's table or on the
+ingestion state tables that suppress or rewrite the library's writes are not
+supported.
+
+`IngestionSource.Items(IEnumerable<DocumentSourceItem>, string)` copies each
+item's `Metadata` when it is called. A dictionary that computes its values must
+list its keys to be copied; yield it from the streaming overload otherwise.
 
 ## Selecting a chunker
 

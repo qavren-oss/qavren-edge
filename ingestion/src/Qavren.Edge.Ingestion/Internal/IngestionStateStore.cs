@@ -454,27 +454,37 @@ internal sealed class IngestionStateStore
     /// finishes writes its own checkpoint, so chunks a pass changed and then abandoned are never
     /// vouched for by the row an earlier pass left. A document with no row needs no mark.
     /// </summary>
-    public Task<int> MarkInProgressAsync(
+    /// <exception cref="InvalidOperationException">There is a row and the update left it as it was.</exception>
+    public async Task MarkInProgressAsync(
         SqliteConnection connection,
         SqliteTransaction transaction,
         string collection,
         string sourceId,
         string documentId,
-        CancellationToken cancellationToken) =>
-        ExecuteAsync(
+        CancellationToken cancellationToken)
+    {
+        const string Where = """WHERE "collection" = $c AND "source_id" = $s AND "document_id" = $d""";
+        var marked = await ExecuteAsync(
             connection,
             transaction,
-            $"""
-             UPDATE "{DocumentTable}" SET "status" = $st
-             WHERE "collection" = $c AND "source_id" = $s AND "document_id" = $d
-             """,
-            [
-                new SqliteParameter("$st", IngestionDocumentStatus.InProgress),
-                new SqliteParameter("$c", collection),
-                new SqliteParameter("$s", sourceId),
-                new SqliteParameter("$d", documentId),
-            ],
-            cancellationToken);
+            $"""UPDATE "{DocumentTable}" SET "status" = $st {Where}""",
+            [new SqliteParameter("$st", IngestionDocumentStatus.InProgress), .. Key()],
+            cancellationToken).ConfigureAwait(false);
+
+        // Zero is a document with no row, or a row a trigger would not let change.
+        if (marked == 0
+            && await ScalarAsync<long>(
+                connection,
+                transaction,
+                $"""SELECT COUNT(*) FROM "{DocumentTable}" {Where}""",
+                Key(),
+                cancellationToken).ConfigureAwait(false) != 0)
+        {
+            throw new InvalidOperationException("The state row is there and the update did not change it.");
+        }
+
+        SqliteParameter[] Key() => [new("$c", collection), new("$s", sourceId), new("$d", documentId)];
+    }
 
     /// <summary>
     /// Documents of one source that have chunks in <paramref name="dataTable"/> and no state row.

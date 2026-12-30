@@ -504,6 +504,60 @@ internal sealed class ChunkWriter(
         await ExecuteAsync(connection, transaction, sql, parameters, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Asserts, in the caller's transaction, that no chunk of a document is left, or none that
+    /// carries another value than <paramref name="values"/>. A trigger can turn a delete or an
+    /// update into nothing without an error, so where a chunk that stays put would be served to the
+    /// wrong reader the table is asked.
+    /// </summary>
+    /// <param name="connection">The caller's connection.</param>
+    /// <param name="transaction">The caller's transaction.</param>
+    /// <param name="sourceId">The source.</param>
+    /// <param name="documentId">The document.</param>
+    /// <param name="values">The non-null values a remaining chunk must carry. Empty when none may remain.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <exception cref="EdgeIngestionException">6207.</exception>
+    public async Task ThrowIfChunksRemainAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string sourceId,
+        string documentId,
+        IReadOnlyList<KeyValuePair<string, object?>> values,
+        CancellationToken cancellationToken)
+    {
+        var other = string.Join(
+            " OR ", values.Select((v, i) => string.Create(CultureInfo.InvariantCulture, $"\"{v.Key}\" IS NOT $m{i}")));
+        var remaining = await ScalarAsync<long>(
+            connection,
+            transaction,
+            $"""
+             SELECT COUNT(*) FROM "{dataTable}"
+             WHERE "{IngestionColumns.SourceId}" = $s AND "{IngestionColumns.DocumentId}" = $d
+             {(other.Length == 0 ? string.Empty : $"AND ({other})")}
+             """,
+            [
+                new("$s", sourceId),
+                new("$d", documentId),
+                .. values.Select((v, i) => new SqliteParameter(string.Create(CultureInfo.InvariantCulture, $"$m{i}"), v.Value)),
+            ],
+            cancellationToken).ConfigureAwait(false);
+        if (remaining != 0)
+        {
+            throw new EdgeIngestionException(
+                EdgeErrorCode.IngestionWriteFailed,
+                string.Format(
+                    CultureInfo.InvariantCulture,
+                    "{0} stored chunks of document '{1}' did not take a write that reported no error.",
+                    remaining,
+                    documentId))
+            {
+                SourceId = sourceId,
+                DocumentId = documentId,
+                Remediation = "Remove the trigger that suppresses or rewrites writes to the collection's table.",
+            };
+        }
+    }
+
     private async Task<(GeneratedEmbeddings<Embedding<float>> Embeddings, int Calls)> GenerateInHalvesAsync(
         string[] texts, int half, CancellationToken cancellationToken)
     {

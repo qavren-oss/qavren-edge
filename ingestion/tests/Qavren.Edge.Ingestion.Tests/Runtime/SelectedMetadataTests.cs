@@ -69,6 +69,26 @@ public sealed class SelectedMetadataTests
         Assert.DoesNotContain(("red", null), (await RowsAsync(host)).Values);
     }
 
+    [Theory]
+    [InlineData("BEFORE UPDATE", "SELECT RAISE(IGNORE)", "green")]
+    [InlineData("BEFORE DELETE", "SELECT RAISE(IGNORE)", null)]
+    [InlineData("AFTER UPDATE", """UPDATE "chunks" SET "tenant" = 'red' WHERE "document_id" = NEW."document_id" """, "green")]
+    public async Task An_access_change_the_chunk_table_did_not_take_fails_the_run(string when, string body, string? tenant)
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red"));
+        await ExecuteAsync(host, $"""CREATE TRIGGER "suppress" {when} ON "chunks" BEGIN {body}; END""");
+
+        var run = await RunAsync(host, Item("a.txt", "alpha", tenant));
+
+        Assert.Equal(IngestionRunOutcome.Failed, run.Outcome);
+        Assert.Equal(EdgeErrorCode.IngestionCheckpointWriteFailed, run.Failure!.Code);
+
+        await ExecuteAsync(host, """DROP TRIGGER "suppress" """);
+        await RunAsync(host, Item("a.txt", "alpha", tenant));
+        Assert.DoesNotContain(("red", null), (await RowsAsync(host)).Values);
+    }
+
     [Fact]
     public async Task A_new_access_value_reaches_the_stored_rows_even_when_CanExtract_throws()
     {

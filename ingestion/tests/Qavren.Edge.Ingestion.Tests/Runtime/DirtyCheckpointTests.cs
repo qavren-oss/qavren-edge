@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Qavren.Edge.Sqlite;
 using Xunit;
 
@@ -83,6 +84,86 @@ public sealed class DirtyCheckpointTests
         await host.Pipeline.RunAsync(source.Remove("note").Add("note", "alpha"), cancellationToken: Token);
 
         Assert.Equal(1, await ChunksAsync(host));
+    }
+
+    [Theory]
+    [InlineData("ABORT, 'refused'", "beta", false)]
+    [InlineData("ABORT, 'refused'", "beta", true)]
+    [InlineData("ABORT, 'refused'", "", false)]
+    [InlineData("IGNORE", "beta", false)]
+    [InlineData("IGNORE", "beta", true)]
+    [InlineData("IGNORE", "", false)]
+    public async Task A_checkpoint_that_cannot_be_marked_fails_the_run_before_a_chunk_changes(
+        string raise, string replacement, bool declared)
+    {
+        using var host = await IngestionTestHost.StartAsync(o =>
+        {
+            if (declared)
+            {
+                o.MetadataFields.Add(new("title"));
+                o.MetadataMigrationVersion = 3;
+            }
+        });
+        var source = new RecordingSource().Add("note", "alpha");
+        await host.Pipeline.RunAsync(source, cancellationToken: Token);
+        await ExecuteAsync(
+            host,
+            $"""
+             CREATE TRIGGER "refuse_mark" BEFORE UPDATE ON "qedge_ingest_document" WHEN NEW."status" = 'InProgress'
+             BEGIN SELECT RAISE({raise}); END
+             """);
+
+        var run = await host.Pipeline.RunAsync(source.Replace("note", replacement), cancellationToken: Token);
+
+        Assert.Equal(IngestionRunOutcome.Failed, run.Outcome);
+        Assert.Equal(EdgeErrorCode.IngestionCheckpointWriteFailed, run.Failure!.Code);
+
+        // The checkpoint still describes what is stored.
+        await ExecuteAsync(host, """DROP TRIGGER "refuse_mark" """);
+        Assert.Equal(1, await ChunksAsync(host));
+        Assert.Equal(1, (await host.Pipeline.RunAsync(source.Replace("note", "alpha"), cancellationToken: Token)).DocumentsSkipped);
+    }
+
+    [Fact]
+    public async Task Cancelling_while_the_checkpoint_is_marked_cancels_the_run()
+    {
+        SpyEdgeDatabase? spy = null;
+        using var host = await IngestionTestHost.StartAsync(configure: edge =>
+            edge.Services.AddSingleton<IEdgeDatabase>(sp =>
+                spy = new SpyEdgeDatabase(sp.GetRequiredKeyedService<IEdgeDatabase>("(default)"))));
+        var source = new RecordingSource().Add("note", "alpha");
+        await host.Pipeline.RunAsync(source, cancellationToken: Token);
+
+        // The run row is the first transaction, the mark the second.
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var transactions = 0;
+        spy!.OnEvent = e =>
+        {
+            if (e == "tx" && ++transactions == 2)
+            {
+                stop.Cancel();
+            }
+        };
+        var run = await host.Pipeline.RunAsync(source.Replace("note", "beta"), cancellationToken: stop.Token);
+
+        Assert.Equal(IngestionRunOutcome.Cancelled, run.Outcome);
+        Assert.Equal(0, run.EmbedCalls);
+    }
+
+    [Fact]
+    public async Task Chunks_the_table_did_not_let_go_are_not_recorded_as_removed()
+    {
+        using var host = await IngestionTestHost.StartAsync();
+        var source = new RecordingSource().Add("note", "alpha");
+        await host.Pipeline.RunAsync(source, cancellationToken: Token);
+        await ExecuteAsync(host, """CREATE TRIGGER "keep" BEFORE DELETE ON "chunks" BEGIN SELECT RAISE(IGNORE); END""");
+
+        var run = await host.Pipeline.RunAsync(source.Replace("note", string.Empty), cancellationToken: Token);
+
+        Assert.Equal(EdgeErrorCode.IngestionWriteFailed, Assert.Single(run.Failures).Failure!.Code);
+        await ExecuteAsync(host, """DROP TRIGGER "keep" """);
+        await host.Pipeline.RunAsync(source, cancellationToken: Token);
+        Assert.Equal(0, await ChunksAsync(host));
     }
 
     private static async Task StopInsideAsync(IngestionTestHost host, IngestionSource source)

@@ -931,11 +931,13 @@ Meaning: `ChunkWriter`'s state-write step failed — disk full, or
 `SQLITE_BUSY` past `BusyTimeout`. The transaction rolled back, so the
 document stays at its previous recorded state, and the run aborts: an
 unwritten checkpoint would make the next run believe finished work is still
-owed.
+owed. The same holds for the mark a document's row takes before its stored
+chunks change: when it cannot be written, no chunk changes and the run aborts.
 
 Also raised when a document's `Access` metadata could not be applied to the
-chunks it already has: the update to a new value, or the removal of the
-chunks when the value is missing. Those chunks still carry the old value, so
+chunks it already has: the item's metadata could not be read, or the update to
+a new value or the removal of the chunks when the value is missing failed or
+was suppressed by a trigger. Those chunks still carry the old value, so
 the run ends `Failed` and later documents are not reached. Do not serve
 searches that rely on the new values until a run completes.
 
