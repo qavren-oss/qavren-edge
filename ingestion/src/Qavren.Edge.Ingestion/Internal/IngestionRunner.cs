@@ -170,7 +170,7 @@ internal sealed class IngestionRunner
                     }
                 }
 
-                pending.Add(ItemsIngestionSource.Detach(item));
+                pending.Add(ItemsIngestionSource.Detach(item, _metadataFields.Select(f => f.Name)));
             }
 
             source = IngestionSource.Items(pending, source.Id);
@@ -188,8 +188,6 @@ internal sealed class IngestionRunner
         {
             await foreach (var item in Enumerate(source, unreadable, cancellationToken).ConfigureAwait(false))
             {
-                // Read as the item arrives: the source may reuse the dictionary for the next one.
-                var host = HostMetadata(item);
                 Report(IngestionStage.Enumerating, currentDocumentId: null, force: false);
 
                 var gate = await AwaitGateAsync(scope, documentBoundary: true, cancellationToken)
@@ -244,7 +242,7 @@ internal sealed class IngestionRunner
                 DocumentRun documentRun;
                 try
                 {
-                    documentRun = await ProcessDocumentAsync(source, item, host, scope, cancellationToken)
+                    documentRun = await ProcessDocumentAsync(source, item, scope, cancellationToken)
                         .ConfigureAwait(false);
                 }
                 catch (EdgeIngestionException ex) when (ex.Code is EdgeErrorCode.IngestionRecipeChanged)
@@ -645,7 +643,6 @@ internal sealed class IngestionRunner
     private async Task<DocumentRun> ProcessDocumentAsync(
         IngestionSource source,
         DocumentSourceItem item,
-        Dictionary<string, string>? host,
         RunScope scope,
         CancellationToken cancellationToken)
     {
@@ -663,13 +660,17 @@ internal sealed class IngestionRunner
         // document embeds. The fingerprint covers what the HOST supplied, which is known before the
         // file is opened, so it is compared ahead of every skip. A row written under another
         // fingerprint takes the host's values now, and so an access restriction holds whatever a
-        // gate, the extractor or the embedder below does with the document.
-        var metadataHash = MetadataHash(host);
+        // gate, the extractor or the embedder below does with the document. The source is still
+        // paused on this item here, so it has not reused the dictionary for the next one.
+        Dictionary<string, string>? host;
+        ContentHash metadataHash;
         IngestionDocumentState? stored;
         bool metadataCurrent;
         EdgeIngestionException? invalid;
         try
         {
+            host = HostMetadata(item);
+            metadataHash = MetadataHash(host);
             stored = await _state.GetDocumentAsync(
                 collection, source.Id, item.DocumentId, cancellationToken).ConfigureAwait(false);
             (metadataCurrent, invalid) = await ApplyHostMetadataAsync(

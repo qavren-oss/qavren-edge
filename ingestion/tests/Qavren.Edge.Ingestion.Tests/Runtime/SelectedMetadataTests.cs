@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Collections.ObjectModel;
 using System.Text;
 using Qavren.Edge.Sqlite;
 using Xunit;
@@ -86,9 +88,12 @@ public sealed class SelectedMetadataTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_dictionary_the_source_reuses_does_not_move_values_between_documents(bool strict)
+    [InlineData(false, "dictionary")]
+    [InlineData(true, "dictionary")]
+    [InlineData(false, "wrapper")]
+    [InlineData(true, "wrapper")]
+    [InlineData(true, "computed")]
+    public async Task A_dictionary_the_source_reuses_does_not_move_values_between_documents(bool strict, string kind)
     {
         using var host = await IngestionTestHost.StartAsync(o =>
         {
@@ -107,7 +112,7 @@ public sealed class SelectedMetadataTests
         await RunAsync(host, Item("seed", "seed", "seed"));
 
         await host.Pipeline.RunAsync(
-            strict ? IngestionSource.Items(_ => ReusedAsync(), "memory") : IngestionSource.Items(Reused(), "memory"),
+            strict ? IngestionSource.Items(_ => ReusedAsync(kind), "memory") : IngestionSource.Items(Reused(kind), "memory"),
             cancellationToken: Token);
 
         var rows = await RowsAsync(host);
@@ -115,21 +120,57 @@ public sealed class SelectedMetadataTests
         Assert.Equal("blue", rows["b.txt"].Tenant);
 
         // The host's own key comparison still applies to the copy.
-        static IEnumerable<DocumentSourceItem> Reused()
+        static IEnumerable<DocumentSourceItem> Reused(string kind)
         {
             var shared = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Tenant"] = "red" };
-            yield return Item("a.txt", "alpha", null) with { Metadata = shared };
+            IReadOnlyDictionary<string, string> metadata = kind switch
+            {
+                "wrapper" => new ReadOnlyDictionary<string, string>(shared),
+                "computed" => new ComputedMetadata(shared.GetValueOrDefault),
+                _ => shared,
+            };
+            yield return Item("a.txt", "alpha", null) with { Metadata = metadata };
             shared["Tenant"] = "blue";
-            yield return Item("b.txt", "beta", null) with { Metadata = shared };
+            yield return Item("b.txt", "beta", null) with { Metadata = metadata };
         }
 
-        static async IAsyncEnumerable<DocumentSourceItem> ReusedAsync()
+        static async IAsyncEnumerable<DocumentSourceItem> ReusedAsync(string kind)
         {
-            foreach (var item in Reused())
+            foreach (var item in Reused(kind))
             {
                 await Task.Yield();
                 yield return item;
             }
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Metadata_that_cannot_be_read_is_not_read_for_a_filtered_document_and_fails_the_run_for_any_other(bool materialised)
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red"));
+        var item = Item("a.txt", "alpha", null) with
+        {
+            Metadata = new ComputedMetadata(_ => throw new InvalidOperationException("the directory is down")),
+        };
+        var source = materialised ? IngestionSource.Items([item], "memory") : IngestionSource.Items(_ => StreamAsync(item), "memory");
+
+        var filtered = await host.Pipeline.RunAsync(
+            source, options: new IngestionRunOptions { Filter = _ => false }, cancellationToken: Token);
+        var run = await host.Pipeline.RunAsync(source, cancellationToken: Token);
+
+        Assert.Equal(IngestionRunOutcome.Completed, filtered.Outcome);
+        Assert.Equal(0, filtered.DocumentsSeen);
+        Assert.Equal(IngestionRunOutcome.Failed, run.Outcome);
+        Assert.Equal(EdgeErrorCode.IngestionCheckpointWriteFailed, run.Failure!.Code);
+        Assert.Equal(("red", null), (await RowsAsync(host))["a.txt"]);
+
+        static async IAsyncEnumerable<DocumentSourceItem> StreamAsync(DocumentSourceItem item)
+        {
+            await Task.Yield();
+            yield return item;
         }
     }
 
@@ -556,6 +597,27 @@ public sealed class SelectedMetadataTests
                 Title: reader.IsDBNull(2) ? null : reader.GetString(2)),
             cancellationToken: Token).ConfigureAwait(false);
         return rows.ToDictionary(r => r.Id, r => (r.Tenant, r.Title), StringComparer.Ordinal);
+    }
+
+    /// <summary>Metadata a host looks up on demand: it answers for a key and cannot list any.</summary>
+    private sealed class ComputedMetadata(Func<string, string?> value) : IReadOnlyDictionary<string, string>
+    {
+        public int Count => throw new NotSupportedException();
+
+        public IEnumerable<string> Keys => throw new NotSupportedException();
+
+        public IEnumerable<string> Values => throw new NotSupportedException();
+
+        public string this[string key] => value(key) ?? throw new KeyNotFoundException();
+
+        public bool ContainsKey(string key) => value(key) is not null;
+
+        public bool TryGetValue(string key, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out string found) =>
+            (found = value(key)) is not null;
+
+        public IEnumerator<KeyValuePair<string, string>> GetEnumerator() => throw new NotSupportedException();
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     /// <summary>Accepts nothing, and throws instead once it is given a fault.</summary>
