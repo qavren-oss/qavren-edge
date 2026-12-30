@@ -608,6 +608,35 @@ public sealed class ConformanceTests
     }
 
     [Fact]
+    public async Task Locked_database_reports_failed_revocation_and_retains_the_original_error()
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        await writer.WriteAsync(new[] { TenantChunk("doc", "red") }.ToAsyncEnumerable(), Token);
+        var locker = await host.Database.OpenConnectionAsync(Token);
+        await using (locker.ConfigureAwait(false))
+        {
+            await locker.ExecuteAsync("BEGIN IMMEDIATE", cancellationToken: Token);
+            try
+            {
+                var error = await Assert.ThrowsAsync<EdgeIngestionException>(() =>
+                    writer.WriteAsync(new[] { TenantChunk("doc", null) }.ToAsyncEnumerable(), Token));
+                Assert.Equal(EdgeErrorCode.IngestionCheckpointWriteFailed, error.Code);
+                var causes = Assert.IsType<AggregateException>(error.InnerException).InnerExceptions;
+                Assert.Contains(causes, ex => ex is SqliteException { SqliteErrorCode: 5 });
+                Assert.Contains(causes, ex => ex is EdgeIngestionException { Code: EdgeErrorCode.IngestionMetadataInvalid });
+                Assert.Equal("red", await ReadTenantAsync(host.Database));
+            }
+            finally
+            {
+                await locker.ExecuteAsync("ROLLBACK", cancellationToken: CancellationToken.None);
+            }
+        }
+    }
+
+    [Fact]
     public async Task Invalid_access_removes_the_document_even_if_cancellation_starts_during_validation()
     {
         IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];
