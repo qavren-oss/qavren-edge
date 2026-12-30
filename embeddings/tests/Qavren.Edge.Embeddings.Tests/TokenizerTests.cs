@@ -276,14 +276,41 @@ public class TokenizerTests
     [Theory]
     [InlineData("Cafe\u0301 water damage", 1, "Cafe\u0301")]
     [InlineData("Cafe\u0301 water damage", 2, "Cafe\u0301 water ")]
+    [InlineData("\u1E69 water damage", 2, "\u1E69 water ")]
     [InlineData("\u4E2D\u56FD water", 1, "\u4E2D")]
+    [InlineData("\u4E2D\u56FD water damage", 3, "\u4E2D\u56FD water ")]
+    [InlineData("\uD55C\uAE00 water damage", 2, "\uD55C\uAE00 water ")]
+    [InlineData("\u0BCA water damage", 2, "\u0BCA water ")]
+    [InlineData("\U00020000\U00020001 water", 1, "\U00020000")]
+    [InlineData("\U00020000\U00020001 water", 2, "\U00020000\U00020001 ")]
     [InlineData("\u200B\u200Bwater damage", 1, "\u200B\u200Bwater")]
+    [InlineData("water\u0001\u0002 damage", 1, "water\u0001\u0002")]
+    [InlineData("wa\u0001ter\u0001 damage note", 2, "wa\u0001ter\u0001 damage ")]
     [InlineData("water\n\ndamage note", 2, "water\n\ndamage ")]
     [InlineData("water damage\u0301", 9, "water damage\u0301")]
+    [InlineData("\u4E2D\uD55C\u0001", 99, "\u4E2D\uD55C\u0001")]
     public void IndexByTokenCountIndexesTheOriginalText(string text, int maxTokens, string prefix)
     {
         using var tokenizer = TestVocabulary.Tokenizer();
 
-        Assert.Equal(prefix.Length, tokenizer.IndexByTokenCount(text, maxTokens, out _));
+        var index = tokenizer.IndexByTokenCount(text, maxTokens, out var tokenCount);
+
+        Assert.Equal(prefix.Length, index);
+        Assert.Equal(tokenCount, tokenizer.CountTokens(text.AsSpan(0, index)));
+    }
+
+    [Fact]
+    public void TheDecompositionTableIsWholeAndCanonical()
+    {
+        // The generator prints the count. A stale, cut or hand-edited table changes it.
+        Assert.Equal(2053, BertDecompositions.Table.Split(' ').Length);
+
+        var normalizer = BertTextNormalizer.Configure(new(), lowerCase: false, stripAccents: true).Normalizer!;
+        Assert.Equal("s", normalizer.Normalize("\u1E69")); // two levels deep
+        Assert.Equal("A", normalizer.Normalize("\u212B")); // a singleton: ANGSTROM SIGN
+        Assert.Equal("\u1112\u1161\u11AB", normalizer.Normalize("\uD55C")); // Hangul, by arithmetic
+        Assert.Equal("\u1100\u1161", normalizer.Normalize("\uAC00")); // Hangul with no final consonant
+        Assert.Equal("\uFB01", normalizer.Normalize("\uFB01")); // a compatibility ligature stays
+        Assert.Equal(" \U0002A600 ", normalizer.Normalize("\U0002FA1D")); // the last entry
     }
 }
