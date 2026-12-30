@@ -28,7 +28,11 @@ before it generates vectors. External generators require a stable
 
 For a collection with declared metadata fields, open it with the four-argument
 `IngestionSchema.BuildDefinition` and set the writer's `MetadataFields` to the same
-list. Each value is read from the chunk's own metadata under the field's name. A
+list, including each field's kind. The writer freezes and validates the list and
+checks it against the SQLite table columns before reading chunks. SQLite does
+not record whether a field was registered as Access or Display, so the writer
+cannot detect a kind mismatch: the host must ensure both declarations agree.
+Each value is read from the chunk's own metadata under the field's name. A
 display field falls back to the document's `qedge.meta.<name>` fact. A chunk
 without a valid access value fails the write with 6056 before any embedding, and
 the document's stored chunks are deleted. An access value belongs to the

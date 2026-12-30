@@ -106,13 +106,20 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
     /// deleted. An access value belongs to the document: every chunk of one document must carry
     /// the same one, and the chunks an earlier write stored take it before anything is embedded.
     /// </summary>
-    public IReadOnlyList<IngestionMetadataField> MetadataFields { get; init; } = [];
+    public IReadOnlyList<IngestionMetadataField> MetadataFields
+    {
+        get;
+        init => field = Array.AsReadOnly((value ?? throw new EdgeConfigurationException(
+            EdgeErrorCode.IngestionOptionsInvalid, "MetadataFields cannot be null.")).ToArray());
+    } = [];
 
     /// <inheritdoc />
     public override async Task WriteAsync(
         IAsyncEnumerable<IngestionChunk<string>> chunks, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(chunks);
+
+        await ValidateMetadataAsync(cancellationToken).ConfigureAwait(false);
 
         if (_collection is EdgeDynamicVectorStoreCollection managed)
         {
@@ -213,6 +220,69 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
     {
         // The collection and the generator are the caller's; this writer owns nothing disposable.
         base.Dispose(disposing);
+    }
+
+    private async Task ValidateMetadataAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (MetadataFields.Any(field => field is not null && field.Type is null))
+            {
+                throw new ArgumentException("A metadata field has no type.");
+            }
+
+            _ = IngestionSchema.BuildDefinition(
+                1, MEVD.DistanceFunction.CosineDistance, fullTextIndexed: false, MetadataFields);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new EdgeConfigurationException(EdgeErrorCode.IngestionOptionsInvalid, ex.Message, ex);
+        }
+
+        var reserved = IngestionSchema.BuildDefinition(
+            1, MEVD.DistanceFunction.CosineDistance, fullTextIndexed: false)
+            .Properties.Select(property => property.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        reserved.Add("_rowid");
+        var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using (connection.ConfigureAwait(false))
+        {
+            var columns = await connection.QueryAsync(
+                "SELECT name, type FROM pragma_table_info($t)",
+                reader => (Name: reader.GetString(0), Type: reader.GetString(1)),
+                [new SqliteParameter("$t", _dataTable)],
+                cancellationToken).ConfigureAwait(false);
+            var metadata = columns.Where(column => !reserved.Contains(column.Name))
+                .ToDictionary(column => column.Name, column => column.Type, StringComparer.OrdinalIgnoreCase);
+            if (metadata.Count != MetadataFields.Count)
+            {
+                throw MetadataMismatch();
+            }
+
+            foreach (var field in MetadataFields)
+            {
+                if (!metadata.TryGetValue(field.Name, out var type) || !MatchesAffinity(type, field.Type))
+                {
+                    throw MetadataMismatch();
+                }
+            }
+        }
+
+        static bool MatchesAffinity(string type, Type expected)
+        {
+            if (type.Contains("INT", StringComparison.OrdinalIgnoreCase))
+            {
+                return expected == typeof(long);
+            }
+
+            return expected == typeof(string)
+                && (type.Contains("CHAR", StringComparison.OrdinalIgnoreCase)
+                    || type.Contains("CLOB", StringComparison.OrdinalIgnoreCase)
+                    || type.Contains("TEXT", StringComparison.OrdinalIgnoreCase));
+        }
+
+        EdgeConfigurationException MetadataMismatch() => new(
+            EdgeErrorCode.IngestionCollectionSchemaMismatch,
+            $"Writer metadata declarations do not match the columns in collection '{_dataTable}'.");
     }
 
     private async Task FlushAsync(DocumentState state, DateTimeOffset createdUtc, CancellationToken cancellationToken)

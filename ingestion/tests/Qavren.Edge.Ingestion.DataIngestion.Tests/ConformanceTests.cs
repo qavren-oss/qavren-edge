@@ -297,6 +297,61 @@ public sealed class ConformanceTests
         }
     }
 
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("invalid-kind")]
+    [InlineData("extra")]
+    [InlineData("wrong-type")]
+    public async Task Invalid_or_mismatched_declarations_fail_before_reading_chunks(string mismatch)
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var seed = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        await seed.WriteAsync(new[] { TenantChunk("doc", "red") }.ToAsyncEnumerable(), Token);
+        var calls = host.Generator.CallCount;
+        var read = false;
+        IngestionMetadataField[] declarations = mismatch switch
+        {
+            "missing" => [],
+            "invalid-kind" => [new("tenant", (IngestionMetadataKind)42)],
+            "extra" => [fields[0], new("unknown")],
+            "wrong-type" => [new("tenant", IngestionMetadataKind.Access) { Type = typeof(long) }],
+            _ => throw new InvalidOperationException(mismatch),
+        };
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi")
+        {
+            MetadataFields = declarations,
+        };
+
+        await Assert.ThrowsAsync<EdgeConfigurationException>(() => writer.WriteAsync(Chunks(), Token));
+        Assert.False(read);
+        Assert.Equal(calls, host.Generator.CallCount);
+        Assert.Equal("red", await ReadTenantAsync(host.Database));
+
+        async IAsyncEnumerable<IngestionChunk<string>> Chunks()
+        {
+            read = true;
+            yield return TenantChunk("doc", "green");
+            await Task.Yield();
+        }
+    }
+
+    [Fact]
+    public async Task Writer_freezes_the_callers_metadata_declarations()
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        fields[0] = new("tenant");
+
+        var error = await Assert.ThrowsAsync<EdgeIngestionException>(() =>
+            writer.WriteAsync(new[] { TenantChunk("doc", null) }.ToAsyncEnumerable(), Token));
+        Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, error.Code);
+        Assert.Null(await ReadTenantAsync(host.Database));
+    }
+
     private static Task<MediTestHost> StartMetadataHostAsync(IReadOnlyList<IngestionMetadataField> fields) =>
         MediTestHost.StartAsync(o =>
         {
