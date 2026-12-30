@@ -503,6 +503,10 @@ internal sealed class IngestionRunner
     /// </summary>
     public async Task<int> PruneAsync(IngestionSource source, CancellationToken cancellationToken)
     {
+        // The sweep takes chunks no state row accounts for. Without this collection's own claim that
+        // is every chunk in the table.
+        await _state.CanSearchAsync(_registration, cancellationToken).ConfigureAwait(false);
+
         var live = new HashSet<string>(StringComparer.Ordinal);
         var unreadable = new List<string>();
         await foreach (var item in Enumerate(source, unreadable, cancellationToken).ConfigureAwait(false))
@@ -555,6 +559,8 @@ internal sealed class IngestionRunner
         _database.ExecuteInTransactionAsync(
             async (connection, transaction, ct) =>
             {
+                await _state.ThrowIfOtherSpellingAsync(connection, transaction, _registration.CollectionName, ct)
+                    .ConfigureAwait(false);
                 await _writer.DeleteSourceChunksAsync(connection, transaction, sourceId, ct).ConfigureAwait(false);
                 return await _state.DeleteSourceAsync(
                     connection, transaction, _registration.CollectionName, sourceId, ct).ConfigureAwait(false);
@@ -568,6 +574,8 @@ internal sealed class IngestionRunner
         _database.ExecuteInTransactionAsync(
             async (connection, transaction, ct) =>
             {
+                await _state.ThrowIfOtherSpellingAsync(connection, transaction, _registration.CollectionName, ct)
+                    .ConfigureAwait(false);
                 await _writer.DeleteDocumentChunksAsync(connection, transaction, sourceId, documentId, ct)
                     .ConfigureAwait(false);
                 return await _state.DeleteDocumentAsync(

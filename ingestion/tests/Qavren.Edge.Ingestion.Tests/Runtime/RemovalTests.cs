@@ -104,6 +104,57 @@ public sealed class RemovalTests
     [InlineData("document")]
     [InlineData("source")]
     [InlineData("prune")]
+    [InlineData("run")]
+    public async Task A_collection_opened_under_another_spelling_of_its_name_deletes_nothing(string removal)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "qedge-ingestion-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (var before = await IngestionTestHost.StartAsync(root: root))
+            {
+                await before.Pipeline.RunAsync(new RecordingSource().Add("a.txt", "alpha"), cancellationToken: Token);
+            }
+
+            // One table to SQLite, two collections to the state rows: every document looks uncheckpointed.
+            using (var other = await IngestionTestHost.StartAsync(o => o.CollectionName = "Chunks", root: root))
+            {
+                var error = await Assert.ThrowsAsync<EdgeIngestionException>(() => removal switch
+                {
+                    "document" => other.Pipeline.RemoveDocumentAsync("memory", "a.txt", ct: Token),
+                    "source" => other.Pipeline.RemoveSourceAsync("memory", ct: Token),
+                    "prune" => other.Pipeline.PruneAsync(new RecordingSource(), cancellationToken: Token),
+                    _ => other.Pipeline.RunAsync(new RecordingSource(), cancellationToken: Token),
+                });
+                Assert.Equal(EdgeErrorCode.IngestionRecipeChanged, error.Code);
+            }
+
+            using var after = await IngestionTestHost.StartAsync(root: root);
+            var status = await after.Pipeline.GetStatusAsync(ct: Token);
+            Assert.Equal(1, status.DocumentCount);
+            Assert.Equal(1, status.ChunkCount);
+
+            // Emptied, the table still belongs to the spelling that claimed it.
+            await after.Pipeline.RemoveSourceAsync("memory", ct: Token);
+            using var empty = await IngestionTestHost.StartAsync(o => o.CollectionName = "Chunks", root: root);
+            await Assert.ThrowsAsync<EdgeIngestionException>(() => empty.Pipeline.RunAsync(
+                new RecordingSource().Add("a.txt", "alpha"), cancellationToken: Token));
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("document")]
+    [InlineData("source")]
+    [InlineData("prune")]
     public async Task A_removal_during_a_run_is_6008_naming_the_run(string removal)
     {
         using var host = await IngestionTestHost.StartAsync();

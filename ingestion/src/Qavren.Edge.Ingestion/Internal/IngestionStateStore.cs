@@ -516,6 +516,29 @@ internal sealed class IngestionStateStore
 
     internal static string IdentityKey(string collection) => "active_embedding:" + collection;
 
+    /// <summary>
+    /// Refuses a collection another spelling of its name has claimed. SQLite resolves both to one
+    /// table and the state rows tell them apart, so to one spelling every chunk the other indexed
+    /// looks like a leftover.
+    /// </summary>
+    public async Task ThrowIfOtherSpellingAsync(
+        SqliteConnection connection, SqliteTransaction transaction, string collection, CancellationToken cancellationToken)
+    {
+        var key = IdentityKey(collection);
+        if (await ScalarAsync(connection, transaction,
+            $"""SELECT "key" FROM "{MetaTable}" WHERE "key"=$k COLLATE NOCASE AND "key"<>$k LIMIT 1""",
+            [new SqliteParameter("$k", key)], cancellationToken).ConfigureAwait(false) is string other)
+        {
+            throw new EdgeIngestionException(
+                EdgeErrorCode.IngestionRecipeChanged,
+                $"Collection '{collection}' is stored as '{other[IdentityKey(string.Empty).Length..]}'. " +
+                "SQLite keeps both names in one table.")
+            {
+                Remediation = "Set IngestionOptions.CollectionName to the stored spelling.",
+            };
+        }
+    }
+
     // Read the marker and the legacy-data check in one SQLite snapshot.
     public async Task<bool> CanSearchAsync(IngestionRegistration registration, CancellationToken ct)
     {
@@ -549,6 +572,7 @@ internal sealed class IngestionStateStore
         SqliteTransaction transaction, CancellationToken ct)
     {
         var collection = registration.CollectionName;
+        await ThrowIfOtherSpellingAsync(connection, transaction, collection, ct).ConfigureAwait(false);
         var key = IdentityKey(collection);
         var identity = registration.EmbeddingIdentity ?? throw new EdgeConfigurationException(
             EdgeErrorCode.IngestionOptionsInvalid, "Set ChunkModelProfile.EmbeddingRevision for an external generator.");

@@ -607,7 +607,10 @@ the same pipeline, or use a separate pipeline/collection.
 
 A managed collection has an incompatible or unknown embedding identity, the
 query generator differs from the registered generator or its query sibling,
-or strict mode detected a changed document recipe.
+or strict mode detected a changed document recipe. `PruneAsync` makes the
+same identity check before it deletes. Also raised when `CollectionName`
+differs from the stored name only by case: SQLite resolves both to one table,
+but the checkpoints belong to the stored spelling. Set that spelling.
 
 Use the original generator or rebuild from source into a new collection with
 two unused migration versions. Neither `Force` nor disabling `StrictRecipe`

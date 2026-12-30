@@ -230,6 +230,12 @@ includes the chunks of an interrupted document and chunks
 `EdgeVectorStoreMediWriter` wrote under the same id. Write one source id
 through one pipeline.
 
+`PruneAsync` first checks that the collection carries this configuration's
+embedding identity, as a run does, and is refused with
+[6009](../foundation/docs/errors.md) otherwise. A `CollectionName` that differs
+from the stored one only by case is refused with the same code by runs, sweeps
+and removals: SQLite keeps both names in one table.
+
 ## Selected metadata
 
 A collection can store up to 16 declared scalar fields on every chunk, for host
