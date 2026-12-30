@@ -644,6 +644,8 @@ missing, its column does not have the affinity of the declared type (`TEXT`
 for `string`, `INTEGER` for `long`), an `Access` field of type `string` has a
 column whose collation is not `BINARY`, or another table owns its index name.
 The message names the field.
+`EdgeVectorStoreMediWriter` also refuses undeclared metadata-affinity columns
+and collection models that do not expose the declared fields with matching types.
 
 Remediation: Pass the same shaping values to `AddIngestion`'s
 `ConfigureCollection` that you passed to `AddVectorStore` — including
@@ -730,6 +732,8 @@ The document is recorded `Failed` and every chunk it had is removed, so it
 cannot be retrieved under access data it no longer has. It is judged again
 on every run. `EdgeVectorStoreMediWriter` also raises it when two chunks of
 one document carry different values for an access field.
+When an access field is declared, the writer also raises it if a selected value
+cannot be read.
 
 Remediation: Supply the field in `DocumentSourceItem.Metadata`, within its
 declared type and `MaxLength`.
@@ -940,6 +944,8 @@ a new value or the removal of the chunks when the value is missing failed or
 was suppressed by a trigger. Those chunks still carry the old value, so
 the run ends `Failed` and later documents are not reached. Do not serve
 searches that rely on the new values until a run completes.
+`EdgeVectorStoreMediWriter` also raises 6205 when it cannot read stored keys or
+enforce access by removing affected chunks.
 
 Remediation: Free disk space, raise `BusyTimeout`, or reduce write
 concurrency against the database, then re-run.

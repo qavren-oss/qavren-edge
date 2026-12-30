@@ -63,13 +63,16 @@ var writer = new EdgeVectorStoreMediWriter(collection, generator, "source")
 
 Each value is read from the chunk's own metadata under the field's name. A
 display field falls back to the document's `qedge.meta.<name>` fact. A chunk
-without a valid access value fails the write with 6056 before any embedding, and
-the document's stored chunks are deleted in a transaction even if cancellation
-is requested during revocation. An access value belongs to the
+without a valid access value fails the write with 6056, and the document's
+stored chunks, including any earlier batches already embedded and written in
+this call, are deleted in a transaction even if cancellation is requested
+during revocation. An access value belongs to the
 document: two chunks of one document with different values fail the same way.
 Each chunk's selected values are captured when it is received. Earlier chunks
 with different access values (including NULL) are deleted before the producer
 continues or anything is embedded; matching chunks remain.
+If the write fails after an access value changes, the document can have fewer
+or no chunks until it is retried: the old chunks are removed first on purpose.
 If enforcing access fails, the writer raises 6205: stored chunks may still
 carry the old value, so do not serve searches relying on the new value until
 enforcement succeeds.
@@ -79,6 +82,9 @@ one pipeline: either the native runner or this writer, not both. Concurrent
 writers can both succeed and leave a document's rows under different access
 values. A document yielding no chunks is invisible to the writer, so its
 stored rows are not revoked; the host must remove them itself.
+An error on one document stops the write; later documents in the same call
+are not processed and retain their prior rows, including old access values,
+until the host retries.
 
 Why a shim rather than a dependency on MEDI's implementation package is ADR 0011.
 
