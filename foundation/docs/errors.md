@@ -640,8 +640,8 @@ Meaning: The migration's collection DDL differs from the runtime store's
 emitted SQL. Naming the first differing statement.
 
 Also raised when a run starts, for a selected metadata field: its column is
-missing, its column was created under the other type, or another table owns
-its index name. The message names the field.
+missing, its column does not have the affinity of the declared type (`TEXT`
+for `string`, `INTEGER` for `long`), or another table owns its index name. The message names the field.
 
 Remediation: Pass the same shaping values to `AddIngestion`'s
 `ConfigureCollection` that you passed to `AddVectorStore` — including

@@ -269,7 +269,8 @@ var item = new DocumentSourceItem("warranty.md", IngestionMediaTypes.Markdown, o
   and raise the version. Rows written before it read back with empty
   `IngestedChunk.Metadata` until the next run.
 - A run is refused with [6011](../foundation/docs/errors.md) when a declared
-  field has no column, when its column was created under the other type, or
+  field has no column, when its column does not have the type's SQLite affinity
+  (`TEXT` for `string`, `INTEGER` for `long`), or
   when another table owns an indexed field's index name
   (`<collection>_<field>_index`). A type cannot change in place: declare the
   field under a new name.

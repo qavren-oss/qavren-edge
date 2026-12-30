@@ -134,6 +134,40 @@ public sealed class SelectedMetadataTests
         }
     }
 
+    [Theory]
+    [InlineData("NUMERIC", false, false)]
+    [InlineData("REAL", false, false)]
+    [InlineData("BLOB", false, false)]
+    [InlineData("CHARINT", false, false)]
+    [InlineData("VARCHAR(16)", false, true)]
+    [InlineData("clob", false, true)]
+    [InlineData("BIGINT", true, true)]
+    [InlineData("INT8", true, true)]
+    [InlineData("NUMERIC", true, false)]
+    public async Task A_column_that_was_already_there_needs_the_affinity_of_its_field(string stored, bool number, bool accepted)
+    {
+        await OverOneDatabaseAsync(async root =>
+        {
+            using (var before = await IngestionTestHost.StartAsync(root: root).ConfigureAwait(true))
+            {
+                await ExecuteAsync(before, $"""ALTER TABLE "chunks" ADD COLUMN "score" {stored}""").ConfigureAwait(true);
+            }
+
+            using var after = await IngestionTestHost.StartAsync(
+                o =>
+                {
+                    o.MetadataFields.Add(new("score") { Type = number ? typeof(long) : typeof(string) });
+                    o.MetadataMigrationVersion = 3;
+                },
+                root: root).ConfigureAwait(true);
+            var error = await Record.ExceptionAsync(() => RunAsync(after, Item("a.txt", "alpha", null))).ConfigureAwait(true);
+
+            Assert.Equal(
+                accepted ? null : EdgeErrorCode.IngestionCollectionSchemaMismatch,
+                (error as EdgeConfigurationException)?.Code);
+        });
+    }
+
     [Fact]
     public async Task Changing_only_the_metadata_rewrites_that_documents_rows_and_embeds_nothing()
     {
@@ -413,6 +447,26 @@ public sealed class SelectedMetadataTests
         static EdgeErrorCode Refused(Action<IngestionOptions> configure) =>
             Assert.Throws<EdgeConfigurationException>(() =>
                 IngestionTestHost.Build(edge => edge.AddIngestion(1, configure)).Dispose()).Code;
+    }
+
+    /// <summary>Two or more hosts over one database: what a restart under another configuration sees.</summary>
+    private static async Task OverOneDatabaseAsync(Func<string, Task> test)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "qedge-ingestion-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            await test(root).ConfigureAwait(true);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
     }
 
     private static void Declare(IngestionOptions o)

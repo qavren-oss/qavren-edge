@@ -100,14 +100,18 @@ internal sealed class IngestionMetadataMigration(
                     "raise IngestionOptions.MetadataMigrationVersion so the migration adds it.");
             }
 
-            // SQLite's affinity rule: a declared type containing INT is an integer column, and an
-            // integer column stores the text '001' as the number 1.
-            if (stored.Contains("INT", StringComparison.OrdinalIgnoreCase) != (field.Type == typeof(long)))
+            // SQLite's affinity rules, in their order: INT makes an integer column, then CHAR, CLOB
+            // or TEXT a text one. Every other column but a BLOB one stores the text '001' as the
+            // number 1.
+            var affinity = Has("INT") ? typeof(long) : Has("CHAR") || Has("CLOB") || Has("TEXT") ? typeof(string) : null;
+            if (affinity != field.Type)
             {
                 throw Mismatch(
                     $"Metadata field '{field.Name}' is declared {field.Type.Name}; collection '{dataTable}' stores it as {stored}.",
                     "a column's type cannot change in place. Declare the field under a new name.");
             }
+
+            bool Has(string token) => stored.Contains(token, StringComparison.OrdinalIgnoreCase);
 
             var index = $"{dataTable}_{field.Name}_index";
             if (field.IsIndexed && indexes.FirstOrDefault(i => i.Name == index).Table != dataTable)
