@@ -1,7 +1,7 @@
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DataIngestion;
 using Qavren.Edge.Sqlite;
-using System.Text.Json;
 using Xunit;
 
 namespace Qavren.Edge.Ingestion.DataIngestion.Tests;
