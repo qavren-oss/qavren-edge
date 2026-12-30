@@ -317,11 +317,13 @@ throws.
 
 `IngestionSource.Items(IEnumerable<DocumentSourceItem>, string)` copies each
 item's `Metadata` when it is called, before the declared fields are known.
-Metadata that is not a `Dictionary<string, string>` must list its keys, and a
-listed key is matched by its exact and its lower-case form only. A declared field
-that matches neither counts as missing, so an `Access` field fails the document
-with 6056 and its chunks are removed. Yield any other dictionary from the
-streaming overload, which asks it for each declared field.
+Metadata that is not a `Dictionary<string, string>` must list its keys, and must
+itself answer a lookup for the declared, lower-case name: an ordinal
+`ReadOnlyDictionary` that holds only `Tenant` has no value for `tenant`. It is
+asked only for the keys it lists and their lower-case forms. A declared field it
+does not answer for counts as missing, so an `Access` field fails the document
+with 6056 and its chunks are removed. Yield a dictionary with any other key
+comparison from the streaming overload, which asks it for each declared field.
 
 ## Selecting a chunker
 
