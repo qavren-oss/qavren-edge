@@ -40,6 +40,13 @@
     <ProjectReference Include="..\..\..\foundation\src\Qavren.Edge.Core\Qavren.Edge.Core.csproj" />
   </ItemGroup>
 
+  <!-- Android consumers get the glibc-native guard from buildTransitive/. NU1012: the folder for a
+       platform TFM must carry a platform version, and 36.0 is the one lib/ is packed under. -->
+  <ItemGroup>
+    <None Include="buildTransitive\net10.0-android\Qavren.Edge.Onnx.targets" Pack="true"
+          PackagePath="buildTransitive/net10.0-android36.0/Qavren.Edge.Onnx.targets" Visible="false" />
+  </ItemGroup>
+
   <!-- Same Platforms\** + GetTargetPlatformIdentifier pattern Qavren.Edge.Maui already uses.
        iOS and Mac Catalyst share one implementation (NSUrl / NSFileManager / ProcessInfo). -->
   <ItemGroup>

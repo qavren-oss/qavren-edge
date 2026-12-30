@@ -240,18 +240,9 @@
        linux-bionic-* is left alone: that IS Android's libc. The message is there so a build log
        says when this fired. BeforeTargets names a private Android SDK target, the same trade the
        Apple target above makes with _ComputePublishLocation. -->
-  <Target Name="_QedgeDropGlibcNativeFromAndroidApk"
-          Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'"
-          BeforeTargets="_IncludeNativeSystemLibraries">
-    <ItemGroup>
-      <_QedgeGlibcNative Include="@(ResolvedFileToPublish)"
-                         Condition="'%(ResolvedFileToPublish.Extension)' == '.so' And $([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.PathInPackage)', '^runtimes[/\\]linux-(?!bionic)'))" />
-      <ResolvedFileToPublish Remove="@(_QedgeGlibcNative)" />
-    </ItemGroup>
-    <Message Importance="high"
-             Condition="'@(_QedgeGlibcNative)' != ''"
-             Text="Kept a glibc native out of the APK: %(_QedgeGlibcNative.NuGetPackageId) %(_QedgeGlibcNative.NuGetPackageVersion) %(_QedgeGlibcNative.PathInPackage) (%(_QedgeGlibcNative.RuntimeIdentifier))" />
-  </Target>
+  <!-- The target is the one Qavren.Edge.Onnx packs for NuGet consumers. buildTransitive targets
+       never travel across a ProjectReference, so this head imports the same file. -->
+  <Import Project="..\..\..\embeddings\src\Qavren.Edge.Onnx\buildTransitive\net10.0-android\Qavren.Edge.Onnx.targets" />
 
   <!-- ORT's two Apple assemblies (lib/net9.0-ios18.0 and lib/net9.0-maccatalyst18.0) declare
        EVERY P/Invoke against "__Internal" - the static-xcframework model SP2 spec 10.1 describes -

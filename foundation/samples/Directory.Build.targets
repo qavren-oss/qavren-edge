@@ -35,6 +35,11 @@
                           Condition="Exists('$(NativeArtifactsDir)android-arm\lib$(_QedgeSampleNativeName).so')" />
   </ItemGroup>
 
+  <!-- Keeps ONNX Runtime's glibc natives out of the APK on build hosts where restore resolves them
+       for Android. NuGet consumers get this target from Qavren.Edge.Onnx's buildTransitive/, which
+       never travels across a ProjectReference. It is conditioned on the Android platform. -->
+  <Import Project="$(MSBuildThisFileDirectory)..\..\embeddings\src\Qavren.Edge.Onnx\buildTransitive\net10.0-android\Qavren.Edge.Onnx.targets" />
+
   <!-- Mac Catalyst is NOT the iOS __Internal case: it DllImports the dylib and, as a NuGet
        consumer, would take it from runtimes/maccatalyst-<rid>/native/. The sample takes the Native
        project as a ProjectReference, which carries none of the package's runtimes/ assets, so
