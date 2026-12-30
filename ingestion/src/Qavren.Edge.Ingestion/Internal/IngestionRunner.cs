@@ -502,6 +502,16 @@ internal sealed class IngestionRunner
     /// </summary>
     public async Task<int> PruneAsync(IngestionSource source, CancellationToken cancellationToken)
     {
+        // An emptied collection has no chunk or claim of this spelling for the next check to refuse on.
+        await _database.ExecuteInTransactionAsync(
+            async (connection, transaction, ct) =>
+            {
+                await _state.ThrowIfOtherSpellingAsync(connection, transaction, _registration.CollectionName, ct)
+                    .ConfigureAwait(false);
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+
         // The sweep takes chunks no state row accounts for. Without this collection's own claim that
         // is every chunk in the table.
         await _state.CanSearchAsync(_registration, cancellationToken).ConfigureAwait(false);

@@ -138,6 +138,11 @@ public sealed class RemovalTests
             using var empty = await IngestionTestHost.StartAsync(o => o.CollectionName = "Chunks", root: root);
             await Assert.ThrowsAsync<EdgeIngestionException>(() => empty.Pipeline.RunAsync(
                 new RecordingSource().Add("a.txt", "alpha"), cancellationToken: Token));
+
+            // And a sweep is refused before the source is asked for anything.
+            var refused = await Assert.ThrowsAsync<EdgeIngestionException>(() => empty.Pipeline.PruneAsync(
+                IngestionSource.Items(_ => throw new InvalidOperationException("enumerated"), "memory"), cancellationToken: Token));
+            Assert.Equal(EdgeErrorCode.IngestionRecipeChanged, refused.Code);
         }
         finally
         {
