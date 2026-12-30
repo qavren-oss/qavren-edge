@@ -1,6 +1,21 @@
 # Roadmap status
 
-26 December 2026 · Phase 1 complete on host (`01`, `02A`, `12`) · Branch `feat/embedding-consent-offline-startup` based on `94f8abd`
+26 December 2026 · Phase 1 queued in PR `#115`; Plan `05` complete on `feat/retrieval-evaluation`
+
+## Plan 05 — reproducible retrieval quality evaluation
+
+### Completed and decisions
+
+- Authored versioned evaluation fixtures `ingestion/tests/fixtures/retrieval-eval.json` (`2026-12-26.1`, 32 documents across 8 sources including the 20 `prose` smoke documents, 23 queries across `dev` and `held_out` splits covering `paraphrase`, `exact-identifier`, `repeated-boilerplate`, `near-duplicate`, `conflicting-versions`, `cross-source-similar`, `heading`, `table`, `no-answer`, and `empty-scope`) and `ingestion/tests/fixtures/retrieval-hand-ranked.json` (`2026-12-26.hand.1`, model-free worked rankings). Marked `retrieval-*.json -text` in `.gitattributes` and kept `corpus/**` and `realworld-corpus.json` independent.
+- Retained the `RealModelRetrievalTests` MiniLM top-3 `roof.txt` and `1e-3` cosine-distance check as a smoke test over the `prose` subset of `retrieval-eval.json`.
+- Implemented reflection-free fixture validation (`RetrievalEvalFixture`) and scoring (`RetrievalScorer`) in `Qavren.Edge.Ingestion.Tests`: normalizes documents and anchors via `TextNormalizer.Normalize`, fails fast on duplicate IDs, invalid ranges, missing documents, ambiguous anchors, non-positive grades and answerable queries without in-scope evidence, computes passage and collapsed-document `Recall@K`, `MRR` and graded `nDCG@K` (`(2^grade - 1) / log2(rank + 1)`), enforces rank-independent scope isolation, evaluates no-answer queries separately only under a declared threshold policy, and computes paired wins, losses, ties and largest regressions by `queryClass`.
+- Added `AnswerCitationEvaluationTests` in `Qavren.Edge.Rag.Tests` replaying labeled fixture passages through `RagChatClient` over `ExtractiveChatClient` and `FakeChatClient` to measure lexical marker resolution, citations to relevant passages vs distractors, unsupported answers and thresholded no-answer abstentions separately.
+- Added `RetrievalEvaluationRunner` and opt-in `Tier3RetrievalEvaluationTests` (`QAVREN_EDGE_TIER3=1` + `QAVREN_EDGE_MODEL_DIR`) creating a fresh scratch SQLite database per configuration (`plain-vector`, `plain-hybrid`, `heading-vector`, `heading-hybrid`, plus skipped placeholders when `QAVREN_EDGE_NOMIC_MODEL_DIR` or Plan 09 widths are absent), measuring post-`wal_checkpoint(TRUNCATE)` index bytes, cold and warm latencies and managed allocations, and emitting a privacy-safe JSON report without prose, query text or file paths. Documented commands, report schema and host baseline in `docs/site/benchmarks.md` and `ingestion/tests/fixtures/README.md`.
+
+### Verification
+
+- Deterministic tier-1 runs without model environment variables passed (`Qavren.Edge.Ingestion.Tests`: 458 total, 0 failed, 65 skipped; `Qavren.Edge.Rag.Tests`: 90 total, 0 failed), including `[B, A, C]` worked parity at `K = 2` (`Recall@2 = 0.5`, `MRR = 0.5`, `nDCG@2 = (1 / log2(3)) / (1 + 1 / log2(3))`).
+- Staged SHA-256-verified `sentence-transformers/all-MiniLM-L6-v2` (`1110a243fdf4706b3f48f1d95db1a4f5529b4d41`) in ignored `artifacts/model-cache` and executed back-to-back baseline runs on `AMD Ryzen 7 5825U` (`1b2c6ce`, .NET `10.0.12`, `AVX2`). Investigated an initial `q-table-sovereign-sla` passage delta between `plain` and `markdown-heading` chunking, traced it to Markdig's `Table.Span.End` omitting the final trailing pipe on a table's last line, trimmed outer pipe delimiters on the table row anchors, and verified identical rankings, index bytes (`528 384 B`) and metrics across consecutive runs with zero scope violations (`heading-vector` `All P-nDCG@5 = 0.9981`, `Held-out P-nDCG@5 = 1.0000`; `heading-hybrid` `All P-nDCG@5 = 0.9971`, `Held-out P-nDCG@5 = 1.0000`; `plain-vector` `All P-nDCG@5 = 0.9787`, `Held-out P-nDCG@5 = 0.9590`).
 
 ## Plan 12 — documentation and release checks
 

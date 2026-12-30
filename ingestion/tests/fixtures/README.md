@@ -150,6 +150,26 @@ present file must resolve to `PdfTextExtractor` or `DocxTextExtractor`, contain 
 `phrase` in `ExtractedDocument.Text`, and complete `IIngestionPipeline.RunAsync` with zero
 failures.
 
+## `retrieval-eval.json` and `retrieval-hand-ranked.json`
+
+Committed fixtures for reproducible retrieval quality evaluation (`RetrievalEvalFixture`,
+`RetrievalScorer`, `RetrievalEvalTests`, and tier-3 `Tier3RetrievalEvaluationTests`). Both files
+live outside `corpus/` so `FixtureDriftTests` and `realworld-corpus.json` remain independent, and
+`.gitattributes` marks `retrieval-*.json -text` to preserve exact byte offsets across platforms.
+
+- `retrieval-hand-ranked.json` (`2026-12-26.hand.1`): four-document model-free fixture carrying
+  worked rankings for `[B, A, C]` at `K = 2`, multi-anchor grade selection and tie-breaking by
+  ordinal anchor ID, zero-gain duplicate rank consumption, out-of-scope isolation violations past
+  rank `K`, empty scopes, and no-answer threshold policies.
+- `retrieval-eval.json` (`2026-12-26.1`): 32 documents across 8 sources (including the 20 `prose`
+  smoke documents and 12 plain-text and Markdown documents) and 23 queries partitioned into `dev`
+  and `held_out` splits across 10 query classes (`paraphrase`, `exact-identifier`,
+  `repeated-boilerplate`, `near-duplicate`, `conflicting-versions`, `cross-source-similar`,
+  `heading`, `table`, `no-answer`, `empty-scope`). Relevant passages are labeled by source-qualified
+  document ID, positive integer grade, and unique normalized text anchors (or verified character
+  ranges into `TextNormalizer.Normalize(text)`) rather than chunk keys so labels remain valid when
+  chunk boundaries move.
+
 ## Golden generation
 
 `golden/` holds twenty JSON files, one per (fixture x chunker configuration). Each is an array of

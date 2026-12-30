@@ -348,3 +348,82 @@ the dedicated M4 above, so treat these numbers as indicative. **Note:** the
   multiplier is smaller than the 3.3-3.6x seen locally — plausibly hosted
   noise, since the hosted error columns are frequently larger than the means
   they attach to.
+
+## Retrieval quality evaluation (tier 3)
+
+Speed benchmarks measure throughput and allocation. Ranking quality is measured
+separately over the versioned evaluation corpus in
+`ingestion/tests/fixtures/retrieval-eval.json` (revision `2026-12-26.1`, 32
+documents across 8 sources, 23 queries split into `dev` and `held_out` across
+10 query classes) and the model-free parity fixture in
+`ingestion/tests/fixtures/retrieval-hand-ranked.json`.
+
+### Running the evaluation suite
+
+Run the deterministic fixture validator, hand-ranked metric parity checks and
+RAG citation replay suite without staging any model:
+
+```powershell
+dotnet run --project ingestion/tests/Qavren.Edge.Ingestion.Tests -c Release -f net10.0 -p:TargetFrameworks=net10.0
+dotnet run --project chat/tests/Qavren.Edge.Rag.Tests -c Release -p:TargetFrameworks=net10.0
+```
+
+To execute the real-model evaluation matrix locally, stage the pinned
+`sentence-transformers/all-MiniLM-L6-v2` files (`onnx/model_qint8_arm64.onnx`
+and `vocab.txt` at revision `1110a243fdf4706b3f48f1d95db1a4f5529b4d41`), point
+`QAVREN_EDGE_MODEL_DIR` at that folder, opt in to tier 3, and set an output
+path for the JSON report:
+
+```powershell
+$env:QAVREN_EDGE_TIER3 = '1'
+$env:QAVREN_EDGE_MODEL_DIR = 'C:\temp\qedge-minilm'
+$env:QAVREN_EDGE_EVAL_OUT = 'artifacts\eval\retrieval-baseline.json'
+dotnet run --project ingestion/tests/Qavren.Edge.Ingestion.Tests -c Release -f net10.0 -p:TargetFrameworks=net10.0 -- -class Qavren.Edge.Ingestion.Tests.Tier3.RealModelRetrievalTests -class Qavren.Edge.Ingestion.Tests.Tier3.Tier3RetrievalEvaluationTests
+```
+
+### Report format and metric definitions
+
+`RetrievalEvaluationRunner` ingests each configuration into its own fresh
+SQLite database, runs `PRAGMA wal_checkpoint(TRUNCATE)` before measuring file
+size, and writes a JSON report containing only stable IDs, ranks, numeric
+scores and provenance metadata (no document prose, query strings, credentials
+or local file paths):
+
+- **Passage view:** credits the highest-graded unmatched normalized anchor per
+  in-scope hit (`grade` 2 for primary evidence, `grade` 1 for supporting or
+  near-duplicate evidence), breaking equal-grade ties by ordinal anchor ID.
+  Duplicate hits earn zero gain and consume their rank.
+- **Document view:** collapses hits to the first occurrence of each
+  `(sourceId, documentId)` pair using that document's maximum accessible grade.
+- **Aggregates:** macro-averages `Recall@5`, `MRR` and `nDCG@5`
+  (`(2^grade - 1) / log2(rank + 1)`) over answerable queries (`19` total: `10`
+  `dev`, `9` `held_out`). Unanswerable and empty-scope queries (`4` total) are
+  excluded from answerable denominators and reported under `noAnswer` against
+  each lane's declared threshold policy (`cosine-distance <= 0.45` for vector,
+  `rrf-score >= 0.025` for hybrid). Any out-of-scope hit at any rank fails
+  `isolationPassed`.
+- **Comparisons:** pairs configurations on identical query sets and reports
+  wins, losses, ties, metric deltas and `largestRegressionsByClass`. Missing
+  optional inputs (such as unstaged alternate presets or reduced-width models)
+  appear with `"status": "skipped"`.
+
+### Host baseline (AMD Ryzen 7 5825U, x64, AVX2, 2026-12-26)
+
+Host-only baseline recorded twice consecutively on `AMD Ryzen 7 5825U`
+(Windows 11 `10.0.26300`, .NET SDK `10.0.401` / runtime `10.0.12`, `AVX2`
+without VNNI), preset `all-minilm-l6-v2-int8`, Hugging Face revision
+`1110a243fdf4706b3f48f1d95db1a4f5529b4d41`, `onnx-v1` embedding revision
+prefix `a5639977600d`, `K = 5`, candidate depth `20` on hybrid (`rrf_k = 60`,
+weights `1.0 / 1.0`). Both back-to-back runs produced identical per-query
+rankings, database byte counts and aggregate scores, with zero scope
+violations (`0`) across all configurations. Keep these quality numbers
+informational until larger corpora and physical-device runs establish cross-CPU
+variance bounds, and never compare desktop query latencies directly against a
+phone baseline.
+
+| Configuration | Chunks | DB bytes (post-checkpoint) | Cold query | Warm mean (P50 / P95) | All P-Recall@5 | All P-MRR | All P-nDCG@5 | Dev P-nDCG@5 | Held-out P-nDCG@5 | All Doc-nDCG@5 | No-answer abstained |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `plain-vector` | 33 | 528 384 B | 32.63 ms | 6.84 ms (6.47 / 6.95 ms) | 1.0000 | 0.9737 | 0.9787 | 0.9964 | 0.9590 | 0.9981 | 4 / 4 |
+| `plain-hybrid` | 33 | 528 384 B | 17.37 ms | 6.92 ms (6.86 / 7.97 ms) | 1.0000 | 0.9474 | 0.9582 | 0.9945 | 0.9180 | 0.9777 | 4 / 4 |
+| `heading-vector` | 38 | 528 384 B | 6.57 ms | 5.75 ms (5.75 / 6.55 ms) | 1.0000 | 1.0000 | 0.9981 | 0.9964 | 1.0000 | 0.9981 | 4 / 4 |
+| `heading-hybrid` | 38 | 528 384 B | 6.67 ms | 6.76 ms (6.81 / 8.22 ms) | 1.0000 | 1.0000 | 0.9971 | 0.9945 | 1.0000 | 0.9971 | 4 / 4 |

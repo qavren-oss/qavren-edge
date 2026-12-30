@@ -6,6 +6,7 @@ using Microsoft.Extensions.VectorData;
 using Qavren.Edge.Embeddings.Onnx;
 using Qavren.Edge.Hosting;
 using Qavren.Edge.Ingestion.Onnx;
+using Qavren.Edge.Ingestion.Tests.Evaluation;
 using Qavren.Edge.Ingestion.Tests.Integration;
 using Qavren.Edge.Onnx;
 using Qavren.Edge.Sqlite;
@@ -18,39 +19,15 @@ namespace Qavren.Edge.Ingestion.Tests.Tier3;
 /// <summary>
 /// Spec 14.5, tier 3: the real int8 MiniLM at the HF revision SP2 pins and caches by SHA-256,
 /// through the real four-call shape - <c>AddOnnxEmbeddings</c>, <c>AddVectorStore</c>,
-/// <c>AddIngestion</c>, <c>AddOnnxIngestion</c> - over a twenty-document prose corpus. A known
-/// query's top-3 contains the expected chunk, and the reported score agrees with an independently
-/// computed cosine distance to 1e-3. Retrieval QUALITY is not obtainable from a 4-dim fixture model
-/// and must never gate a PR, which is why this is guarded on <c>QAVREN_EDGE_TIER3</c> at runtime.
+/// <c>AddIngestion</c>, <c>AddOnnxIngestion</c> - over the twenty-document <c>prose</c> subset of
+/// <c>fixtures/retrieval-eval.json</c>. A known query's top-3 contains the expected chunk, and the
+/// reported score agrees with an independently computed cosine distance to 1e-3. Retrieval QUALITY
+/// is not obtainable from a 4-dim fixture model and must never gate a PR, which is why this is
+/// guarded on <c>QAVREN_EDGE_TIER3</c> at runtime.
 /// </summary>
 public sealed class RealModelRetrievalTests
 {
     private const double CosineTolerance = 1e-3;
-
-    /// <summary>Twenty short documents on twenty topics. The roof one is the expected hit.</summary>
-    private static readonly (string Id, string Text)[] Corpus =
-    [
-        ("roof.txt", "Water is coming through the roof after last night's storm. The leak is over the kitchen and the ceiling plaster is soft."),
-        ("gutter.txt", "The gutters are blocked with leaves again and overflow every time it rains."),
-        ("tyres.txt", "The front tyres on the car are worn down to the wear bars and need replacing before the inspection."),
-        ("bread.txt", "A sourdough starter needs feeding twice a day at room temperature until it doubles reliably."),
-        ("tax.txt", "Quarterly estimated tax payments are due in April, June, September and January."),
-        ("garden.txt", "Tomatoes want full sun, deep watering twice a week and a stake before they get heavy."),
-        ("laptop.txt", "The laptop battery drains in two hours; the fan runs constantly and the palm rest gets hot."),
-        ("piano.txt", "Practice the left hand alone at half tempo before putting the two hands together."),
-        ("hike.txt", "The ridge trail gains nine hundred metres in six kilometres and is exposed above the tree line."),
-        ("dog.txt", "The puppy needs three short walks a day and a crate that is large enough to stand up in."),
-        ("invoice.txt", "Invoice 4471 is thirty days overdue; the client says the purchase order was never raised."),
-        ("recipe.txt", "Brown the onions slowly for twenty minutes before adding the garlic and the tinned tomatoes."),
-        ("printer.txt", "The printer reports a paper jam in tray two even when the tray is empty."),
-        ("lease.txt", "The lease renews automatically unless notice is given ninety days before the end of the term."),
-        ("bike.txt", "The rear derailleur skips under load; the cable is probably stretched and the indexing is off."),
-        ("passport.txt", "Passport renewals take six to eight weeks; expedited service is available for an extra fee."),
-        ("telescope.txt", "Let the telescope cool to the outside temperature for half an hour before observing planets."),
-        ("insurance.txt", "The home insurance policy excludes gradual damage but covers a sudden burst pipe."),
-        ("fence.txt", "The fence posts have rotted at the base and two panels blew down in the wind."),
-        ("coffee.txt", "Grind finer if the espresso runs fast and sour; coarser if it chokes and tastes bitter."),
-    ];
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
@@ -60,6 +37,12 @@ public sealed class RealModelRetrievalTests
         SkipType = typeof(Tier3Available))]
     public async Task A_known_query_ranks_the_expected_chunk_in_the_top_three_with_a_cosine_score_the_test_can_recompute()
     {
+        var proseCorpus = RetrievalEvalFixture.LoadDefault()
+            .Documents
+            .Where(d => string.Equals(d.SourceId, "prose", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(20, proseCorpus.Length);
+
         var staged = Tier3Available.StagedModelDirectory!;
         var root = IntegrationHost.NewRoot();
         Directory.CreateDirectory(root);
@@ -94,12 +77,12 @@ public sealed class RealModelRetrievalTests
             await provider.GetRequiredService<IEdgeHost>().EnsureStartedAsync(Token);
 
             var source = IngestionSource.Items(
-                Corpus.Select(d =>
+                proseCorpus.Select(d =>
                 {
-                    var bytes = Encoding.UTF8.GetBytes(d.Text);
+                    var bytes = Encoding.UTF8.GetBytes(d.RawText);
                     return new DocumentSourceItem(
-                        d.Id,
-                        IngestionMediaTypes.PlainText,
+                        d.DocumentId,
+                        d.MediaType,
                         _ => new ValueTask<Stream>(new MemoryStream(bytes, writable: false)),
                         SizeBytes: bytes.Length);
                 }).ToList(),
@@ -108,7 +91,7 @@ public sealed class RealModelRetrievalTests
             var result = await provider.GetRequiredService<IIngestionPipeline>().RunAsync(source, cancellationToken: Token);
 
             Assert.Equal(IngestionRunOutcome.Completed, result.Outcome);
-            Assert.Equal(Corpus.Length, result.DocumentsIndexed);
+            Assert.Equal(proseCorpus.Length, result.DocumentsIndexed);
             Assert.Empty(result.Failures);
 
             var store = provider.GetRequiredService<VectorStore>();
