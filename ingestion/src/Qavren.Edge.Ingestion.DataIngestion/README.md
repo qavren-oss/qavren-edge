@@ -29,9 +29,38 @@ before it generates vectors. External generators require a stable
 For a collection with declared metadata fields, open it with the four-argument
 `IngestionSchema.BuildDefinition` and set the writer's `MetadataFields` to the same
 list, including each field's kind. The writer freezes and validates the list and
-checks it against the SQLite table columns before reading chunks. SQLite does
-not record whether a field was registered as Access or Display, so the writer
-cannot detect a kind mismatch: the host must ensure both declarations agree.
+checks it against the collection model and SQLite table columns before reading
+chunks. A retired column remains in the table: keep that field in both the
+writer's and the collection's list, because an undeclared column could still
+be an access field. SQLite does not record whether a field was registered as
+Access or Display, so the writer cannot detect a kind mismatch. If a native
+Access field is declared Display on the writer and the host value is missing,
+the writer does not raise 6056 and instead falls back to document metadata;
+the document could grant itself access. Share the same list:
+
+```csharp
+IngestionMetadataField[] fields =
+[
+    new("tenant", IngestionMetadataKind.Access),
+    new("title"),
+];
+
+edge.AddIngestion(1, o =>
+{
+    foreach (var field in fields)
+        o.MetadataFields.Add(field);
+    o.MetadataMigrationVersion = 3;
+});
+
+var definition = IngestionSchema.BuildDefinition(
+    384, DistanceFunction.CosineDistance, fullTextIndexed: true, fields);
+var collection = store.GetDynamicCollection("chunks", definition);
+var writer = new EdgeVectorStoreMediWriter(collection, generator, "source")
+{
+    MetadataFields = fields,
+};
+```
+
 Each value is read from the chunk's own metadata under the field's name. A
 display field falls back to the document's `qedge.meta.<name>` fact. A chunk
 without a valid access value fails the write with 6056 before any embedding, and
@@ -41,6 +70,15 @@ document: two chunks of one document with different values fail the same way.
 Each chunk's selected values are captured when it is received. Earlier chunks
 with different access values (including NULL) are deleted before the producer
 continues or anything is embedded; matching chunks remain.
+If enforcing access fails, the writer raises 6205: stored chunks may still
+carry the old value, so do not serve searches relying on the new value until
+enforcement succeeds.
+
+Run only one `WriteAsync` at a time per document, and use one source id through
+one pipeline: either the native runner or this writer, not both. Concurrent
+writers can both succeed and leave a document's rows under different access
+values. A document yielding no chunks is invisible to the writer, so its
+stored rows are not revoked; the host must remove them itself.
 
 Why a shim rather than a dependency on MEDI's implementation package is ADR 0011.
 

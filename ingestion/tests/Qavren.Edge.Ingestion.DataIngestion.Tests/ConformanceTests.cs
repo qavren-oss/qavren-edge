@@ -464,6 +464,51 @@ public sealed class ConformanceTests
         Assert.Null(await ReadTenantAsync(host.Database));
     }
 
+    [Fact]
+    public async Task Undeclared_metadata_columns_are_named_with_their_types()
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        var connection = await host.Database.OpenConnectionAsync(Token);
+        await using (connection.ConfigureAwait(false))
+        {
+            await connection.ExecuteAsync(
+                "ALTER TABLE chunks ADD COLUMN retired TEXT; ALTER TABLE chunks ADD COLUMN old_count INTEGER",
+                cancellationToken: Token);
+        }
+
+        var error = await Assert.ThrowsAsync<EdgeConfigurationException>(() =>
+            writer.WriteAsync(new[] { TenantChunk("doc", "red") }.ToAsyncEnumerable(), Token));
+        Assert.Equal(EdgeErrorCode.IngestionCollectionSchemaMismatch, error.Code);
+        Assert.Contains("retired", error.Message, StringComparison.Ordinal);
+        Assert.Contains("TEXT", error.Message, StringComparison.Ordinal);
+        Assert.Contains("old_count", error.Message, StringComparison.Ordinal);
+        Assert.Contains("INTEGER", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Columns_with_non_metadata_affinity_do_not_block_the_writer()
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        var connection = await host.Database.OpenConnectionAsync(Token);
+        await using (connection.ConfigureAwait(false))
+        {
+            await connection.ExecuteAsync(
+                "ALTER TABLE chunks ADD COLUMN score REAL; ALTER TABLE chunks ADD COLUMN amount NUMERIC; " +
+                "ALTER TABLE chunks ADD COLUMN payload BLOB",
+                cancellationToken: Token);
+        }
+
+        await writer.WriteAsync(new[] { TenantChunk("doc", "red") }.ToAsyncEnumerable(), Token);
+        Assert.Single(await ReadRowsAsync(host.Database, "doc"));
+        Assert.Equal("red", await ReadTenantAsync(host.Database));
+    }
+
     [Theory]
     [InlineData("tenant")]
     [InlineData("title")]

@@ -297,11 +297,20 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                 reader => (Name: reader.GetString(0), Type: reader.GetString(1)),
                 [new SqliteParameter("$t", _dataTable)],
                 cancellationToken).ConfigureAwait(false);
-            var metadata = columns.Where(column => !reserved.Contains(column.Name))
+            var metadata = columns.Where(column => !reserved.Contains(column.Name)
+                    && (MatchesAffinity(column.Type, typeof(string)) || MatchesAffinity(column.Type, typeof(long))))
                 .ToDictionary(column => column.Name, column => column.Type, StringComparer.OrdinalIgnoreCase);
-            if (metadata.Count != MetadataFields.Count)
+            var undeclared = metadata
+                .Where(column => !MetadataFields.Any(field =>
+                    string.Equals(field.Name, column.Key, StringComparison.OrdinalIgnoreCase)))
+                .Select(column => $"{column.Key} ({column.Value})")
+                .ToArray();
+            if (undeclared.Length != 0)
             {
-                throw MetadataMismatch();
+                throw new EdgeConfigurationException(
+                    EdgeErrorCode.IngestionCollectionSchemaMismatch,
+                    $"Writer metadata declarations do not match collection '{_dataTable}': " +
+                    $"undeclared columns: {string.Join(", ", undeclared)}.");
             }
 
             foreach (var field in MetadataFields)
