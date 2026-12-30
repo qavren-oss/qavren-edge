@@ -62,19 +62,20 @@ internal sealed class IngestionStateStore
 {
     private readonly IEdgeDatabase _database;
     private readonly string _prefix;
-    private readonly string _metadataHash;
 
-    public IngestionStateStore(IEdgeDatabase database, string tablePrefix, bool metadata = false)
+    // The column exists only where a collection of this prefix has declared selected metadata, so
+    // it is looked up by VerifyAsync, which every run calls first. A run that declares no field
+    // still writes it: the zero fingerprint it writes withdraws the one an earlier declaration
+    // left. Every other reader gets a zero fingerprint.
+    private string _metadataHash = "NULL";
+
+    public IngestionStateStore(IEdgeDatabase database, string tablePrefix)
     {
         ArgumentNullException.ThrowIfNull(database);
         ArgumentException.ThrowIfNullOrWhiteSpace(tablePrefix);
 
         _database = database;
         _prefix = tablePrefix;
-
-        // The column exists only where the collection declares selected metadata. Only the runner's
-        // store names it: every other reader gets a zero fingerprint and writes none.
-        _metadataHash = metadata ? "\"" + IngestionMetadataMigration.HashColumn + "\"" : "NULL";
         DocumentTable = tablePrefix + "_document";
         RunTable = tablePrefix + "_run";
         MetaTable = tablePrefix + "_meta";
@@ -120,6 +121,14 @@ internal sealed class IngestionStateStore
                         "Call AddIngestion(version) on the builder so its migration runs, and make sure the host " +
                         "has started before the first RunAsync.",
                 };
+            }
+
+            if (await connection.ScalarAsync<long>(
+                "SELECT COUNT(*) FROM pragma_table_info($t) WHERE name = $c",
+                [new SqliteParameter("$t", DocumentTable), new SqliteParameter("$c", IngestionMetadataMigration.HashColumn)],
+                cancellationToken).ConfigureAwait(false) != 0)
+            {
+                _metadataHash = $"\"{IngestionMetadataMigration.HashColumn}\"";
             }
 
             var storedVersion = await MetaAsync(

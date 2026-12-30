@@ -283,7 +283,8 @@ var item = new DocumentSourceItem("warranty.md", IngestionMediaTypes.Markdown, o
   [6205](../foundation/docs/errors.md). A document a run stopped inside is visited again
   on the next run, whatever the item's values are by then. A reused vector is
   stored under the receiving document's values. Raise `MetadataPolicyVersion` when the meaning of the values
-  changes: every document refreshes on its next run.
+  changes: every document refreshes on its next run. A document written
+  while no field was declared refreshes once the fields are declared again.
 - Read the values from `IngestedChunk.Metadata`. A dynamic collection opened by
   hand needs the four-argument `IngestionSchema.BuildDefinition`.
 

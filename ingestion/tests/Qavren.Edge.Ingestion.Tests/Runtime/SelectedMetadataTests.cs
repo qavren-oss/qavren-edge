@@ -134,6 +134,29 @@ public sealed class SelectedMetadataTests
         }
     }
 
+    [Fact]
+    public async Task A_document_replaced_while_no_field_was_declared_is_visited_once_they_are_again()
+    {
+        await OverOneDatabaseAsync(async root =>
+        {
+            using (var declared = await IngestionTestHost.StartAsync(Declare, root: root).ConfigureAwait(true))
+            {
+                await RunAsync(declared, Item("a.txt", "alpha", "red")).ConfigureAwait(true);
+            }
+
+            using (var undeclared = await IngestionTestHost.StartAsync(root: root).ConfigureAwait(true))
+            {
+                Assert.Equal(1, (await RunAsync(undeclared, Item("a.txt", "beta", "red")).ConfigureAwait(true)).DocumentsIndexed);
+            }
+
+            using var restored = await IngestionTestHost.StartAsync(Declare, root: root).ConfigureAwait(true);
+            var run = await RunAsync(restored, Item("a.txt", "beta", "red")).ConfigureAwait(true);
+
+            Assert.Equal(0, run.EmbedCalls);
+            Assert.Equal(("red", null), (await RowsAsync(restored).ConfigureAwait(true))["a.txt"]);
+        });
+    }
+
     [Theory]
     [InlineData("NUMERIC", false, false)]
     [InlineData("REAL", false, false)]
