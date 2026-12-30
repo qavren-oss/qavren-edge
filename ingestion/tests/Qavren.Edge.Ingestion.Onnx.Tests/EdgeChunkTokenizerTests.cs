@@ -29,8 +29,8 @@ public sealed class EdgeChunkTokenizerTests
 
         Assert.Equal(2, tokenizer.SpecialTokenOverhead);
         Assert.Equal(512, tokenizer.MaxSequenceLength);
-        Assert.Equal("wordpiece:512:uncased", tokenizer.Id);
-        Assert.Equal("wordpiece:512:cased", new EdgeChunkTokenizer(new FakeEdgeTokenizer(512), lowerCase: false).Id);
+        Assert.Equal("wordpiece-v2:512:uncased", tokenizer.Id);
+        Assert.Equal("wordpiece-v2:512:cased", new EdgeChunkTokenizer(new FakeEdgeTokenizer(512), lowerCase: false).Id);
     }
 
     [Fact]

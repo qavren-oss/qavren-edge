@@ -149,7 +149,8 @@ public static class OnnxIngestionBuilderExtensions
         {
             EmbeddingRevision = ChunkModelProfile.Fingerprint(writer =>
             {
-                writer.Write("onnx-v1");
+                // Bump with any change to token ids. v2: reference BERT normalization and splitting.
+                writer.Write("onnx-v2");
                 writer.Write(preset.Manifest.ModelId);
                 writer.Write(preset.Manifest.GraphFile);
                 writer.Write(preset.Manifest.Files.Count);

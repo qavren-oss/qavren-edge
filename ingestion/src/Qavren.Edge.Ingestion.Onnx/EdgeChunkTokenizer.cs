@@ -1,4 +1,3 @@
-using System.Globalization;
 using Qavren.Edge.Embeddings.Onnx;
 using Qavren.Edge.Ingestion.Internal;
 
@@ -31,7 +30,7 @@ namespace Qavren.Edge.Ingestion.Onnx;
 /// </para>
 /// <para>
 /// <see cref="Id"/> is spelled exactly as <c>EdgeTokenCounter.CreateWordPiece</c> spells its own -
-/// <c>wordpiece:{MaxSequenceLength}:{uncased|cased}</c> - on purpose. The id is a recipe input, and
+/// <c>wordpiece-v2:{MaxSequenceLength}:{uncased|cased}</c> - on purpose. The id is a recipe input, and
 /// the ONNX-free path and this bridge are the same vocabulary at the same settings; a consumer
 /// who swaps one wiring for the other must not re-index a corpus for a spelling difference.
 /// </para>
@@ -55,11 +54,7 @@ public sealed class EdgeChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(tokenizer.MaxSequenceLength, 0);
 
         _tokenizer = tokenizer;
-        Id = string.Format(
-            CultureInfo.InvariantCulture,
-            "wordpiece:{0}:{1}",
-            tokenizer.MaxSequenceLength,
-            lowerCase ? "uncased" : "cased");
+        Id = EdgeTokenCounter.WordPieceId(tokenizer.MaxSequenceLength, lowerCase);
     }
 
     /// <inheritdoc />

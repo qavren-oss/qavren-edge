@@ -117,10 +117,11 @@ public static class EdgeTokenCounter
         Tokenizer tokenizer, int maxSequenceLength, int specialTokenOverhead) =>
         new MlChunkTokenizer(tokenizer, maxSequenceLength, specialTokenOverhead);
 
-    private static string WordPieceId(int maxSequenceLength, bool lowerCase) =>
+    /// <summary>The one spelling of the WordPiece id. Bump the version with any change to token counts.</summary>
+    internal static string WordPieceId(int maxSequenceLength, bool lowerCase) =>
         string.Format(
             CultureInfo.InvariantCulture,
-            "wordpiece:{0}:{1}",
+            "wordpiece-v2:{0}:{1}",
             maxSequenceLength,
             lowerCase ? "uncased" : "cased");
 }
