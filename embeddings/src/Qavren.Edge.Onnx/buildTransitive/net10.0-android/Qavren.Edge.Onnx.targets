@@ -1,0 +1,29 @@
+<Project>
+
+  <!-- Keeps ONNX Runtime's glibc natives out of an Android APK.
+       Microsoft.ML.OnnxRuntime and Microsoft.ML.OnnxRuntimeGenAI ship their Android natives as
+       runtimes/android/native/*.aar and their Linux natives as runtimes/linux-{x64,arm64}/native/*.so.
+       android-x64 falls back to linux-x64 in the RID graph, and on some build hosts NuGet restore
+       resolves the glibc files as the android native asset (GitHub's Azure-hosted ubuntu-24.04
+       runners do, the AWS-hosted ones do not; same image, same SDK). The Android SDK then puts
+       them in lib/<abi>/, the .aar's bionic copy loses with XA4301, and the first ORT call throws
+       DllNotFoundException because bionic has no libdl.so.2 or libpthread.so.0.
+       The .aar still arrives through each package's own AndroidLibrary item, so removing the loose
+       files loses nothing. linux-bionic-* is Android's libc and is left alone. Only the ONNX
+       Runtime packages are touched. The message says when this fired.
+       BeforeTargets names a private Android SDK target; there is no public hook before the APK's
+       native library list is built. -->
+  <Target Name="_QedgeDropGlibcNativeFromAndroidApk"
+          Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'"
+          BeforeTargets="_IncludeNativeSystemLibraries">
+    <ItemGroup>
+      <_QedgeGlibcNative Include="@(ResolvedFileToPublish)"
+                         Condition="'%(ResolvedFileToPublish.Extension)' == '.so' And $([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.NuGetPackageId)|%(ResolvedFileToPublish.PathInPackage)', '^Microsoft\.ML\.OnnxRuntime[^|]*\|runtimes[/\\]linux-(?!bionic)'))" />
+      <ResolvedFileToPublish Remove="@(_QedgeGlibcNative)" />
+    </ItemGroup>
+    <Message Importance="high"
+             Condition="'@(_QedgeGlibcNative)' != ''"
+             Text="Kept a glibc native out of the APK: %(_QedgeGlibcNative.NuGetPackageId) %(_QedgeGlibcNative.NuGetPackageVersion) %(_QedgeGlibcNative.PathInPackage) (%(_QedgeGlibcNative.RuntimeIdentifier))" />
+  </Target>
+
+</Project>

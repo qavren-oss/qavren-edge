@@ -126,6 +126,9 @@ foreach ($nupkg in $nupkgs) {
         foreach ($suite in 'sqlite', 'maui') {
             if ($tags -notcontains $suite) { throw "${pkgId}: tags '$($m.tags)' lack the suite tag '$suite'" }
         }
+        # Android consumers only get the glibc-native guard if its targets file is in the package.
+        $androidGuard = 'buildTransitive/net10.0-android36.0/Qavren.Edge.Onnx.targets'
+        if ($pkgId -eq 'Qavren.Edge.Onnx' -and $names -notcontains $androidGuard) { throw "${pkgId}: $androidGuard is missing" }
 
         $depsForPkg = @{}
         foreach ($dep in $xml.SelectNodes("//*[local-name()='dependency']")) {

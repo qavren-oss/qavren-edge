@@ -126,6 +126,15 @@ Measured on a non-MAUI `net10.0-ios` consumer of `Qavren.Edge.Embeddings.Onnx`
 and `Qavren.Edge.Chat.Onnx`, iOS 27.3 arm64 simulator, SDK 10.0.401. Not run on
 a device, and `MtouchLink=Full` is unmeasured.
 
+On some build hosts NuGet restore resolves ONNX Runtime's Linux glibc
+libraries as the Android native asset, and the APK then fails its first ORT
+call with `DllNotFoundException`. Seen on GitHub's Azure-hosted `ubuntu-24.04`
+runners, not on the AWS-hosted ones. `Qavren.Edge.Onnx` carries a build target
+that removes those files from an Android app's publish set and logs
+`Kept a glibc native out of the APK` for each one. The `.aar` copy is what
+ships. A consumer needs no setting. The target touches only the
+`Microsoft.ML.OnnxRuntime*` packages.
+
 **No size number of our own is stated here until §19 item 3 is measured** —
 the actual `.apk`/`.aab` delta and iOS `__TEXT` delta that adding
 `Qavren.Edge.Onnx` costs a real package. That measurement lands in the
