@@ -559,6 +559,31 @@ public sealed class ConformanceTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Missing_or_wrong_affinity_metadata_column_is_named(bool wrongType)
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        var connection = await host.Database.OpenConnectionAsync(Token);
+        await using (connection.ConfigureAwait(false))
+        {
+            await connection.ExecuteAsync("ALTER TABLE chunks DROP COLUMN tenant", cancellationToken: Token);
+            if (wrongType)
+            {
+                await connection.ExecuteAsync("ALTER TABLE chunks ADD COLUMN tenant INTEGER", cancellationToken: Token);
+            }
+        }
+
+        var error = await Assert.ThrowsAsync<EdgeConfigurationException>(() =>
+            writer.WriteAsync(new[] { TenantChunk("doc", "red") }.ToAsyncEnumerable(), Token));
+        Assert.Equal(EdgeErrorCode.IngestionCollectionSchemaMismatch, error.Code);
+        Assert.Contains("tenant", error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("NOCASE")]
     [InlineData("RTRIM")]
     public async Task Inexact_text_access_collation_is_refused_before_reading_chunks(string collation)
@@ -580,6 +605,9 @@ public sealed class ConformanceTests
         Assert.Equal(EdgeErrorCode.IngestionCollectionSchemaMismatch, error.Code);
         Assert.Contains("tenant", error.Message, StringComparison.Ordinal);
         Assert.Contains("BINARY", error.Message, StringComparison.Ordinal);
+        Assert.Contains("not known to compare as BINARY", error.Message, StringComparison.Ordinal);
+        Assert.Contains("Display", error.Message, StringComparison.Ordinal);
+        Assert.Contains("drop", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.False(read);
         Assert.Equal(0, host.Generator.CallCount);
 

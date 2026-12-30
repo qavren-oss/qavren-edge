@@ -31,6 +31,8 @@ For a collection with declared metadata fields, open it with the four-argument
 list, including each field's kind. The writer freezes and validates the list and
 checks it against the collection model and SQLite table columns before reading
 chunks. A string Access field's column must use the `BINARY` collation.
+To replace a non-`BINARY` Access column, drop it or retain it as Display in
+both lists and stop filtering on it, then use a new `BINARY` column for access.
 A retired column remains in the table: keep that field in both the
 writer's and the collection's list, because an undeclared column could still
 be an access field. SQLite does not record whether a field was registered as
@@ -85,7 +87,10 @@ values. A document yielding no chunks is invisible to the writer, so its
 stored rows are not revoked; the host must remove them itself.
 An error on one document stops the write; later documents in the same call
 are not processed and retain their prior rows, including old access values,
-until the host retries.
+until the host retries. Earlier documents in the call may also be incomplete;
+retry the whole call.
+Host triggers that suppress or rewrite the library's writes on the collection
+table are not supported.
 
 Why a shim rather than a dependency on MEDI's implementation package is ADR 0011.
 

@@ -327,7 +327,9 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
             {
                 if (!metadata.TryGetValue(field.Name, out var type) || !MatchesAffinity(type, field.Type))
                 {
-                    throw MetadataMismatch();
+                    throw new EdgeConfigurationException(
+                        EdgeErrorCode.IngestionCollectionSchemaMismatch,
+                        $"Metadata field '{field.Name}' has no matching column type in collection '{_dataTable}'.");
                 }
 
                 if (field.Kind == IngestionMetadataKind.Access && field.Type == typeof(string)
@@ -335,9 +337,10 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                 {
                     throw new EdgeConfigurationException(
                         EdgeErrorCode.IngestionCollectionSchemaMismatch,
-                        $"Access field '{field.Name}' is stored in collection '{_dataTable}' under a collation other than BINARY, " +
-                        "so a filter for one value also matches others. " +
-                        "Remediation: a column's collation cannot change in place. Declare the field under a new name.");
+                        $"Access field '{field.Name}' in collection '{_dataTable}' is not known to compare as BINARY; " +
+                        "a filter for one value could match others. " +
+                        "Remediation: drop the old column, or declare it as Display in both lists and stop filtering on it; " +
+                        "use a new BINARY column for access.");
                 }
             }
         }
@@ -354,10 +357,6 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                     || type.Contains("CLOB", StringComparison.OrdinalIgnoreCase)
                     || type.Contains("TEXT", StringComparison.OrdinalIgnoreCase));
         }
-
-        EdgeConfigurationException MetadataMismatch() => new(
-            EdgeErrorCode.IngestionCollectionSchemaMismatch,
-            $"Writer metadata declarations do not match the columns in collection '{_dataTable}'.");
     }
 
     private async Task FlushAsync(DocumentState state, DateTimeOffset createdUtc, CancellationToken cancellationToken)

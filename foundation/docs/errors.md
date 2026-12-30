@@ -656,6 +656,10 @@ otherwise be set to match from outside `Qavren.Edge.VectorData`. For a
 metadata field, raise `MetadataMigrationVersion` to add a missing column or
 index. A column's type or collation cannot change in place and an index name
 cannot be shared: declare the field under a new name.
+For the MEDI writer, declare undeclared columns in both the writer's and
+collection's lists, or drop them. To replace a non-`BINARY` access column,
+drop it or declare it as `Display` in both lists and stop filtering on it,
+then use a new `BINARY` column for access.
 
 ### Sub-project 3 — `Qavren.Edge.Ingestion` (6051–6056): source
 
@@ -945,8 +949,8 @@ a new value or the removal of the chunks when the value is missing failed or
 was suppressed by a trigger. Those chunks still carry the old value, so
 the run ends `Failed` and later documents are not reached. Do not serve
 searches that rely on the new values until a run completes.
-`EdgeVectorStoreMediWriter` also raises 6205 when it cannot read stored keys or
-enforce access by removing affected chunks.
+When an `Access` field is declared, `EdgeVectorStoreMediWriter` also raises 6205
+when it cannot read stored keys or enforce access by removing affected chunks.
 
 Remediation: Free disk space, raise `BusyTimeout`, or reduce write
 concurrency against the database, then re-run.
