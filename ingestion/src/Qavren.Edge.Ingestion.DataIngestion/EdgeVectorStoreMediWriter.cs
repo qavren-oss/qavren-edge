@@ -134,7 +134,62 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                 documents.Add(documentId, state);
             }
 
-            state.Pending.Add(chunk);
+            Dictionary<string, object?>? selected = null;
+            if (MetadataFields.Count != 0)
+            {
+                try
+                {
+                    selected = SelectedMetadata.Select(
+                        MetadataFields,
+                        key => chunk.HasMetadata && chunk.Metadata.TryGetValue(key, out var value)
+                            ? Convert.ToString(value, CultureInfo.InvariantCulture)
+                            : null,
+                        key => RootFact(chunk.Document, EdgeDocumentConverter.DocumentMetadataPrefix + key),
+                        _sourceId,
+                        state.DocumentId);
+
+                    foreach (var field in MetadataFields)
+                    {
+                        if (field.Kind == IngestionMetadataKind.Access && state.Access is not null
+                            && !Equals(selected[field.Name], state.Access[field.Name]))
+                        {
+                            throw new EdgeIngestionException(
+                                EdgeErrorCode.IngestionMetadataInvalid,
+                                string.Format(
+                                    CultureInfo.InvariantCulture,
+                                    "Document '{0}' supplies more than one value for the access field '{1}'.",
+                                    state.DocumentId,
+                                    field.Name))
+                            {
+                                SourceId = _sourceId,
+                                DocumentId = state.DocumentId,
+                                Remediation = "Put the same access value on every chunk of a document.",
+                            };
+                        }
+                    }
+                }
+                catch (EdgeIngestionException)
+                {
+                    var indexed = state.StoredKeys.Union(state.WrittenKeys).Cast<object>().ToList();
+                    if (indexed.Count != 0)
+                    {
+                        await _collection.DeleteAsync(indexed, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    throw;
+                }
+
+                if (state.Access is null)
+                {
+                    state.Access = selected;
+                    if (state.StoredKeys.Count != 0)
+                    {
+                        await ApplyAccessAsync(state.DocumentId, selected, CancellationToken.None).ConfigureAwait(false);
+                    }
+                }
+            }
+
+            state.Pending.Add((chunk, selected));
             if (state.Pending.Count >= _batchSize)
             {
                 await FlushAsync(state, createdUtc, cancellationToken).ConfigureAwait(false);
@@ -173,71 +228,7 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
         var embedTexts = new string[window.Count];
         for (var i = 0; i < window.Count; i++)
         {
-            embedTexts[i] = EmbedTextOf(window[i]);
-        }
-
-        // Before the embed: a rejected chunk costs no inference, and its document leaves the index.
-        var metadata = new Dictionary<string, object?>?[window.Count];
-        if (MetadataFields.Count != 0)
-        {
-            try
-            {
-                for (var i = 0; i < window.Count; i++)
-                {
-                    var chunk = window[i];
-                    var selected = SelectedMetadata.Select(
-                        MetadataFields,
-                        key => chunk.HasMetadata && chunk.Metadata.TryGetValue(key, out var value)
-                            ? Convert.ToString(value, CultureInfo.InvariantCulture)
-                            : null,
-                        key => RootFact(chunk.Document, EdgeDocumentConverter.DocumentMetadataPrefix + key),
-                        _sourceId,
-                        state.DocumentId);
-                    metadata[i] = selected;
-
-                    // An access value is the document's, as it is on IIngestionPipeline: the first
-                    // chunk sets it and a chunk that disagrees is refused like a missing one.
-                    state.Access ??= selected;
-                    foreach (var field in MetadataFields)
-                    {
-                        if (field.Kind == IngestionMetadataKind.Access
-                            && !Equals(selected[field.Name], state.Access[field.Name]))
-                        {
-                            throw new EdgeIngestionException(
-                                EdgeErrorCode.IngestionMetadataInvalid,
-                                string.Format(
-                                    CultureInfo.InvariantCulture,
-                                    "Document '{0}' supplies more than one value for the access field '{1}'.",
-                                    state.DocumentId,
-                                    field.Name))
-                            {
-                                SourceId = _sourceId,
-                                DocumentId = state.DocumentId,
-                                Remediation = "Put the same access value on every chunk of a document.",
-                            };
-                        }
-                    }
-                }
-            }
-            catch (EdgeIngestionException)
-            {
-                var indexed = state.StoredKeys.Union(state.WrittenKeys).Cast<object>().ToList();
-                if (indexed.Count != 0)
-                {
-                    await _collection.DeleteAsync(indexed, cancellationToken).ConfigureAwait(false);
-                }
-
-                throw;
-            }
-
-            // Before the first embed: the chunks an earlier write stored take the new restriction
-            // even if the generator fails and they are all that is left of the document.
-            if (!state.AccessApplied && state.StoredKeys.Count != 0)
-            {
-                await ApplyAccessAsync(state.DocumentId, state.Access!, cancellationToken).ConfigureAwait(false);
-            }
-
-            state.AccessApplied = true;
+            embedTexts[i] = EmbedTextOf(window[i].Chunk);
         }
 
         var embeddings = await _generator.GenerateAsync(embedTexts, options: null, cancellationToken)
@@ -255,7 +246,7 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
         var records = new List<Dictionary<string, object?>>(window.Count);
         for (var i = 0; i < window.Count; i++)
         {
-            var chunk = window[i];
+            var chunk = window[i].Chunk;
             var contentHash = ContentHash.OfText(embedTexts[i]);
             state.DuplicateOrdinals.TryGetValue(contentHash, out var duplicateOrdinal);
             state.DuplicateOrdinals[contentHash] = duplicateOrdinal + 1;
@@ -286,7 +277,7 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                 RootFact(chunk.Document, EdgeDocumentConverter.MediaTypeKey) ?? EdgeDocumentConverter.DefaultMediaType,
                 contentHash,
                 createdUtc);
-            if (metadata[i] is { } selected)
+            if (window[i].Metadata is { } selected)
             {
                 ingested = ingested with { Metadata = selected };
             }
@@ -385,15 +376,12 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
 
         public HashSet<string> WrittenKeys { get; } = new(StringComparer.Ordinal);
 
-        public List<IngestionChunk<string>> Pending { get; } = [];
+        public List<(IngestionChunk<string> Chunk, Dictionary<string, object?>? Metadata)> Pending { get; } = [];
 
         public Dictionary<ContentHash, int> DuplicateOrdinals { get; } = [];
 
         /// <summary>The first chunk's selection, which every later chunk's access values must equal.</summary>
         public Dictionary<string, object?>? Access { get; set; }
-
-        /// <summary>True once the stored chunks carry <see cref="Access"/>.</summary>
-        public bool AccessApplied { get; set; }
 
         public int NextOrdinal { get; set; }
     }
