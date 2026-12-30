@@ -432,5 +432,5 @@ Windows x64, private SDK 10.0.401 under ignored `artifacts/sdk401`. Use a local 
 ## Next action
 
 1. Build an APK from the packed packages on an Azure-hosted runner and run the first ORT and GenAI calls. The [Android consumer guard](#android-consumer-guard--2026-12-29) is confirmed on the device lane only.
-2. Bring the chat fix released as `v1.0.2` (`165c4fc`, tagged from `v1.0.1`) onto `main`. It is not on the default branch, and a plain merge conflicts in `EdgeChatClient.cs`.
+2. Fix the findings of the second selected-metadata review, which came back after #122 merged, before the next release from `main`. The chat fix released as `v1.0.2` (`165c4fc`, a backport tagged from `v1.0.1`) needs no forward-port: `main` has carried the same fix and its tests since #121.
 3. Use the Mac mini simulator for iOS functional verification. Do not schedule physical iPhone checks. Keep device-only claims, OS transfer adapters and extra cache entries deferred. Review the open [Plan 12](12-docs-release.md) checks before any release.
