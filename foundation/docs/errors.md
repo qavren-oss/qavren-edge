@@ -733,7 +733,7 @@ Use a stable, non-blank Unicode `sourceId`. State rows are keyed on
 Meaning: A document has no valid value for a selected metadata field of kind
 `Access`: the source item did not supply it, or the value is malformed
 Unicode, not a number for a `long` field, or over the field's `MaxLength`, or
-reading the item's metadata threw, which is then the inner exception.
+reading the item's metadata threw.
 The document is recorded `Failed` and every chunk it had is removed, so it
 cannot be retrieved under access data it no longer has. It is judged again
 on every run. `EdgeVectorStoreMediWriter` also raises it when two chunks of
@@ -742,7 +742,11 @@ When an access field is declared, the writer also raises it if a selected value
 cannot be read.
 
 Remediation: Supply the field in `DocumentSourceItem.Metadata`, within its
-declared type and `MaxLength`.
+declared type and `MaxLength`. When reading the metadata threw, a completed
+run's `IngestionFailure` does not carry that exception: it is the inner
+exception of the one that is logged, or that `FailFast` throws. For items passed
+to `IngestionSource.Items(IEnumerable<DocumentSourceItem>, string)` it can be one
+level further in.
 
 ### Sub-project 3 — `Qavren.Edge.Ingestion` / `.Pdf` / `.OpenXml` (6101–6107): extraction
 

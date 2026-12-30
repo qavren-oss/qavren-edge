@@ -1527,8 +1527,9 @@ internal sealed class IngestionRunner
                     SourceId = sourceId,
                     DocumentId = documentId,
                     Remediation =
-                        "The inner exception is what DocumentSourceItem.Metadata threw. The document stays out of " +
-                        "the index until a run can read it.",
+                        "What DocumentSourceItem.Metadata threw is the inner exception of the logged exception, or of " +
+                        "the one FailFast throws; for items passed as an IEnumerable it can be one level further in. " +
+                        "The document stays out of the index until a run can read it.",
                 };
             }
 
