@@ -134,7 +134,10 @@ internal sealed class BertEdgeTokenizer : IEdgeTokenizer
     public int IndexByTokenCount(string text, int maxTokens, out int tokenCount)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return _tokenizer.GetIndexByTokenCount(text, maxTokens, out _, out tokenCount);
+        var index = _tokenizer.GetIndexByTokenCount(text, maxTokens, out _, out tokenCount);
+
+        // The package indexes the NORMALIZED text, which is shorter or longer than the original.
+        return ((BertTextNormalizer)_tokenizer.Normalizer!).OriginalIndex(text, index);
     }
 
     /// <summary>

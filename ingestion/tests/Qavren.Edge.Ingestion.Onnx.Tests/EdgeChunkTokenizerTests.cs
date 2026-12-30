@@ -1,4 +1,6 @@
 using System.Globalization;
+using Qavren.Edge.Embeddings.Onnx;
+using Qavren.Edge.Tests.Fixtures;
 using Xunit;
 
 namespace Qavren.Edge.Ingestion.Onnx.Tests;
@@ -71,6 +73,31 @@ public sealed class EdgeChunkTokenizerTests
         Assert.Equal(0, b);
         Assert.Throws<ArgumentNullException>(() => tokenizer.IndexByTokenCount(null!, 1, out _));
         Assert.Throws<ArgumentOutOfRangeException>(() => tokenizer.IndexByTokenCount("x", -1, out _));
+    }
+
+    [Theory]
+    [MemberData(nameof(WordPieceReference.Cases), MemberType = typeof(WordPieceReference))]
+    public void Both_paths_count_the_tokens_of_the_reference_tokenizer(string text, int[] expected)
+    {
+        using var vocabulary = WordPieceReference.Vocabulary();
+        var core = EdgeTokenCounter.CreateWordPiece(vocabulary, 512);
+        vocabulary.Position = 0;
+        using var edge = EdgeTokenizer.CreateWordPiece(vocabulary);
+        var bridge = new EdgeChunkTokenizer(edge);
+
+        Assert.Equal(expected.Length - core.SpecialTokenOverhead, core.CountTokens(text));
+        Assert.Equal(expected.Length - bridge.SpecialTokenOverhead, bridge.CountTokens(text));
+
+        // A cut is an index into the text as passed, whatever normalization did to its length.
+        for (var budget = 1; budget <= expected.Length; budget++)
+        {
+            var index = core.IndexByTokenCount(text, budget, out var count);
+            Assert.Equal(count, core.CountTokens(text.AsSpan(0, index)));
+            Assert.InRange(count, 0, budget);
+            Assert.Equal(index, bridge.IndexByTokenCount(text, budget, out _));
+        }
+
+        Assert.Equal(text.Length, core.IndexByTokenCount(text, expected.Length, out _));
     }
 
     [Theory(Skip = Vocabulary.SkipReason, SkipUnless = nameof(Vocabulary.Available), SkipType = typeof(Vocabulary))]

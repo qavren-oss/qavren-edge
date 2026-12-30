@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.ML.Tokenizers;
+using Qavren.Edge.Embeddings.Onnx.Internal;
 using Qavren.Edge.Ingestion.Internal;
 
 namespace Qavren.Edge.Ingestion;
@@ -97,7 +98,7 @@ public static class EdgeTokenCounter
     public static IChunkTokenizer CreateWordPiece(
         string vocabFilePath, int maxSequenceLength, bool lowerCase = true) =>
         new MlChunkTokenizer(
-            BertTokenizer.Create(vocabFilePath, new BertOptions { LowerCaseBeforeTokenization = lowerCase }),
+            BertTokenizer.Create(vocabFilePath, BertTextNormalizer.Configure(new(), lowerCase, stripAccents: lowerCase)),
             maxSequenceLength,
             specialTokenOverhead: 2,
             id: WordPieceId(maxSequenceLength, lowerCase));
@@ -106,7 +107,7 @@ public static class EdgeTokenCounter
     public static IChunkTokenizer CreateWordPiece(
         Stream vocabTxt, int maxSequenceLength, bool lowerCase = true) =>
         new MlChunkTokenizer(
-            BertTokenizer.Create(vocabTxt, new BertOptions { LowerCaseBeforeTokenization = lowerCase }),
+            BertTokenizer.Create(vocabTxt, BertTextNormalizer.Configure(new(), lowerCase, stripAccents: lowerCase)),
             maxSequenceLength,
             specialTokenOverhead: 2,
             id: WordPieceId(maxSequenceLength, lowerCase));

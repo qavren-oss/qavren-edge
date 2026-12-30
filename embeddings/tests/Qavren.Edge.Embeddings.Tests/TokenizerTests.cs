@@ -1,6 +1,7 @@
 using Qavren.Edge.Embeddings.Onnx;
 using Qavren.Edge.Embeddings.Onnx.Internal;
 using Qavren.Edge.Embeddings.Tests.Fakes;
+using Qavren.Edge.Tests.Fixtures;
 using Xunit;
 
 namespace Qavren.Edge.Embeddings.Tests;
@@ -222,5 +223,67 @@ public class TokenizerTests
         Assert.True(index > 0);
         Assert.True(index < Text.Length);
         Assert.Equal(2, tokenizer.CountTokens(Text.AsSpan(0, index)));
+    }
+
+    [Theory]
+    [MemberData(nameof(WordPieceReference.Cases), MemberType = typeof(WordPieceReference))]
+    public void TokenIdsMatchTheReferenceTokenizer(string text, int[] expected)
+    {
+        using var vocabulary = WordPieceReference.Vocabulary();
+        using var tokenizer = EdgeTokenizer.CreateWordPiece(vocabulary);
+
+        var batch = tokenizer.EncodeBatch([text], maxSequenceLength: 64, buckets: [64]);
+
+        Assert.Equal(expected, batch.InputIds[..batch.TokenCounts[0]].Select(id => (int)id));
+        Assert.Equal(expected.Length - 2, tokenizer.CountTokens(text));
+    }
+
+    [Fact]
+    public void AccentsAreStrippedWhereStringNormalizeCannot()
+    {
+        // InvariantGlobalization is on repo-wide, as it may be in a mobile host, and Normalize then
+        // leaves non-ASCII text alone. Skipped on a lane that has ICU: nothing is proved there.
+        const string Accented = "Caf\u00E9";
+        Assert.SkipUnless(
+            Accented.Normalize(System.Text.NormalizationForm.FormD) == Accented,
+            "ICU normalization is available on this lane.");
+
+        using var vocabulary = WordPieceReference.Vocabulary();
+        using var tokenizer = EdgeTokenizer.CreateWordPiece(vocabulary);
+        Span<int> ids = stackalloc int[8];
+
+        Assert.Equal(3, tokenizer.Encode(Accented, 8, ids, out _));
+        Assert.Equal(7668, ids[1]);
+    }
+
+    [Theory]
+    [InlineData(false, false, "Caf\u00E9")]
+    [InlineData(false, true, "Cafe")]
+    [InlineData(true, false, "cafe")]
+    public void AccentsFollowLowerCasingUnlessAskedFor(bool lowerCase, bool removeMarks, string word)
+    {
+        using var vocabulary = new MemoryStream(
+            System.Text.Encoding.UTF8.GetBytes($"[PAD]\n[UNK]\n[CLS]\n[SEP]\n[MASK]\n{word}\n"));
+        using var tokenizer = EdgeTokenizer.CreateWordPiece(
+            vocabulary,
+            new WordPieceTokenizerOptions { LowerCase = lowerCase, RemoveNonSpacingMarks = removeMarks });
+        Span<int> ids = stackalloc int[8];
+
+        Assert.Equal(3, tokenizer.Encode("Caf\u00E9", 8, ids, out _));
+        Assert.Equal(5, ids[1]);
+    }
+
+    [Theory]
+    [InlineData("Cafe\u0301 water damage", 1, "Cafe\u0301")]
+    [InlineData("Cafe\u0301 water damage", 2, "Cafe\u0301 water ")]
+    [InlineData("\u4E2D\u56FD water", 1, "\u4E2D")]
+    [InlineData("\u200B\u200Bwater damage", 1, "\u200B\u200Bwater")]
+    [InlineData("water\n\ndamage note", 2, "water\n\ndamage ")]
+    [InlineData("water damage\u0301", 9, "water damage\u0301")]
+    public void IndexByTokenCountIndexesTheOriginalText(string text, int maxTokens, string prefix)
+    {
+        using var tokenizer = TestVocabulary.Tokenizer();
+
+        Assert.Equal(prefix.Length, tokenizer.IndexByTokenCount(text, maxTokens, out _));
     }
 }

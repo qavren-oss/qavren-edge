@@ -96,6 +96,43 @@ public sealed class IndexMigrationTests
         Assert.Single(await index.ListAsync(cancellationToken: Token));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_collection_from_an_older_tokenization_is_refused_until_a_cutover_replaces_it(bool unidentified)
+    {
+        // What an upgrade that only bumps the embedding revision looks like from an existing
+        // database: a pre-release collection carries the old identity, a 1.0.x one carries none.
+        using var old = await StartAsync(configure: o => o.Model = o.Model with { EmbeddingRevision = "before" });
+        await old.Pipeline.RunAsync(Source(), cancellationToken: Token);
+        if (unidentified)
+        {
+            using var db = await old.Database.OpenConnectionAsync(Token);
+            Assert.Equal(1, await db.ExecuteAsync(
+                "DELETE FROM qedge_ingest_meta WHERE key='active_embedding:chunks'", cancellationToken: Token));
+        }
+
+        using var next = await StartAsync(old.Services.GetRequiredService<IEdgePaths>().Data);
+        var index = next.Services.GetRequiredService<IngestionIndex>();
+        var search = await Assert.ThrowsAsync<EdgeIngestionException>(() => index.OpenAsync(cancellationToken: Token));
+        var run = await Assert.ThrowsAsync<EdgeIngestionException>(() =>
+            next.Pipeline.RunAsync(Source(), cancellationToken: Token));
+        Assert.Equal(EdgeErrorCode.IngestionRecipeChanged, search.Code);
+        Assert.Equal(EdgeErrorCode.IngestionRecipeChanged, run.Code);
+
+        var published = await index.RebuildAsync(Request(Source()), cancellationToken: Token);
+        using (var fresh = await index.OpenAsync(cancellationToken: Token))
+        {
+            Assert.Equal(published.Id, fresh.Generation.Id);
+            Assert.Equal("orchid amber", await HitAsync(fresh));
+        }
+
+        // The old vectors have no matching encoder in this build, so there is nothing to roll back to.
+        var rollback = await Assert.ThrowsAsync<EdgeIngestionException>(() =>
+            index.RollbackAsync(published.Id, cancellationToken: Token));
+        Assert.Equal(EdgeErrorCode.IngestionRecipeChanged, rollback.Code);
+    }
+
     [Fact]
     public async Task Writes_follow_publication_and_disable_rollback()
     {

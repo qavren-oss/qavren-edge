@@ -60,6 +60,7 @@
        needs it. Nothing binary is committed; TinyModels.g.cs holds base64 const strings. -->
   <ItemGroup>
     <Compile Include="..\fixtures\TinyModels.g.cs" Link="Fixtures\TinyModels.g.cs" />
+    <Compile Include="..\fixtures\WordPieceReference.cs" Link="Fixtures\WordPieceReference.cs" />
     <!-- One StubResourceMonitor for the embeddings test projects, owned by Onnx.Tests. -->
     <Compile Include="..\Qavren.Edge.Onnx.Tests\Stubs\StubResourceMonitor.cs" Link="Fakes\Shared\StubResourceMonitor.cs" />
   </ItemGroup>

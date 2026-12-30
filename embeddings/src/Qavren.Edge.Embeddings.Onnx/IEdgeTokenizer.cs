@@ -239,7 +239,7 @@ public interface IEdgeTokenizer : IDisposable
 public sealed class WordPieceTokenizerOptions
 {
     /// <summary>
-    /// Lower-case before tokenization. True by default and OVERRIDDEN PER PRESET from
+    /// Lower-case and strip accents before tokenization. True by default and OVERRIDDEN PER PRESET from
     /// <see cref="EmbeddingPreset.LowerCase"/>, never left at the default: a cased model fed
     /// lower-cased text produces plausible, wrong vectors.
     /// </summary>
@@ -261,8 +261,8 @@ public sealed class WordPieceTokenizerOptions
     public string SeparatorToken { get; set; } = "[SEP]";
 
     /// <summary>
-    /// Strip non-spacing marks. False by default, which matches <c>bert-base-uncased</c>: it
-    /// strips accents through its own normaliser rather than this flag.
+    /// Strip accents from cased text too. False by default, which follows the reference BERT
+    /// tokenizer: accents are stripped exactly when <see cref="LowerCase"/> is true.
     /// </summary>
     public bool RemoveNonSpacingMarks { get; set; }
 }
