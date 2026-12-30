@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using CsCheck;
+using Microsoft.ML.Tokenizers;
+using Qavren.Edge.Embeddings.Onnx.Internal;
 using Qavren.Edge.Ingestion.Internal;
 using Qavren.Edge.Ingestion.Tests.Runtime;
 using Xunit;
@@ -102,8 +104,7 @@ public sealed class TokenWindowScalingTests
             {
                 var expectedIndex = LegacyTokenWindow.Find(
                     tokenizer.CountTokens, input.Text[from..to], budget, out var expectedCount);
-                var actualIndex = TokenIndexSearch.Find(
-                    tokenizer.CountTokens, input.Text, from, to, budget, out var actualCount);
+                var actualIndex = Search(tokenizer, input.Text, from, to, budget, out var actualCount);
 
                 Assert.True(
                     expectedIndex == actualIndex && expectedCount == actualCount,
@@ -115,11 +116,11 @@ public sealed class TokenWindowScalingTests
 
     /// <summary>
     /// The case random text finds once in a few thousand tries, written down. Sixty characters cost
-    /// about sixty tokens, and two such runs joined by a character the tokenizer DROPS are one word
-    /// over its 100-character ceiling, costing one. <c>BertTokenizer</c> drops every control
-    /// character, newline and tab included, so "is this prefix followed by whitespace" is not
-    /// evidence that the rest of the text can only add tokens. An earlier draft of the search took
-    /// a newline for a word break and cut a 121-character range the 1.0.0 search returned whole.
+    /// about sixty tokens, and two such runs joined by a character the tokenizer DROPS, a form feed
+    /// here, are one word over its 100-character ceiling, costing one. So "is this prefix followed
+    /// by whitespace" is not evidence that the rest of the text can only add tokens. The 1.0.x
+    /// tokenizer dropped a newline as well, and an earlier draft of the search, which took it for a
+    /// word break, cut a 121-character range the 1.0.0 search returned whole.
     /// </summary>
     [Fact]
     public void Two_long_runs_joined_by_any_separator_are_cut_exactly_where_they_were()
@@ -149,8 +150,7 @@ public sealed class TokenWindowScalingTests
                     foreach (var (name, tokenizer) in LazySubjects.Value)
                     {
                         var expectedIndex = LegacyTokenWindow.Find(tokenizer.CountTokens, text, budget, out var expectedCount);
-                        var actualIndex = TokenIndexSearch.Find(
-                            tokenizer.CountTokens, text, 0, text.Length, budget, out var actualCount);
+                        var actualIndex = Search(tokenizer, text, 0, text.Length, budget, out var actualCount);
                         var expected = LegacyTokenWindow.Windows(text, 0, text.Length, options, tokenizer).ToList();
                         var actual = TokenWindow
                             .Windows(text, 0, text.Length, options, tokenizer, ChunkerIds.TokenWindow)
@@ -210,6 +210,108 @@ public sealed class TokenWindowScalingTests
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(60), $"chunking took {stopwatch.Elapsed}");
     }
 
+    /// <summary>
+    /// One short item per line and no space anywhere: a word list, an id column, numeric CSV. Since
+    /// <c>wordpiece-v2</c> each line costs tokens of its own, so the text is cut into many windows.
+    /// </summary>
+    [Theory]
+    [InlineData(2_000, "\n")]
+    [InlineData(8_000, "\n")]
+    [InlineData(32_000, "\n")]
+    [InlineData(32_000, "\r\n")]
+    [InlineData(32_000, "\t")]
+    public void Items_with_no_space_between_them_are_chunked_in_work_proportional_to_their_length(int lines, string separator)
+    {
+        var text = string.Concat(Enumerable.Repeat("a" + separator, lines));
+        var tokenizer = new CountingTokenizer(CreateWordPiece());
+
+        var windows = TokenWindow
+            .Windows(text, 0, text.Length, Options(maxTokens: 96, overlap: 12, sentenceAware: true), tokenizer, ChunkerIds.TokenWindow)
+            .ToList();
+
+        var measured = string.Format(
+            CultureInfo.InvariantCulture,
+            "{0:n0} characters, {1:n0} windows: {2:n0} calls counted {3:n0} characters, {4:n1} times the text",
+            text.Length,
+            windows.Count,
+            tokenizer.Calls,
+            tokenizer.CharactersCounted,
+            (double)tokenizer.CharactersCounted / text.Length);
+        TestContext.Current.TestOutputHelper?.WriteLine(measured);
+        Assert.True(windows.Count >= lines / 96, measured);
+        Assert.True(tokenizer.CharactersCounted <= 32L * text.Length, measured);
+    }
+
+    /// <summary>
+    /// The list is every character the normalizer turns into a space, no more and no fewer. A form
+    /// feed, a next line (U+0085) and a zero width space are dropped, so they are not on it.
+    /// </summary>
+    [Fact]
+    public void The_wordpiece_breaks_are_exactly_what_the_normalizer_turns_into_a_space()
+    {
+        var normalizer = BertTextNormalizer.Configure(new(), lowerCase: true, stripAccents: true).Normalizer!;
+        for (var c = 0; c <= char.MaxValue; c++)
+        {
+            Assert.True(
+                TokenIndexSearch.WordPieceBreaks.Contains((char)c) == (normalizer.Normalize(((char)c).ToString()) == " "),
+                $"U+{c:X4}");
+        }
+    }
+
+    /// <summary>
+    /// What the search rests on: a prefix that ends at a break costs no more than the text it is a
+    /// prefix of. It holds because both sides cost the same apart as together, which is asserted.
+    /// </summary>
+    [Fact]
+    public void Text_on_either_side_of_a_wordpiece_break_costs_the_same_apart_as_together()
+    {
+        var tokenizer = CreateWordPiece();
+        var run = new string('q', 60);
+        string[] sides =
+        [
+            string.Empty, run, "cafe", "[SEP", "]", "[SEP]", ",", "\r", "\n", "\u0301", "e\u0301", "\u0301" + run,
+            "\u6F22", "\u5B57" + run, run + "\u6F22", "\uD55C", "\U00020000", "\uD840", "\uDC00", "\u200D", "\u000C",
+        ];
+
+        var breaks = 0;
+        for (var c = 0; c <= char.MaxValue; c++)
+        {
+            if (!TokenIndexSearch.WordPieceBreaks.Contains((char)c))
+            {
+                continue;
+            }
+
+            breaks++;
+            foreach (var before in sides)
+            {
+                foreach (var after in sides)
+                {
+                    Assert.True(
+                        tokenizer.CountTokens(before + (char)c + after)
+                            == tokenizer.CountTokens(before) + tokenizer.CountTokens(after),
+                        $"U+{c:X4} between [{Codes(before)}] and [{Codes(after)}]");
+                }
+            }
+        }
+
+        Assert.Equal(22, breaks);
+    }
+
+    /// <summary>
+    /// The package's own defaults drop a line feed, so the text below is one word costing one
+    /// <c>[UNK]</c>, and a search that took the line feed for a word break would cut it.
+    /// </summary>
+    [Fact]
+    public void A_tokenizer_the_host_supplies_is_searched_on_spaces_alone()
+    {
+        var text = new string('q', 60) + "\n" + new string('q', 100);
+        var tokenizer = EdgeTokenCounter.FromTokenizer(BertTokenizer.Create(SyntheticVocabulary()), 256, 2);
+
+        Assert.Equal(60, tokenizer.CountTokens(text.AsSpan(0, 60)));
+        Assert.Equal(text.Length, tokenizer.IndexByTokenCount(text, 30, out var count));
+        Assert.Equal(1, count);
+    }
+
     // ---- Harness ------------------------------------------------------------------------------
 
     private static void Sample(string pinnedSeed, Action<Input> assert) =>
@@ -245,6 +347,12 @@ public sealed class TokenWindowScalingTests
             SentenceAware: sentenceAware,
             RepeatTableHeaderRow: true,
             Overflow: ChunkOverflow.Split);
+
+    /// <summary>The search as the tokenizer itself asks for it, with the word breaks it can prove.</summary>
+    private static int Search(IChunkTokenizer tokenizer, string text, int start, int end, int maxTokens, out int tokenCount) =>
+        tokenizer is IRangeTokenIndex ranged
+            ? ranged.IndexByTokenCount(text, start, end, maxTokens, out tokenCount)
+            : TokenIndexSearch.Find(tokenizer.CountTokens, text, start, end, maxTokens, out tokenCount);
 
     private static string Render(IEnumerable<TokenWindowSpan> windows) =>
         string.Join(", ", windows.Select(w => $"{w.Start}..{w.End}={w.TokenCount}"));
@@ -299,7 +407,10 @@ public sealed class TokenWindowScalingTests
     /// small enough to write down: every letter and digit as a word and as a continuation, so any
     /// ASCII word tokenizes into pieces, and a handful of whole words so prefixes cost differently.
     /// </summary>
-    private static IChunkTokenizer CreateWordPiece()
+    private static IChunkTokenizer CreateWordPiece() =>
+        EdgeTokenCounter.CreateWordPiece(SyntheticVocabulary(), maxSequenceLength: 256, lowerCase: true);
+
+    private static MemoryStream SyntheticVocabulary()
     {
         var vocabulary = new List<string> { "[PAD]", "[UNK]", "[CLS]", "[SEP]", "[MASK]" };
         for (var c = 'a'; c <= 'z'; c++)
@@ -320,8 +431,7 @@ public sealed class TokenWindowScalingTests
             "cafe", "##ing", "##ed", "super", "##cali", ".", ",", "!", "?", ";",
         ]);
 
-        var bytes = Encoding.UTF8.GetBytes(string.Join('\n', vocabulary) + "\n");
-        return EdgeTokenCounter.CreateWordPiece(new MemoryStream(bytes), maxSequenceLength: 256, lowerCase: true);
+        return new MemoryStream(Encoding.UTF8.GetBytes(string.Join('\n', vocabulary) + "\n"));
     }
 
     /// <summary>About a mebibyte of comma-separated rows with no blank line: one block.</summary>
@@ -404,6 +514,33 @@ public sealed class TokenWindowScalingTests
             > 24 => 1,
             _ => length % 4 == 0 ? 1 : length,
         };
+    }
+
+    /// <summary>The library's own tokenizer, searched the way it searches itself, and a tally of what it was shown.</summary>
+    private sealed class CountingTokenizer(IChunkTokenizer inner) : IChunkTokenizer, IRangeTokenIndex
+    {
+        public int Calls { get; private set; }
+
+        public long CharactersCounted { get; private set; }
+
+        public string Id => inner.Id;
+
+        public int MaxSequenceLength => inner.MaxSequenceLength;
+
+        public int SpecialTokenOverhead => inner.SpecialTokenOverhead;
+
+        public int CountTokens(ReadOnlySpan<char> text)
+        {
+            Calls++;
+            CharactersCounted += text.Length;
+            return inner.CountTokens(text);
+        }
+
+        public int IndexByTokenCount(string text, int maxTokens, out int tokenCount) =>
+            TokenIndexSearch.Find(CountTokens, text, maxTokens, out tokenCount, TokenIndexSearch.WordPieceBreaks);
+
+        int IRangeTokenIndex.IndexByTokenCount(string text, int start, int end, int maxTokens, out int tokenCount) =>
+            TokenIndexSearch.Find(CountTokens, text, start, end, maxTokens, out tokenCount, TokenIndexSearch.WordPieceBreaks);
     }
 
     /// <summary>One token per whitespace-separated word, and a tally of every character it was shown.</summary>

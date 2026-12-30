@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using Microsoft.ML.Tokenizers;
 using Qavren.Edge.Embeddings.Onnx.Internal;
@@ -26,6 +27,10 @@ public sealed class MlChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
 {
     private readonly Tokenizer _tokenizer;
 
+    // Proof that the tokenizer is this library's own: only BertTextNormalizer.Configure creates one,
+    // together with its pre-tokenizer, and no public member hands it out.
+    private readonly SearchValues<char>? _wordBreaks;
+
     /// <summary>Wraps <paramref name="tokenizer"/> as an <see cref="IChunkTokenizer"/>.</summary>
     /// <param name="tokenizer">The underlying <c>Microsoft.ML.Tokenizers</c> tokenizer.</param>
     /// <param name="maxSequenceLength">The model ceiling, special tokens included.</param>
@@ -41,6 +46,7 @@ public sealed class MlChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
         ArgumentOutOfRangeException.ThrowIfNegative(specialTokenOverhead);
 
         _tokenizer = tokenizer;
+        _wordBreaks = tokenizer.Normalizer is BertTextNormalizer ? TokenIndexSearch.WordPieceBreaks : null;
         MaxSequenceLength = maxSequenceLength;
         SpecialTokenOverhead = specialTokenOverhead;
         Id = id ?? string.Format(
@@ -79,7 +85,7 @@ public sealed class MlChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
         // the first non-ASCII difference; at false, the shipped BertTokenizer does not search at
         // all and hands back text.Length with tokenCount 1 for every budget (measured - see
         // Internal.TokenIndexSearch). The derivation from CountTokens is the one implementation.
-        return TokenIndexSearch.Find(CountTokens, text, maxTokens, out tokenCount);
+        return TokenIndexSearch.Find(CountTokens, text, maxTokens, out tokenCount, _wordBreaks);
     }
 
     /// <inheritdoc/>
@@ -87,7 +93,7 @@ public sealed class MlChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxTokens);
 
-        return TokenIndexSearch.Find(CountTokens, text, start, end, maxTokens, out tokenCount);
+        return TokenIndexSearch.Find(CountTokens, text, start, end, maxTokens, out tokenCount, _wordBreaks);
     }
 }
 

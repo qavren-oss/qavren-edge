@@ -1,3 +1,4 @@
+using System.Buffers;
 using Qavren.Edge.Embeddings.Onnx;
 using Qavren.Edge.Ingestion.Internal;
 
@@ -42,6 +43,10 @@ public sealed class EdgeChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
 
     private readonly IEdgeTokenizer _tokenizer;
 
+    // Proof that the tokenizer is this library's own: the embeddings package has one implementation,
+    // internal and always built with the reference normalizer. A host's own type is in another assembly.
+    private readonly SearchValues<char>? _wordBreaks;
+
     /// <summary>Wraps a built SP2 tokenizer.</summary>
     /// <param name="tokenizer">The tokenizer, already provisioned.</param>
     /// <param name="lowerCase">
@@ -54,6 +59,9 @@ public sealed class EdgeChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(tokenizer.MaxSequenceLength, 0);
 
         _tokenizer = tokenizer;
+        _wordBreaks = tokenizer.GetType().Assembly == typeof(EdgeTokenizer).Assembly
+            ? TokenIndexSearch.WordPieceBreaks
+            : null;
         Id = EdgeTokenCounter.WordPieceId(tokenizer.MaxSequenceLength, lowerCase);
     }
 
@@ -82,7 +90,7 @@ public sealed class EdgeChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
         }
 
         // NOT a forward to IEdgeTokenizer.IndexByTokenCount - see the type remarks.
-        return TokenIndexSearch.Find(CountTokens, text, maxTokens, out tokenCount);
+        return TokenIndexSearch.Find(CountTokens, text, maxTokens, out tokenCount, _wordBreaks);
     }
 
     /// <inheritdoc />
@@ -90,6 +98,6 @@ public sealed class EdgeChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxTokens);
 
-        return TokenIndexSearch.Find(CountTokens, text, start, end, maxTokens, out tokenCount);
+        return TokenIndexSearch.Find(CountTokens, text, start, end, maxTokens, out tokenCount, _wordBreaks);
     }
 }

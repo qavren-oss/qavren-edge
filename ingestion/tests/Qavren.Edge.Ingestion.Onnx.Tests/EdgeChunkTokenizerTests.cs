@@ -100,6 +100,46 @@ public sealed class EdgeChunkTokenizerTests
         Assert.Equal(text.Length, core.IndexByTokenCount(text, expected.Length, out _));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void One_cut_out_of_text_with_no_space_does_not_read_all_of_it(bool bridge)
+    {
+        using var vocabulary = WordPieceReference.Vocabulary();
+        using var edge = EdgeTokenizer.CreateWordPiece(vocabulary);
+        vocabulary.Position = 0;
+        IChunkTokenizer tokenizer = bridge
+            ? new EdgeChunkTokenizer(edge)
+            : EdgeTokenCounter.CreateWordPiece(vocabulary, 512);
+        var text = string.Concat(Enumerable.Repeat("a\n", 100_000));
+        tokenizer.IndexByTokenCount("a\na\na", 1, out _);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var index = tokenizer.IndexByTokenCount(text, 8, out var count);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal((16, 8), (index, count));
+
+        // Reading a character normalizes it, which allocates two bytes at least.
+        Assert.InRange(allocated, 0, text.Length);
+    }
+
+    [Fact]
+    public void A_tokenizer_the_host_supplies_is_searched_on_spaces_alone()
+    {
+        // It drops the line feed and gives a word over 100 characters one [UNK], as 1.0.x did. A
+        // search that took the line feed for a word break would cut this text.
+        var text = new string('q', 60) + "\n" + new string('q', 100);
+        var tokenizer = new EdgeChunkTokenizer(new FakeEdgeTokenizer(cost: word =>
+        {
+            var length = word.Replace("\n", string.Empty, StringComparison.Ordinal).Length;
+            return length > 100 ? 1 : length;
+        }));
+
+        Assert.Equal(text.Length, tokenizer.IndexByTokenCount(text, 30, out var count));
+        Assert.Equal(1, count);
+    }
+
     [Theory(Skip = Vocabulary.SkipReason, SkipUnless = nameof(Vocabulary.Available), SkipType = typeof(Vocabulary))]
     [MemberData(nameof(Inputs))]
     public void The_offset_contract_holds_on_the_real_vocabulary(string text)

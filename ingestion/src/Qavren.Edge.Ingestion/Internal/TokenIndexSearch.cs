@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 
 namespace Qavren.Edge.Ingestion.Internal;
@@ -48,15 +49,22 @@ namespace Qavren.Edge.Ingestion.Internal;
 internal static class TokenIndexSearch
 {
     /// <summary>
-    /// The one character every tokenizer this search serves splits words on: U+0020, and nothing
-    /// else that looks like whitespace. The built-in WordPiece tokenizer splits on line feed,
-    /// carriage return and tab too since <c>wordpiece-v2</c>, but before that its normaliser
-    /// DROPPED them, and a tokenizer the host supplies may still: sixty <c>q</c>s, a newline and
-    /// sixty more were ONE 120-character word costing a single <c>[UNK]</c>, where either half
-    /// alone costs 60 tokens. A prefix that ends at a newline therefore proves nothing about the
-    /// text it is a prefix of, for every tokenizer.
+    /// The one word break assumed of a tokenizer this library did not build: U+0020. A normaliser
+    /// may DROP any other whitespace, as the one in <c>Microsoft.ML.Tokenizers</c> 2.0.1 does with a
+    /// line feed: sixty <c>q</c>s, a line feed and sixty more are then ONE 120-character word
+    /// costing a single <c>[UNK]</c>, where either half alone costs 60 tokens. A prefix that ends at
+    /// that line feed proves nothing about the text it is a prefix of.
     /// </summary>
-    private const char WordBreak = ' ';
+    private static readonly SearchValues<char> Space = SearchValues.Create(" ");
+
+    /// <summary>
+    /// Every character <c>BertTextNormalizer</c> turns into a space, which makes it a word break of
+    /// the library's own <c>wordpiece-v2</c> tokenizers and of no other. It normalises one character
+    /// at a time, so the text before such a character and the text after it cost the same apart as
+    /// together. Punctuation is left out: <c>[SEP</c> costs more than <c>[SEP]</c>.
+    /// </summary>
+    internal static readonly SearchValues<char> WordPieceBreaks = SearchValues.Create(
+        " \t\n\r\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000");
 
     /// <summary>A span-taking counter, so no normalised string can leak back through the seam.</summary>
     internal delegate int CountTokens(ReadOnlySpan<char> text);
@@ -65,16 +73,31 @@ internal static class TokenIndexSearch
     /// The largest grapheme-cluster boundary <c>i</c> this search can show costs at most
     /// <paramref name="maxTokens"/> tokens, with that cost in <paramref name="tokenCount"/>.
     /// </summary>
-    internal static int Find(CountTokens count, string text, int maxTokens, out int tokenCount) =>
-        Find(count, text, 0, text.Length, maxTokens, out tokenCount);
+    /// <param name="count">The tokenizer's own count.</param>
+    /// <param name="text">The text to cut.</param>
+    /// <param name="maxTokens">The budget.</param>
+    /// <param name="tokenCount">The cost of the prefix returned.</param>
+    /// <param name="wordBreaks">
+    /// The characters PROVEN to split words in the tokenizer behind <paramref name="count"/>, or
+    /// null for U+0020 alone. A wrong one moves cuts.
+    /// </param>
+    internal static int Find(
+        CountTokens count, string text, int maxTokens, out int tokenCount, SearchValues<char>? wordBreaks = null) =>
+        Find(count, text, 0, text.Length, maxTokens, out tokenCount, wordBreaks);
 
     /// <summary>
-    /// <see cref="Find(CountTokens, string, int, out int)"/> over <c>text[start..end)</c> in place:
+    /// <see cref="Find(CountTokens, string, int, out int, SearchValues{char})"/> over <c>text[start..end)</c> in place:
     /// the answer the whole-string form gives for that substring, as an offset from
     /// <paramref name="start"/>, without the copy.
     /// </summary>
     internal static int Find(
-        CountTokens count, string text, int start, int end, int maxTokens, out int tokenCount)
+        CountTokens count,
+        string text,
+        int start,
+        int end,
+        int maxTokens,
+        out int tokenCount,
+        SearchValues<char>? wordBreaks = null)
     {
         tokenCount = 0;
         var length = end - start;
@@ -107,7 +130,7 @@ internal static class TokenIndexSearch
         {
             // A prefix is over budget, which is not yet proof the whole range is: a prefix that
             // stops inside a word can cost more than the text it is a prefix of.
-            if (!RestExceeds(count, range, boundaries[low + step], maxTokens, out var whole))
+            if (!RestExceeds(count, range, boundaries[low + step], maxTokens, wordBreaks ?? Space, out var whole))
             {
                 tokenCount = whole;
                 return length;
@@ -155,29 +178,36 @@ internal static class TokenIndexSearch
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The certificate is a prefix that is over budget and is FOLLOWED BY A SPACE. Every tokenizer
-    /// behind this search tokenizes space-separated words independently, so text added after such
-    /// a prefix can only add tokens, and the whole range is over budget too. That is not true of a
-    /// prefix that stops mid-word — the first hundred characters of a long unbroken token can cost
-    /// a hundred sub-words where the whole of it costs one <c>[UNK]</c> — which is why the failed
-    /// probe is not taken at its word and the search moves on to the next space instead.
+    /// The certificate is a prefix that is over budget and is FOLLOWED BY A WORD BREAK, one of
+    /// <paramref name="wordBreaks"/>. The tokenizer counts what is on either side of one
+    /// independently, so text added after such a prefix can only add tokens, and the whole range is
+    /// over budget too. That is not true of a prefix that stops mid-word — the first hundred
+    /// characters of a long unbroken token can cost a hundred sub-words where the whole of it costs
+    /// one <c>[UNK]</c> — which is why the failed probe is not taken at its word and the search
+    /// moves on to the next break instead.
     /// </para>
     /// <para>
     /// Close to the end of the range the question is answered the way it always was, by counting
     /// all of it: once what is left is no longer than what has been read the count is cheap, and
     /// it keeps the answer exact for a tokenizer whose pieces straddle a space by a token or two.
-    /// A range with no space in it at all is counted whole for the same reason, so megabytes of
-    /// text without one - minified JSON, a CSV of bare numbers - still cost a pass per window.
+    /// A range with no word break in it at all is counted whole for the same reason, so megabytes
+    /// of text without one still cost a pass per window: minified JSON on one line, Chinese or
+    /// Japanese with no space, or, under a tokenizer the host supplies, short lines with no space.
     /// </para>
     /// </remarks>
     private static bool RestExceeds(
-        CountTokens count, ReadOnlySpan<char> range, int failed, int maxTokens, out int total)
+        CountTokens count,
+        ReadOnlySpan<char> range,
+        int failed,
+        int maxTokens,
+        SearchValues<char> wordBreaks,
+        out int total)
     {
         total = 0;
         var from = failed;
         while (true)
         {
-            var offset = range[from..].IndexOf(WordBreak);
+            var offset = range[from..].IndexOfAny(wordBreaks);
             var at = offset < 0 ? range.Length : from + offset;
 
             if (range.Length - at <= at)
