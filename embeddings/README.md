@@ -97,6 +97,20 @@ raises `OnnxUnsupportedRuntime` (error 5006) naming the RID, rather than
 letting the failure surface later as a `DllNotFoundException` on first embed
 call.
 
+## Tokenization
+
+All presets share one WordPiece vocabulary and one set of tokenizer settings.
+`Microsoft.ML.Tokenizers` does the WordPiece step. The text cleaning and word
+splitting before it are this package's own (`BertTextNormalizer`), because the
+defaults of version 2.0.1 give other ids than the Hugging Face tokenizer.
+`WordPieceReference` holds the inputs and reference ids the tests compare.
+
+Accents are stripped from a built-in table, not `string.Normalize`, which does
+nothing for non-ASCII text under `InvariantGlobalization`. Regenerate the table
+with `embeddings/tools/bert-decompositions/generate.py`. A change to any id
+changes stored vectors, so it needs a new embedding revision. See
+[upgrading](../docs/site/upgrading.md#5-token-ids-now-match-the-reference-tokenizer).
+
 ## Packaging
 
 **Bundle `MiniLmL6V2Int8` (23 MB) if you bundle a model at all. Download

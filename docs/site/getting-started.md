@@ -104,7 +104,8 @@ A populated collection created before embedding identities were recorded
 requires a rebuild from source into a separate collection. Reserve two new
 migration versions, bind the collection to its generator and verify failed
 counts and expected hits before selecting it for queries. The same procedure
-applies when the embedding model changes. Equal dimensions do not establish
+applies when the embedding model or its tokenization changes, as it did after
+`1.0.x`. Equal dimensions do not establish
 compatibility. See the [rebuild example](../../ingestion/README.md#rebuilding-after-a-model-change)
 and the full [upgrade guide](upgrading.md).
 

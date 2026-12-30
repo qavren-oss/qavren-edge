@@ -39,3 +39,7 @@ preset. Its tokenizer treats underscores within task prefixes as WordPiece
 continuations. The reference tokenizer splits them as punctuation. The
 test-only control reproduced the independent vectors, but changing the
 production tokenizer would invalidate existing vectors at either width.
+
+Update, 2026-12-30: the production tokenizer now splits underscores like the
+reference, under the new embedding revision `onnx-v2`. The shipped 768-wide
+preset reproduces the independent vectors. The width decision is unchanged.
