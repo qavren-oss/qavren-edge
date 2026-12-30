@@ -1,0 +1,347 @@
+using System.Text;
+using Qavren.Edge.Sqlite;
+using Xunit;
+
+namespace Qavren.Edge.Ingestion.Tests.Runtime;
+
+/// <summary>
+/// Selected metadata: declared fields are stored on every chunk of a document, refreshed when only
+/// the host's values change, and never cost an embedding. An access field is the host's alone and
+/// a document without one stays out of the index.
+/// </summary>
+public sealed class SelectedMetadataTests
+{
+    private static readonly DateTimeOffset s_stamp = new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+
+    private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task Changing_only_the_metadata_rewrites_that_documents_rows_and_embeds_nothing()
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        var first = await RunAsync(host, Item("a.txt", "alpha", "red", "one"), Item("b.txt", "beta", "blue"));
+        Assert.Equal(2, first.DocumentsIndexed);
+        Assert.Equal(("red", "one"), (await RowsAsync(host))["a.txt"]);
+
+        // Same bytes, same size, same timestamp: only the host's values moved.
+        var second = await RunAsync(host, Item("a.txt", "alpha", "green", "two"), Item("b.txt", "beta", "blue"));
+
+        Assert.Equal(IngestionRunOutcome.Completed, second.Outcome);
+        Assert.Equal(0, second.EmbedCalls);
+        Assert.Equal(0, second.ChunksAdded);
+        Assert.Equal(1, second.DocumentsSkipped);
+        var rows = await RowsAsync(host);
+        Assert.Equal(("green", "two"), rows["a.txt"]);
+        Assert.Equal(("blue", null), rows["b.txt"]);
+
+        var third = await RunAsync(host, Item("a.txt", "alpha", "green", "two"), Item("b.txt", "beta", "blue"));
+        Assert.Equal(2, third.DocumentsSkipped);
+    }
+
+    [Fact]
+    public async Task A_database_from_before_the_fields_gains_them_without_embedding()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "qedge-ingestion-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (var before = await IngestionTestHost.StartAsync(o => o.SkipUnchangedByTimestamp = true, root: root))
+            {
+                Assert.Equal(2, (await RunAsync(before, Documents())).DocumentsIndexed);
+            }
+
+            using (var after = await IngestionTestHost.StartAsync(Declare, root: root))
+            {
+                var run = await RunAsync(after, Documents());
+                Assert.Equal(0, run.EmbedCalls);
+                Assert.Equal(0, run.DocumentsSkipped);
+                Assert.Equal(("red", "one"), (await RowsAsync(after))["a.txt"]);
+                Assert.Equal(2, (await RunAsync(after, Documents())).DocumentsSkipped);
+            }
+
+            // A policy bump is a host saying "my values mean something else now".
+            using var bumped = await IngestionTestHost.StartAsync(
+                o =>
+                {
+                    Declare(o);
+                    o.MetadataPolicyVersion = 2;
+                },
+                root: root);
+            var refreshed = await RunAsync(bumped, Documents());
+            Assert.Equal(0, refreshed.DocumentsSkipped);
+            Assert.Equal(0, refreshed.EmbedCalls);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+
+        static DocumentSourceItem[] Documents() => [Item("a.txt", "alpha", "red", "one"), Item("b.txt", "beta", "blue")];
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("a-tenant-name-longer-than-the-sixteen-declared")]
+    public async Task A_document_without_a_valid_access_value_leaves_the_index(string? tenant)
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red"), Item("b.txt", "beta", "blue"));
+
+        var run = await RunAsync(host, Item("a.txt", "alpha", tenant), Item("b.txt", "beta", "blue"));
+
+        var failed = Assert.Single(run.Failures);
+        Assert.Equal("a.txt", failed.DocumentId);
+        Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, failed.Failure!.Code);
+        Assert.DoesNotContain("a-tenant-name", failed.Failure.Message, StringComparison.Ordinal);
+        Assert.Equal("b.txt", Assert.Single(await RowsAsync(host)).Key);
+    }
+
+    [Fact]
+    public async Task An_oversized_display_value_is_stored_as_null_and_the_document_is_still_indexed()
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+
+        var run = await RunAsync(host, Item("a.txt", "alpha", "red", "a title past eight"));
+
+        Assert.Equal(1, run.DocumentsIndexed);
+        Assert.Equal(("red", null), (await RowsAsync(host))["a.txt"]);
+    }
+
+    [Fact]
+    public async Task A_new_access_value_reaches_the_stored_rows_even_when_the_embed_fails()
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red"));
+
+        // New bytes AND a new restriction; the embedder is down, so the old chunk is what is left.
+        host.Generator.FailAlways = new InvalidOperationException("the model is gone");
+        var run = await RunAsync(host, Item("a.txt", "alpha, rewritten", "green"));
+
+        Assert.NotEqual(IngestionRunOutcome.Completed, run.Outcome);
+        Assert.Equal(("green", null), (await RowsAsync(host))["a.txt"]);
+
+        // The host takes the change back before any pass finished under it. The row the first run
+        // left describes these very bytes and values, and must not vouch for chunks a stopped pass rewrote.
+        host.Generator.FailAlways = null;
+        var reverted = await RunAsync(host, Item("a.txt", "alpha", "red"));
+        Assert.Equal(0, reverted.DocumentsSkipped);
+        Assert.Equal(("red", null), (await RowsAsync(host))["a.txt"]);
+        Assert.Equal(1, (await RunAsync(host, Item("a.txt", "alpha", "red"))).DocumentsSkipped);
+    }
+
+    [Fact]
+    public async Task Chunks_a_stopped_pass_left_without_a_row_take_the_hosts_values_before_the_file_is_opened()
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red"));
+
+        // What a run suspended inside a new document leaves behind: chunks, and no row yet.
+        await ExecuteAsync(host, """DELETE FROM "qedge_ingest_document" """);
+
+        var unreadable = new DocumentSourceItem(
+            "a.txt", IngestionMediaTypes.PlainText, _ => throw new IOException("the file is gone"))
+        {
+            Metadata = new Dictionary<string, string>(StringComparer.Ordinal) { ["tenant"] = "green" },
+        };
+        var run = await RunAsync(host, unreadable);
+
+        Assert.Single(run.Failures);
+        Assert.Equal(("green", null), (await RowsAsync(host))["a.txt"]);
+    }
+
+    [Fact]
+    public async Task A_document_that_failed_for_good_is_skipped_while_its_bytes_and_metadata_stand()
+    {
+        var malformed = new EdgeExtractionException(EdgeErrorCode.DocumentMalformed, "bad") { ExtractorName = "throwing" };
+        using var host = await IngestionTestHost.StartAsync(o =>
+        {
+            Declare(o);
+            o.Extractors.Add(new ThrowingExtractor(malformed));
+        });
+        Assert.Single((await RunAsync(host, Item("a.txt", "alpha", "red"))).Failures);
+
+        var again = await RunAsync(host, Item("a.txt", "alpha", "red"));
+
+        Assert.Equal(1, again.DocumentsSkipped);
+        Assert.Empty(again.Failures);
+    }
+
+    [Fact]
+    public async Task A_field_redeclared_under_another_type_is_refused_before_anything_is_written()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "qedge-ingestion-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (var before = await IngestionTestHost.StartAsync(o => Score(o, typeof(string), 3), root: root))
+            {
+                await RunAsync(before, Item("a.txt", "alpha", null));
+            }
+
+            // "001" and "1" are two strings and one integer. The column keeps the affinity it was
+            // created with, so the declaration is refused whether or not the version moved.
+            using var after = await IngestionTestHost.StartAsync(o => Score(o, typeof(long), 4), root: root);
+            var error = await Assert.ThrowsAsync<EdgeConfigurationException>(
+                () => RunAsync(after, Item("a.txt", "alpha", null)));
+            Assert.Equal(EdgeErrorCode.IngestionCollectionSchemaMismatch, error.Code);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+
+        static void Score(IngestionOptions o, Type type, int version)
+        {
+            o.MetadataFields.Add(new("score") { Type = type });
+            o.MetadataMigrationVersion = version;
+        }
+    }
+
+    [Fact]
+    public async Task An_index_name_another_table_owns_is_refused()
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+
+        // What CREATE INDEX IF NOT EXISTS leaves when collection "a" with field "b_c" and collection
+        // "a_b" with field "c" share a database: one index, on whichever table came first.
+        await ExecuteAsync(host, """DROP INDEX "chunks_tenant_index" """);
+        await ExecuteAsync(host, """CREATE TABLE "other" ("x" TEXT)""");
+        await ExecuteAsync(host, """CREATE INDEX "chunks_tenant_index" ON "other"("x")""");
+
+        var error = await Assert.ThrowsAsync<EdgeConfigurationException>(
+            () => RunAsync(host, Item("a.txt", "alpha", "red")));
+        Assert.Equal(EdgeErrorCode.IngestionCollectionSchemaMismatch, error.Code);
+    }
+
+    [Fact]
+    public async Task A_display_value_the_host_stops_supplying_is_cleared_on_the_unchanged_chunks()
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red", "one"));
+
+        var run = await RunAsync(host, Item("a.txt", "alpha", "red"));
+
+        Assert.Equal(0, run.EmbedCalls);
+        Assert.Equal(("red", null), (await RowsAsync(host))["a.txt"]);
+    }
+
+    [Fact]
+    public async Task A_reused_vector_is_stored_under_the_receiving_documents_metadata()
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red", "one"));
+
+        var run = await RunAsync(host, Item("a.txt", "alpha", "red", "one"), Item("copy.txt", "alpha", "blue"));
+
+        Assert.Equal(0, run.EmbedCalls);
+        var rows = await RowsAsync(host);
+        Assert.Equal(("red", "one"), rows["a.txt"]);
+        Assert.Equal(("blue", null), rows["copy.txt"]);
+    }
+
+    [Fact]
+    public void A_bad_declaration_is_refused_at_registration()
+    {
+        Assert.Equal(EdgeErrorCode.IngestionOptionsInvalid, Refused(o => Add(o, new(IngestionColumns.Text))));
+        Assert.Equal(EdgeErrorCode.IngestionOptionsInvalid, Refused(o => Add(o, new("Tenant"))));
+        Assert.Equal(EdgeErrorCode.IngestionOptionsInvalid, Refused(o => Add(o, new("tenant"), new("tenant"))));
+        Assert.Equal(EdgeErrorCode.IngestionOptionsInvalid, Refused(o => Add(o, new("score") { Type = typeof(int) })));
+        Assert.Equal(EdgeErrorCode.IngestionOptionsInvalid, Refused(o => Add(o, new("title") { MaxLength = 0 })));
+        Assert.Equal(EdgeErrorCode.IngestionOptionsInvalid, Refused(o => Add(o, new("tenant", (IngestionMetadataKind)7))));
+
+        // The columns arrive through a migration the host numbers, above ingestion's own two.
+        Assert.Equal(EdgeErrorCode.IngestionMigrationVersionConflict, Refused(o => o.MetadataFields.Add(new("tenant"))));
+        Assert.Equal(EdgeErrorCode.IngestionMigrationVersionConflict, Refused(o =>
+        {
+            o.MetadataFields.Add(new("tenant"));
+            o.MetadataMigrationVersion = 2;
+        }));
+
+        Assert.Equal(
+            EdgeErrorCode.IngestionOptionsInvalid,
+            Assert.Throws<EdgeConfigurationException>(() =>
+                IngestionTestHost.Build(edge => edge.AddIngestion(1, Declare).AddIndexMigrations(4)).Dispose()).Code);
+
+        static void Add(IngestionOptions o, IngestionMetadataField field, IngestionMetadataField? second = null)
+        {
+            o.MetadataFields.Add(field);
+            if (second is not null)
+            {
+                o.MetadataFields.Add(second);
+            }
+
+            o.MetadataMigrationVersion = 3;
+        }
+
+        static EdgeErrorCode Refused(Action<IngestionOptions> configure) =>
+            Assert.Throws<EdgeConfigurationException>(() =>
+                IngestionTestHost.Build(edge => edge.AddIngestion(1, configure)).Dispose()).Code;
+    }
+
+    private static void Declare(IngestionOptions o)
+    {
+        o.SkipUnchangedByTimestamp = true;
+        o.MetadataFields.Add(new("tenant", IngestionMetadataKind.Access) { MaxLength = 16, IsIndexed = true });
+        o.MetadataFields.Add(new("title") { MaxLength = 8 });
+        o.MetadataMigrationVersion = 3;
+    }
+
+    private static DocumentSourceItem Item(string id, string text, string? tenant, string? title = null)
+    {
+        var bytes = Encoding.UTF8.GetBytes(text);
+        var metadata = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (tenant is not null)
+        {
+            metadata["tenant"] = tenant;
+        }
+
+        if (title is not null)
+        {
+            metadata["title"] = title;
+        }
+
+        return new(id, IngestionMediaTypes.PlainText, _ => new ValueTask<Stream>(new MemoryStream(bytes, writable: false)))
+        {
+            // A declared size and a constant time: the timestamp gate skips a document nothing else changed.
+            SizeBytes = bytes.Length,
+            LastModifiedUtc = s_stamp,
+            Metadata = metadata,
+        };
+    }
+
+    private static Task<IngestionRunResult> RunAsync(IngestionTestHost host, params DocumentSourceItem[] items) =>
+        host.Pipeline.RunAsync(IngestionSource.Items(items, "memory"), cancellationToken: Token);
+
+    private static async Task ExecuteAsync(IngestionTestHost host, string sql)
+    {
+        var connection = await host.Database.OpenConnectionAsync(Token).ConfigureAwait(false);
+        await using var lease = connection.ConfigureAwait(false);
+        await connection.ExecuteAsync(sql, parameters: null, Token).ConfigureAwait(false);
+    }
+
+    /// <summary>The stored (tenant, title) of each document. Every document here is one chunk.</summary>
+    private static async Task<Dictionary<string, (string? Tenant, string? Title)>> RowsAsync(IngestionTestHost host)
+    {
+        var connection = await host.Database.OpenConnectionAsync(Token).ConfigureAwait(false);
+        await using var lease = connection.ConfigureAwait(false);
+        var rows = await connection.QueryAsync(
+            $"SELECT \"{IngestionColumns.DocumentId}\", \"tenant\", \"title\" FROM \"chunks\"",
+            reader => (
+                Id: reader.GetString(0),
+                Tenant: reader.IsDBNull(1) ? null : reader.GetString(1),
+                Title: reader.IsDBNull(2) ? null : reader.GetString(2)),
+            cancellationToken: Token).ConfigureAwait(false);
+        return rows.ToDictionary(r => r.Id, r => (r.Tenant, r.Title), StringComparer.Ordinal);
+    }
+}

@@ -45,6 +45,14 @@ public sealed record IngestedChunk(
     /// </summary>
     public IReadOnlyList<string> HeadingPath => IngestionColumns.SplitBreadcrumb(Breadcrumb);
 
+    /// <summary>
+    /// The selected metadata stored with the chunk, keyed by <see cref="IngestionMetadataField.Name"/>:
+    /// a <see cref="string"/> or a <see cref="long"/>. Empty when the collection declares no fields
+    /// or the row predates them. A field with no stored value is absent.
+    /// </summary>
+    public IReadOnlyDictionary<string, object?> Metadata { get; init; } =
+        System.Collections.ObjectModel.ReadOnlyDictionary<string, object?>.Empty;
+
     /// <summary>Reads one dynamic record back into the typed view.</summary>
     /// <param name="record">The record the dynamic collection handed back.</param>
     /// <returns>The typed chunk.</returns>
@@ -52,7 +60,17 @@ public sealed record IngestedChunk(
     {
         ArgumentNullException.ThrowIfNull(record);
 
-        return new IngestedChunk(
+        // Whatever the definition carries beyond this schema's own columns is selected metadata.
+        Dictionary<string, object?>? metadata = null;
+        foreach (var (column, value) in record)
+        {
+            if (value is not null && !IngestionColumns.IsReserved(column))
+            {
+                (metadata ??= new(StringComparer.Ordinal))[column] = value;
+            }
+        }
+
+        var chunk = new IngestedChunk(
             Str(record, IngestionColumns.Key) ?? string.Empty,
             Str(record, IngestionColumns.SourceId) ?? string.Empty,
             Str(record, IngestionColumns.DocumentId) ?? string.Empty,
@@ -72,13 +90,15 @@ public sealed record IngestedChunk(
             record.TryGetValue(IngestionColumns.CreatedUtc, out var created) && created is DateTimeOffset stamp
                 ? stamp
                 : default);
+
+        return metadata is null ? chunk : chunk with { Metadata = metadata };
     }
 
     /// <summary>Renders this chunk plus its vector as the dynamic record the collection upserts.</summary>
     /// <param name="embedding">The vector SP3 resolved in spec 9.5 step a1.</param>
     /// <returns>The record.</returns>
     public IDictionary<string, object?> ToRecord(ReadOnlyMemory<float> embedding) =>
-        new Dictionary<string, object?>(StringComparer.Ordinal)
+        new Dictionary<string, object?>(Metadata, StringComparer.Ordinal)
         {
             [IngestionColumns.Key] = Key,
             [IngestionColumns.Embedding] = embedding,

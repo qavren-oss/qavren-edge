@@ -14,7 +14,7 @@ allocated them; the ranges themselves never overlap and are never reused.
   `Qavren.Edge.Embeddings.Onnx`, `Qavren.Edge.VectorData`.
 - **6000–6299** — sub-project 3 (ingestion): `Qavren.Edge.Ingestion` and its
   `.Pdf`, `.OpenXml`, `.Onnx` and `.DataIngestion` satellites. Only 6001–6011,
-  6051–6055, 6101–6107, 6151–6155 and 6201–6208 are allocated so far.
+  6051–6056, 6101–6107, 6151–6155 and 6201–6208 are allocated so far.
 - **7000–7299** — sub-project 4 (chat + RAG): `Qavren.Edge.Chat.Onnx`,
   `Qavren.Edge.Rag`. Only 7001–7009, 7051–7053, 7101–7108 and
   7201–7204 are allocated so far.
@@ -635,13 +635,20 @@ Meaning: The migration's collection DDL differs from the runtime store's
 `BuildCreateSql()` for the same collection, checked at startup by comparing
 emitted SQL. Naming the first differing statement.
 
+Also raised when a run starts, for a selected metadata field: its column is
+missing, its column was created under the other type, or another table owns
+its index name. The message names the field.
+
 Remediation: Pass the same shaping values to `AddIngestion`'s
 `ConfigureCollection` that you passed to `AddVectorStore` — including
 `IngestionOptions.FullTextRemoveDiacritics`, because
 `EdgeVectorStoreCollectionOptions.RemoveDiacritics` is `internal` and cannot
-otherwise be set to match from outside `Qavren.Edge.VectorData`.
+otherwise be set to match from outside `Qavren.Edge.VectorData`. For a
+metadata field, raise `MetadataMigrationVersion` to add a missing column or
+index. A column's type cannot change in place and an index name cannot be
+shared: declare the field under a new name.
 
-### Sub-project 3 — `Qavren.Edge.Ingestion` (6051–6055): source
+### Sub-project 3 — `Qavren.Edge.Ingestion` (6051–6056): source
 
 ## 6051
 
@@ -705,6 +712,21 @@ empty document's front matter.
 An ingestion source supplied a blank or malformed Unicode `sourceId`.
 Use a stable, non-blank Unicode `sourceId`. State rows are keyed on
 `(collection, source_id, document_id)`.
+
+## 6056
+
+**IngestionMetadataInvalid**
+
+Meaning: A document has no valid value for a selected metadata field of kind
+`Access`: the source item did not supply it, or the value is malformed
+Unicode, not a number for a `long` field, or over the field's `MaxLength`.
+The document is recorded `Failed` and every chunk it had is removed, so it
+cannot be retrieved under access data it no longer has. It is judged again
+on every run. `EdgeVectorStoreMediWriter` also raises it when two chunks of
+one document carry different values for an access field.
+
+Remediation: Supply the field in `DocumentSourceItem.Metadata`, within its
+declared type and `MaxLength`.
 
 ### Sub-project 3 — `Qavren.Edge.Ingestion` / `.Pdf` / `.OpenXml` (6101–6107): extraction
 

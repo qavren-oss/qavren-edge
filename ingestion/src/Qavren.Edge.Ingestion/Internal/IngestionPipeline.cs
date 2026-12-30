@@ -349,7 +349,7 @@ internal sealed class IngestionPipeline : IIngestionPipeline
         var dataTable = schema?.DataTable ?? options.CollectionName;
 
         var writer = new ChunkWriter(database, collection, generator, tokenizer, dataTable, logger);
-        var state = new IngestionStateStore(database, options.StateTablePrefix);
+        var state = new IngestionStateStore(database, options.StateTablePrefix, options.MetadataFields.Count != 0);
 
         return new IngestionRunner(
             registration, state, database, writer, throttle, extractors,

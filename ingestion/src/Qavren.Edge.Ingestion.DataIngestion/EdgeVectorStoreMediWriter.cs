@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DataIngestion;
+using Qavren.Edge.Ingestion.Internal;
 using Qavren.Edge.Sqlite;
 using Qavren.Edge.VectorData;
 using MEVD = Microsoft.Extensions.VectorData;
@@ -9,7 +10,7 @@ using MEVD = Microsoft.Extensions.VectorData;
 namespace Qavren.Edge.Ingestion.DataIngestion;
 
 /// <summary>
-/// Writes MEDI chunks into an SP2 collection shaped by <see cref="IngestionSchema.BuildDefinition"/>
+/// Writes MEDI chunks into an SP2 collection shaped by <see cref="IngestionSchema.BuildDefinition(int, string, bool)"/>
 /// (spec 11, plan task 6.3 step 4), so a MEDI pipeline and SP3's own <see cref="IIngestionPipeline"/>
 /// can share one collection and one search.
 /// <para>
@@ -53,7 +54,7 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
     /// <summary>Creates the writer.</summary>
     /// <param name="collection">
     /// An SP2 dynamic collection over the ingestion schema — what <c>EdgeVectorStore.GetDynamicCollection</c>
-    /// returns for <see cref="IngestionSchema.BuildDefinition"/>. Its data table and database are
+    /// returns for <see cref="IngestionSchema.BuildDefinition(int, string, bool)"/>. Its data table and database are
     /// resolved through <c>GetService</c>, so any other provider's collection is refused.
     /// </param>
     /// <param name="generator">The embedding generator. Called once per batch, outside any transaction.</param>
@@ -94,6 +95,18 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
 
     /// <summary>The source id every written row carries.</summary>
     public string SourceId => _sourceId;
+
+    /// <summary>
+    /// The selected metadata fields the collection declares: the list given to
+    /// <see cref="IngestionSchema.BuildDefinition(int, string, bool, IEnumerable{IngestionMetadataField})"/>.
+    /// A value is read from the chunk's own metadata under the field's name, which is where the
+    /// host's pipeline puts it. A display field falls back to the document's
+    /// <see cref="EdgeDocumentConverter.DocumentMetadataPrefix"/> root fact; an access field never
+    /// does, and a chunk without a valid one fails the write after the document's stored chunks are
+    /// deleted. An access value belongs to the document: every chunk of one document must carry
+    /// the same one, and the chunks an earlier write stored take it before anything is embedded.
+    /// </summary>
+    public IReadOnlyList<IngestionMetadataField> MetadataFields { get; init; } = [];
 
     /// <inheritdoc />
     public override async Task WriteAsync(
@@ -163,6 +176,70 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
             embedTexts[i] = EmbedTextOf(window[i]);
         }
 
+        // Before the embed: a rejected chunk costs no inference, and its document leaves the index.
+        var metadata = new Dictionary<string, object?>?[window.Count];
+        if (MetadataFields.Count != 0)
+        {
+            try
+            {
+                for (var i = 0; i < window.Count; i++)
+                {
+                    var chunk = window[i];
+                    var selected = SelectedMetadata.Select(
+                        MetadataFields,
+                        key => chunk.HasMetadata && chunk.Metadata.TryGetValue(key, out var value)
+                            ? Convert.ToString(value, CultureInfo.InvariantCulture)
+                            : null,
+                        key => RootFact(chunk.Document, EdgeDocumentConverter.DocumentMetadataPrefix + key),
+                        _sourceId,
+                        state.DocumentId);
+                    metadata[i] = selected;
+
+                    // An access value is the document's, as it is on IIngestionPipeline: the first
+                    // chunk sets it and a chunk that disagrees is refused like a missing one.
+                    state.Access ??= selected;
+                    foreach (var field in MetadataFields)
+                    {
+                        if (field.Kind == IngestionMetadataKind.Access
+                            && !Equals(selected[field.Name], state.Access[field.Name]))
+                        {
+                            throw new EdgeIngestionException(
+                                EdgeErrorCode.IngestionMetadataInvalid,
+                                string.Format(
+                                    CultureInfo.InvariantCulture,
+                                    "Document '{0}' supplies more than one value for the access field '{1}'.",
+                                    state.DocumentId,
+                                    field.Name))
+                            {
+                                SourceId = _sourceId,
+                                DocumentId = state.DocumentId,
+                                Remediation = "Put the same access value on every chunk of a document.",
+                            };
+                        }
+                    }
+                }
+            }
+            catch (EdgeIngestionException)
+            {
+                var indexed = state.StoredKeys.Union(state.WrittenKeys).Cast<object>().ToList();
+                if (indexed.Count != 0)
+                {
+                    await _collection.DeleteAsync(indexed, cancellationToken).ConfigureAwait(false);
+                }
+
+                throw;
+            }
+
+            // Before the first embed: the chunks an earlier write stored take the new restriction
+            // even if the generator fails and they are all that is left of the document.
+            if (!state.AccessApplied && state.StoredKeys.Count != 0)
+            {
+                await ApplyAccessAsync(state.DocumentId, state.Access!, cancellationToken).ConfigureAwait(false);
+            }
+
+            state.AccessApplied = true;
+        }
+
         var embeddings = await _generator.GenerateAsync(embedTexts, options: null, cancellationToken)
             .ConfigureAwait(false);
         if (embeddings.Count != window.Count)
@@ -209,6 +286,10 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                 RootFact(chunk.Document, EdgeDocumentConverter.MediaTypeKey) ?? EdgeDocumentConverter.DefaultMediaType,
                 contentHash,
                 createdUtc);
+            if (metadata[i] is { } selected)
+            {
+                ingested = ingested with { Metadata = selected };
+            }
 
             state.NextOrdinal++;
             state.WrittenKeys.Add(key);
@@ -234,6 +315,47 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
 
             return new HashSet<string>(keys, StringComparer.Ordinal);
         }
+    }
+
+    /// <summary>Plain SQL in its own transaction, around no collection call (spec 9.5).</summary>
+    private Task<int> ApplyAccessAsync(
+        string documentId, Dictionary<string, object?> values, CancellationToken cancellationToken)
+    {
+        // Field names are validated identifiers; the values are bound, and an access value is never null.
+        var assignments = new List<string>();
+        var parameters = new List<SqliteParameter> { new("$s", _sourceId), new("$d", documentId) };
+        foreach (var field in MetadataFields)
+        {
+            if (field.Kind == IngestionMetadataKind.Access)
+            {
+                var name = "$m" + assignments.Count.ToString(CultureInfo.InvariantCulture);
+                assignments.Add($"\"{field.Name}\"={name}");
+                parameters.Add(new SqliteParameter(name, values[field.Name]));
+            }
+        }
+
+        if (assignments.Count == 0)
+        {
+            return Task.FromResult(0);
+        }
+
+        return _database.ExecuteInTransactionAsync(
+            async (connection, transaction, ct) =>
+            {
+                var command = connection.CreateCommand();
+                await using (command.ConfigureAwait(false))
+                {
+                    command.Transaction = transaction;
+                    command.CommandText =
+                        $"""
+                         UPDATE "{_dataTable}" SET {string.Join(",", assignments)}
+                         WHERE "{IngestionColumns.SourceId}" = $s AND "{IngestionColumns.DocumentId}" = $d
+                         """;
+                    command.Parameters.AddRange(parameters);
+                    return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                }
+            },
+            cancellationToken);
     }
 
     private static string EmbedTextOf(IngestionChunk<string> chunk) =>
@@ -266,6 +388,12 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
         public List<IngestionChunk<string>> Pending { get; } = [];
 
         public Dictionary<ContentHash, int> DuplicateOrdinals { get; } = [];
+
+        /// <summary>The first chunk's selection, which every later chunk's access values must equal.</summary>
+        public Dictionary<string, object?>? Access { get; set; }
+
+        /// <summary>True once the stored chunks carry <see cref="Access"/>.</summary>
+        public bool AccessApplied { get; set; }
 
         public int NextOrdinal { get; set; }
     }

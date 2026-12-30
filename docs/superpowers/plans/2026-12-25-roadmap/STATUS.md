@@ -2,6 +2,48 @@
 
 Phase 4 feasibility review · [Plan 10](10-background-transfers.md) section 1. Foreground measurements complete on the Pixel and Mac mini simulator. OS adapters and Plan 11 expansion stay deferred. Review follow-up on [Plan 03](03-scoped-retrieval.md) covers identifier isolation.
 
+## Plan 12 Pixel sample walkthrough · 2026-12-30
+
+- Pixel 10 Pro XL, Android 17, arm64. Debug sample built from `feat/selected-metadata` at `d6f9d21` with the Android-only filter (zero errors, `XA0141` on `libmat.so` only) and installed with `-t:Install`. Every step went through the real UI. Nothing was approved by script.
+- **Compatibility dialog.** Android shows "This app isn't 16 KB compatible" at each launch of the debuggable build and again on return from the file picker. It names `libmat.so` as not aligned. OK dismisses it and the app runs. The [sample README](../../../../foundation/samples/Qavren.Edge.Sample/README.md) now says so.
+- **Diagnostics.** SQLite `3.53.4`, sqlite-vec `v0.1.9`, models under `no_backup` and excluded from backup. Health: `user_version` 4, `quick_check` ok, WAL.
+- **Consent.** The dialog listed `all-minilm-l6-v2-int8` (Apache-2.0), 23,257,561 bytes, free space and the 33,554,432-byte margin. Decline left the models folder empty. Approve finished with 384 dimensions in 366.1 ms on XNNPACK. The graph on the phone is 23,026,053 bytes, SHA-256 `4278337fd0ff3c68bfb6291042cad8ab363e1d9fbc43dcb499fe91c871902474`.
+- **Ingest, search, ask.** One Markdown file through the system picker. The second run skipped it: one seen, one skipped, zero embed calls. Search for "water damage" returned five notes across the three lanes plus the ingested chunk at distance 0.6788. All titles and score columns fit at 1080×2404 portrait with the default text size. The extractive answer resolved one citation of one.
+- **Offline restart.** Networking was blocked for the sample's UID only (its ping lost every packet, the shell's did not). A cold relaunch embedded in 412.3 ms without a download prompt.
+- **Not captured.** The first ingest run's result text and the nearest-10 note list.
+- **Untested on a physical device.** TalkBack, larger text sizes, the 1.241 GB chat model and model-generated answers, airplane mode, approving a download while offline, the insufficient-space outcome, and any iPhone (not scheduled).
+- Restored the network setting, uninstalled the sample and removed the test file. Screenshots and logs are in ignored `artifacts/p12/pixel`.
+
+## Plan 03 section 4 · selected metadata · 2026-12-29
+
+- Branch `feat/selected-metadata`, based on #117's head `8f63394`. Opt-in `IngestionOptions.MetadataFields`: up to 16 `string` or `long` columns per collection, each `Access` (read from `DocumentSourceItem.Metadata` only, required) or `Display` (the item's value, otherwise the extractor's). Names are checked against the schema's own columns. Oversized or malformed values are rejected, never truncated.
+- A missing or invalid access value removes the document's chunks and records it failed with the new code 6056. An invalid display value is stored as null.
+- The columns arrive through an explicit, idempotent migration numbered by `MetadataMigrationVersion`. It also adds `metadata_hash` to the document state table. A database from the previous release gains the columns and keeps its vectors. Old rows read back with empty `IngestedChunk.Metadata`.
+- Each run compares a fingerprint of `MetadataPolicyVersion`, the declared fields and the item's values before the timestamp and hash skips. The item's values are written to stored rows before the file is opened, so a new access value holds when extraction or embedding then fails. Unchanged chunks get their full values before any embed. Vector reuse writes the receiving document's values.
+- Filters and citations use what already existed: the host `Filter` expression and the `Title` and `Uri` delegates, now with `IngestedChunk.Metadata`. The DataIngestion writer takes the same field list. `ChunkDiff` and the converter needed no change: the refresh is one document-level `UPDATE`, and the converter already carries `qedge.meta.*`.
+- **Declared limits.** Fields cannot be combined with `AddIndexMigrations`: a generation fingerprints its DDL, and registration refuses the pair. Rows change only when a run reaches their document, so no retrieval-time check hides rows written under an older policy version. There is no per-request metadata scope, no range or `IN` filter and no type beyond `string` and `long`.
+
+### Verification
+
+- Windows x64, SDK 10.0.401, Release, `net10.0`. Ingestion 537 tests, zero failures, 70 skipped for the absent vocabulary and one unselected. Ingestion.Rag 11 of 11, DataIngestion 18 of 18, Core 135 of 135. `dotnet format --verify-no-changes` is clean on the seven touched projects.
+- New cases: metadata-only change with identical bytes, size and timestamp (zero embed calls, neighbour skipped), previous-release database, policy bump, missing, empty and oversized access values, oversized display value, embed failure after an access change, vector reuse, registration refusals, the retriever filter and citation title, and the DataIngestion writer.
+- Not run: device lanes, the trimmed and Native AOT smoke tests, DocFX and pack assertions. CI covers them on the pull request.
+
+### Review round · 2026-12-30
+
+Two read-only reviews of `2b96c0d`, both by OpenAI models (GPT-6.3 Astra on the runner, GPT-6 Luna on the schema and the bridge). The two Gemini reviews did not start: the OpenCode Google key was rejected. Thirteen findings, each checked against the code before it was changed. A third review covered [#118](https://github.com/qavren-oss/qavren-edge/pull/118): its one finding, a package-id prefix match in the Android guard, is fixed there in `fc96a02`.
+
+- **Stopped pass, then a revert.** The early write of the host's values now withdraws the state row's fingerprint in the same transaction (`metadata_hash = NULL`), and so does the full write after extraction. A row left by an earlier finished pass no longer vouches for chunks a stopped pass rewrote.
+- **Chunks with no row.** The early write keys on what is in the table. Chunks a suspended run left take the host's values too.
+- **Order.** The access check runs before extractor selection, so a `CanExtract` that throws cannot leave an old value standing. The host's values are read once per document.
+- **Invalid access value.** The chunks and the state row go in one transaction.
+- **Failure rows** carry the fingerprint. A document that failed for good is skipped again while its bytes and values stand.
+- **Schema.** Each run checks that every declared column exists under its declared type and that each index belongs to this table (6011). An undefined `IngestionMetadataKind` is refused at registration.
+- **DataIngestion writer.** An access value is the document's: chunks that disagree fail with 6056, and stored chunks take the new value before the embed.
+- **Prune.** It now also removes chunks with no state row under a source id the source no longer yields. This was wrong on `main` before this branch. It also removes `EdgeVectorStoreMediWriter` chunks written under that id, which the README now says.
+- **Verification.** Windows x64, SDK 10.0.401, Release, `net10.0`. Ingestion 543 tests, zero failures, 70 skipped for the absent vocabulary and models, one unselected. DataIngestion 18 of 18, Ingestion.Rag 11 of 11. `dotnet format --verify-no-changes` is clean on the four touched projects. New cases: a stopped pass followed by a revert, chunks with no row, a terminal failure skipped, a type change, a foreign index name, an undefined kind, a withdrawn display value, orphan prune, and the writer's failed embed and mixed access values. Not run: Core (unchanged), device lanes, trim and AOT smoke tests.
+- **Still open.** A collection with no declared field has no dirty marker: new bytes written in part, then a revert to the old bytes, are skipped by the hash gate. A general marker is a follow-up. No test covers a throwing `CanExtract`. The new cases were not run against the old code to watch them fail. A second vendor has not reviewed the change.
+
 ## Cross-session review · 2026-12-29
 
 - Reviewed `feat/scoped-retrieval` at `4fd227d`, initially clean and even with origin. The tree at `1b2c6ce` matches the squash on `origin/main` (`fd42db7`). The separate OCR and dependency worktrees are clean. Neither is part of this branch. The dependency branch conflicts with main in `.github/dependabot.yml` and `Directory.Packages.props`.
@@ -318,7 +360,7 @@ The shared mapping captures extra query settings (40 B/op on both ordinary hybri
 - Built `Qavren.Edge.Sample` for `net10.0-android` (`0` errors, only upstream `XA0141` on `libmat.so`) and `net10.0-windows10.0.19041.0` (`0` warnings, `0` errors).
 - Rehearsed a clean consumer install (`dotnet add package --prerelease` across all 10 top-level packages from `artifacts/packages`) and a two-feed SQLCipher upgrade (`1.0.1` from `nuget.org` → SHA-256-verified backup of `app.db` and 32-byte `app.key` → candidate `1.0.2-alpha.0.9` from `artifacts/packages` with strict `<packageSourceMapping>`): verified `notes` (v1) search continuity, `6009` refusal with unchanged state on legacy `chunks` (v10/11), explicit `chunks_v2` rebuild (v12/13, `user_version=13`), and clean `1.0.1` rollback restore from the retained backup (including `4001` wrong-key rejection).
 - Reruns of `Qavren.Edge.Core.Tests` (`134/134`) and `Qavren.Edge.Ingestion.Tests` (`443` total, `64` skipped, `0` failed) passed.
-- **Open release checks.** See the Apple checks above for simulator and Mac Catalyst coverage. See the Windows sample follow-up for desktop results. Physical Android and iOS checks remain open before tagging a release.
+- **Open release checks.** See the Apple checks above for simulator and Mac Catalyst coverage. See the Windows sample follow-up for desktop results. The [Pixel walkthrough](#plan-12-pixel-sample-walkthrough--2026-12-30) covers physical Android and lists what it left untested. No iPhone check is scheduled.
 
 ## Plan 02A — index compatibility and checkpoint safety
 
@@ -371,10 +413,10 @@ Windows x64, private SDK 10.0.401 under ignored `artifacts/sdk401`. Use a local 
 
 ## Remaining and risks
 
-- Pixel 10 Pro XL tested. Only Mac mini simulators are available for iOS. The stock Xcode 26.2 Intel lane remains unverified. LLVM-enabled iOS Release passed on the Apple Silicon simulator with Xcode 27.3. The Mac mini simulator covers approval and restart with networking enabled. Physical sample UI consent, offline app restart, accessibility, layout and full-sized model inference remain open. The Pixel transfer study used scripted approvals. The GenAI 0.15.2 libmat.so dependency triggered XA0141 for 4 KB page alignment.
+- Pixel 10 Pro XL tested. Only Mac mini simulators are available for iOS. The stock Xcode 26.2 Intel lane remains unverified. LLVM-enabled iOS Release passed on the Apple Silicon simulator with Xcode 27.3. The Mac mini simulator covers approval and restart with networking enabled. The [Pixel sample walkthrough](#plan-12-pixel-sample-walkthrough--2026-12-30) covers UI consent, an app-scoped offline restart and layout at the default text size. TalkBack, larger text and full-sized model inference on a phone remain untested. The Pixel transfer study used scripted approvals. The GenAI 0.15.2 libmat.so dependency triggered XA0141 for 4 KB page alignment.
 - Trimmed Apple consumers are covered by one simulator link under `MtouchLink=SdkOnly`. `MtouchLink=Full`, a launched trimmed app and a physical device are unmeasured, and no CI lane links a non-MAUI Apple consumer. The two upstream `IL2104` warnings remain.
 - Android apps that take ONNX Runtime through these packages can get the same glibc libraries when built on an affected host. The drop target lives only in the device test head. Nothing ships it to consumers, and the sample and Tier 0 smoke heads do not have it.
-- Plan 03 section 4 and the metadata-only acceptance case remain a separate follow-up requiring a migration. No arbitrary metadata fields are supported.
+- Selected metadata cannot be combined with managed index generations, and rows written under an older policy version stay searchable until a run reaches their document. See [Plan 03 section 4](#plan-03-section-4--selected-metadata--2026-12-29).
 - No new document recipe fields in 02B. Preserved `IngestionRecipe.CurrentSchemaVersion` and the existing frozen hashes. The physical generation registry has its own explicit application-assigned migration.
 - Plan 09 keeps 768 because the current tokenizer fails reference parity. iOS evidence is simulator-only. No OS-managed transfer guarantee. Plan 11 failed output and memory criteria on the host. The [single-entry correction](#plan-11-single-entry-fix--2026-12-29) restored the checked rows on Windows. Greedy output can still change with batching. Physical pressure and suspension behavior remain open. Measure KV costs on physical devices before reconsidering capacity. Plan 08 physical coverage is limited to Android plain SQLite.
 
@@ -382,4 +424,4 @@ Windows x64, private SDK 10.0.401 under ignored `artifacts/sdk401`. Use a local 
 
 1. Reproduce the Android native-library conflict in a clean consumer using the packed ONNX packages. Inspect the final APK for glibc dependencies and run the first ORT and GenAI calls. Decide how to protect consumers before shipping. The [device test fix](#device-lane-fixes--2026-12-29) currently covers only that test head.
 2. Squash #116 into `main` once its checks pass. Then confirm `main`'s tree equals `51e6267`'s, merge `main` into this branch keeping this branch's tree, retarget #117 to `main` and squash it. No merge or release action was taken in this review.
-3. Keep [Plan 03](03-scoped-retrieval.md) section 4 for a separate migration. Use the Mac mini simulator for iOS functional verification. Do not schedule physical iPhone checks. Keep device-only claims, OS transfer adapters and extra cache entries deferred. Review the open [Plan 12](12-docs-release.md) checks before any release.
+3. Use the Mac mini simulator for iOS functional verification. Do not schedule physical iPhone checks. Keep device-only claims, OS transfer adapters and extra cache entries deferred. Review the open [Plan 12](12-docs-release.md) checks before any release.

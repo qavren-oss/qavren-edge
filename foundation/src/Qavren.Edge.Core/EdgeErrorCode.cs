@@ -262,6 +262,10 @@ public enum EdgeErrorCode
     /// <remarks>Use a stable, non-blank Unicode <c>sourceId</c>. State rows are keyed on <c>(collection, source_id, document_id)</c>.</remarks>
     IngestionSourceIdInvalid = 6055,
 
+    /// <summary>A document has no valid value for a required selected metadata field of kind <c>Access</c>.</summary>
+    /// <remarks>Supply the field in <c>DocumentSourceItem.Metadata</c>, within its declared type and <c>MaxLength</c>. The document stays out of the index until it has one.</remarks>
+    IngestionMetadataInvalid = 6056,
+
     // 6100-6149 extraction
     /// <summary>No registered <c>IDocumentExtractor</c> claims the document's extension.</summary>
     /// <remarks>Register the matching satellite (<c>AddPdfExtractor()</c>, <c>AddDocxExtractor()</c>), or register a custom <c>IDocumentExtractor</c> for the extension.</remarks>

@@ -14,8 +14,10 @@ namespace Qavren.Edge.Ingestion.Internal;
 /// <param name="ExtractorId">The extractor that produced it.</param>
 /// <param name="MediaType">Its media type.</param>
 /// <param name="CreatedUtc">The run's clock, so one run stamps one value.</param>
+/// <param name="Metadata">The document's selected metadata, or null when the collection declares none.</param>
 internal sealed record DocumentFacts(
-    string SourceId, string DocumentId, string ExtractorId, string MediaType, DateTimeOffset CreatedUtc);
+    string SourceId, string DocumentId, string ExtractorId, string MediaType, DateTimeOffset CreatedUtc,
+    IReadOnlyDictionary<string, object?>? Metadata = null);
 
 /// <summary>What one write window cost.</summary>
 /// <param name="EmbedCalls">
@@ -463,7 +465,51 @@ internal sealed class ChunkWriter(
             chunk.ContentHash,
             facts.CreatedUtc);
 
+        // The receiving document's metadata, also when the vector came from a donor.
+        if (facts.Metadata is { } metadata)
+        {
+            ingested = ingested with { Metadata = metadata };
+        }
+
         return new Dictionary<string, object?>(ingested.ToRecord(embedding), StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Writes selected metadata onto every stored chunk of one document, touching no vector. An
+    /// unchanged chunk gets its new filter and display values here, and it runs before any embed
+    /// so an access restriction lands whether or not the rest of the document succeeds. The
+    /// transaction is the CALLER's: the runner withdraws the state row's fingerprint in the same
+    /// one, so the rows and the fingerprint that vouches for them cannot part.
+    /// </summary>
+    public async Task SetMetadataAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string sourceId,
+        string documentId,
+        IReadOnlyDictionary<string, object?> values,
+        CancellationToken cancellationToken)
+    {
+        if (values.Count == 0)
+        {
+            return;
+        }
+
+        // Field names are validated identifiers; the values are bound.
+        var assignments = new List<string>(values.Count);
+        var parameters = new List<SqliteParameter> { new("$s", sourceId), new("$d", documentId) };
+        foreach (var (column, value) in values)
+        {
+            var name = "$m" + assignments.Count.ToString(CultureInfo.InvariantCulture);
+            assignments.Add($"\"{column}\"={name}");
+            parameters.Add(new SqliteParameter(name, value ?? DBNull.Value));
+        }
+
+        var sql = $"""
+                   UPDATE "{dataTable}" SET {string.Join(",", assignments)}
+                   WHERE "{IngestionColumns.SourceId}" = $s AND "{IngestionColumns.DocumentId}" = $d
+                   """;
+
+        await ExecuteAsync(connection, transaction, sql, parameters, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<(GeneratedEmbeddings<Embedding<float>> Embeddings, int Calls)> GenerateInHalvesAsync(

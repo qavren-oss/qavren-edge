@@ -4,17 +4,18 @@ namespace Qavren.Edge.Core.Tests;
 
 /// <summary>
 /// Guards sub-project 3's additive 6000-6299 block: the range is closed, the set is exactly the
-/// thirty-six codes spec 13.1 declares, and nothing below 6000 was renumbered to make room.
+/// thirty-six codes spec 13.1 declares plus 6056 (selected metadata, roadmap plan 03), and nothing
+/// below 6000 was renumbered to make room.
 /// </summary>
 public class EdgeErrorCodeSp3RangeTests
 {
-    /// <summary>Every code spec 13.1 declares, in declaration order.</summary>
+    /// <summary>Every code spec 13.1 declares, in declaration order, plus 6056.</summary>
     private static readonly int[] Sp3Codes =
     [
         // 6000-6049 configuration and runner
         6001, 6002, 6003, 6004, 6005, 6006, 6007, 6008, 6009, 6010, 6011,
         // 6050-6099 source
-        6051, 6052, 6053, 6054, 6055,
+        6051, 6052, 6053, 6054, 6055, 6056,
         // 6100-6149 extraction
         6101, 6102, 6103, 6104, 6105, 6106, 6107,
         // 6150-6199 chunking
@@ -79,6 +80,7 @@ public class EdgeErrorCodeSp3RangeTests
     [InlineData(EdgeErrorCode.IngestionDocumentUnreadable, 6053)]
     [InlineData(EdgeErrorCode.IngestionDuplicateDocumentId, 6054)]
     [InlineData(EdgeErrorCode.IngestionSourceIdInvalid, 6055)]
+    [InlineData(EdgeErrorCode.IngestionMetadataInvalid, 6056)]
     // 6100-6149 extraction
     [InlineData(EdgeErrorCode.ExtractorNotFound, 6101)]
     [InlineData(EdgeErrorCode.ExtractionFailed, 6102)]
@@ -106,9 +108,9 @@ public class EdgeErrorCodeSp3RangeTests
         => Assert.Equal(expected, (int)code);
 
     [Fact]
-    public void Sp3SetIsExactlyTheThirtySixSpecifiedCodes()
+    public void Sp3SetIsExactlyTheListedCodes()
     {
-        Assert.Equal(36, Sp3Codes.Length);
+        Assert.Equal(37, Sp3Codes.Length);
 
         var declared = DeclaredValues().Where(v => v is >= 6000 and <= 6299).Order().ToArray();
         Assert.Equal(Sp3Codes.Order().ToArray(), declared);

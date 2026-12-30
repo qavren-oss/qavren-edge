@@ -43,5 +43,17 @@ The application receives the stable chunk key, source-qualified `Document`,
 in extracted UTF-16 text. Repeated CSV header context is excluded from
 the source range. Citation marker positions still index the answer. No raw row or diagnostic path is attached.
 
+Fields declared through `IngestionOptions.MetadataFields` are columns too. Filter
+on one by name and read display values from `IngestedChunk.Metadata`:
+
+```csharp
+o.Filter = row => (string)row["tenant"]! == "acme";
+o.Title = chunk => chunk.Metadata.GetValueOrDefault("title") as string;
+```
+
+A chunk without a value for the filtered field does not match. The filter is
+host policy fixed at registration. See
+[Selected metadata](https://github.com/qavren-oss/qavren-edge/blob/main/ingestion/README.md#selected-metadata).
+
 Search uses hybrid relevance when full text is indexed and keywords are available.
 Otherwise it returns vector distance. Higher relevance and lower distance rank first.
