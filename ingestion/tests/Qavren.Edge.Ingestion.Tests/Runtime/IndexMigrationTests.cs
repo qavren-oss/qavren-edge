@@ -1,5 +1,10 @@
 using System.Text;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
+using Qavren.Edge.Embeddings.Onnx;
+using Qavren.Edge.Hosting;
+using Qavren.Edge.Ingestion.Onnx;
+using Qavren.Edge.Onnx;
 using Qavren.Edge.Sqlite;
 using Qavren.Edge.VectorData;
 using Xunit;
@@ -131,6 +136,52 @@ public sealed class IndexMigrationTests
         var rollback = await Assert.ThrowsAsync<EdgeIngestionException>(() =>
             index.RollbackAsync(published.Id, cancellationToken: Token));
         Assert.Equal(EdgeErrorCode.IngestionRecipeChanged, rollback.Code);
+    }
+
+    /// <summary>
+    /// A database written with the <c>wordpiece:</c> tokenizer and the MiniLM revision that
+    /// <c>AddOnnxIngestion</c> derived as <c>onnx-v1</c>, opened by the current bridge. Previews
+    /// stored that identity; 1.0.x stored none.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_current_onnx_bridge_refuses_a_collection_of_the_old_tokenization(bool released)
+    {
+        using var old = await IngestionTestHost.StartAsync(
+            o => o.Model = ChunkModelProfile.MiniLmL6V2Int8 with
+            {
+                EmbeddingRevision = "a5639977600dcc0b09452b05c5b98333273db75394612b7be18594eff7081aea",
+            },
+            configure: edge => edge.AddIndexMigrations(3).Services
+                .AddSingleton<IChunkTokenizer>(new FakeChunkTokenizer(id: "wordpiece:256:uncased")));
+        await old.Pipeline.RunAsync(Source(), cancellationToken: Token);
+        if (released)
+        {
+            using var db = await old.Database.OpenConnectionAsync(Token);
+            Assert.Equal(1, await db.ExecuteAsync(
+                "DELETE FROM qedge_ingest_meta WHERE key='active_embedding:chunks'", cancellationToken: Token));
+        }
+
+        using var generator = new Integration.PresetPublishingGenerator(EmbeddingPresets.MiniLmL6V2Int8);
+        using var next = IngestionTestHost.Build(
+            edge =>
+            {
+                edge.AddOnnx();
+                edge.Services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(generator);
+                edge.Services.AddSingleton<IEmbeddingGenerator>(generator);
+                edge.AddVectorStore().AddIngestion(1).AddOnnxIngestion().AddIndexMigrations(3);
+            },
+            root: old.Services.GetRequiredService<IEdgePaths>().Data);
+        await next.GetRequiredService<IEdgeHost>().EnsureStartedAsync(Token);
+
+        var search = await Assert.ThrowsAsync<EdgeIngestionException>(() =>
+            next.GetRequiredService<IngestionIndex>().OpenAsync(cancellationToken: Token));
+        var run = await Assert.ThrowsAsync<EdgeIngestionException>(() =>
+            next.GetRequiredService<IIngestionPipeline>().RunAsync(Source(), cancellationToken: Token));
+        Assert.Equal(EdgeErrorCode.IngestionRecipeChanged, search.Code);
+        Assert.Equal(EdgeErrorCode.IngestionRecipeChanged, run.Code);
+        Assert.Equal(0, generator.Inner.CallCount);
     }
 
     [Fact]
