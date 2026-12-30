@@ -163,6 +163,8 @@ internal sealed partial class BertTextNormalizer : Normalizer
                 output.Append((char)(0x11A7 + (syllable % 28)));
             }
         }
+        // shortcut: no canonical reordering of the 27 combining marks that are kept (such as U+1D165),
+        // upgrade when a vocabulary contains one. No shipped one does, so the word is [UNK] either way.
         else if (Decompositions.TryGetValue(rune, out var decomposed))
         {
             foreach (var part in decomposed.EnumerateRunes())

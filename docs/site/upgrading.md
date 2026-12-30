@@ -139,15 +139,17 @@ produce the ids of the Hugging Face tokenizer at each preset's pinned revision.
   embeddings without `AddOnnxIngestion` must change its own value. If it does
   not, chunks whose text is unchanged keep their old vectors and no error is
   raised. With `AddOnnxIngestion`, a hand-copied older value raises `6005`.
-- **Chunk boundaries move.** The same text costs more tokens, measured at 9.7%
-  for this repository's Markdown and 6.6% for its C# source, so a document can
-  produce more chunks. The WordPiece tokenizer id in the recipe changed from
+- **Chunk boundaries move.** Token counts change in both directions. In total
+  they rose by 9.7% over this repository's Markdown and by 6.6% over its C#
+  source, so a document can produce more chunks. The WordPiece tokenizer id in the recipe changed from
   `wordpiece:` to `wordpiece-v2:`.
 - `IEdgeTokenizer.IndexByTokenCount` now returns an index into the text you
   passed, as documented. It used to return one into the normalized copy.
 - Text over the sequence limit is still cut at a word, where the reference cuts
   inside one. Characters added to Unicode after the reference's own tables can
-  also differ.
+  also differ. So can a vocabulary of your own that contains combining marks
+  which are not stripped, such as musical stems, because their order is kept as
+  written. No shipped vocabulary contains one.
 
 ## Optional staged migration
 
