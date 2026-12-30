@@ -177,12 +177,7 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                 }
                 catch (EdgeIngestionException)
                 {
-                    var indexed = state.StoredKeys.Union(state.WrittenKeys).Cast<object>().ToList();
-                    if (indexed.Count != 0)
-                    {
-                        await _collection.DeleteAsync(indexed, cancellationToken).ConfigureAwait(false);
-                    }
-
+                    await DeleteDocumentAsync(state.DocumentId).ConfigureAwait(false);
                     throw;
                 }
 
@@ -377,6 +372,26 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
             return new HashSet<string>(keys, StringComparer.Ordinal);
         }
     }
+
+    private Task<int> DeleteDocumentAsync(string documentId) =>
+        _database.ExecuteInTransactionAsync(
+            async (connection, transaction, ct) =>
+            {
+                var command = connection.CreateCommand();
+                await using (command.ConfigureAwait(false))
+                {
+                    command.Transaction = transaction;
+                    command.CommandText =
+                        $"""
+                         DELETE FROM "{_dataTable}"
+                         WHERE "{IngestionColumns.SourceId}" = $s AND "{IngestionColumns.DocumentId}" = $d
+                         """;
+                    command.Parameters.Add(new SqliteParameter("$s", _sourceId));
+                    command.Parameters.Add(new SqliteParameter("$d", documentId));
+                    return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                }
+            },
+            CancellationToken.None);
 
     /// <summary>Plain SQL in its own transaction, around no collection call (spec 9.5).</summary>
     private Task<int> ApplyAccessAsync(

@@ -352,6 +352,75 @@ public sealed class ConformanceTests
         Assert.Null(await ReadTenantAsync(host.Database));
     }
 
+    [Fact]
+    public async Task Invalid_access_removes_the_document_even_if_cancellation_starts_during_validation()
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        await writer.WriteAsync(new[] { TenantChunk("doc", "red"), TenantChunk("other", "blue") }.ToAsyncEnumerable(), Token);
+        using var otherWriter = new EdgeVectorStoreMediWriter(collection, host.Generator, "other-source") { MetadataFields = fields };
+        await otherWriter.WriteAsync(new[] { TenantChunk("doc", "blue") }.ToAsyncEnumerable(), Token);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var invalid = TenantChunk("doc", null);
+        invalid.Metadata["tenant"] = new CancelOnString(stop);
+
+        var error = await Assert.ThrowsAsync<EdgeIngestionException>(() =>
+            writer.WriteAsync(new[] { invalid }.ToAsyncEnumerable(), stop.Token));
+        Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, error.Code);
+        Assert.Equal("other-source", Assert.Single(await ReadRowsAsync(host.Database, "doc")).SourceId);
+        Assert.Single(await ReadRowsAsync(host.Database, "other"));
+    }
+
+    [Fact]
+    public async Task Invalid_access_removes_a_document_larger_than_sqlites_parameter_limit()
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        await writer.WriteAsync(new[] { TenantChunk("doc", "red"), TenantChunk("other", "blue") }.ToAsyncEnumerable(), Token);
+
+        var connection = await host.Database.OpenConnectionAsync(Token);
+        await using (connection.ConfigureAwait(false))
+        {
+            var option = await connection.ScalarAsync<string>(
+                "SELECT compile_options FROM pragma_compile_options() WHERE compile_options LIKE 'MAX_VARIABLE_NUMBER=%'",
+                cancellationToken: Token);
+            var limit = option is null ? 32766 : int.Parse(option["MAX_VARIABLE_NUMBER=".Length..], System.Globalization.CultureInfo.InvariantCulture);
+            var columns = await connection.QueryAsync(
+                "SELECT name FROM pragma_table_info('chunks') WHERE name NOT IN ('_rowid', 'key')",
+                reader => reader.GetString(0),
+                cancellationToken: Token);
+            var names = string.Join(", ", columns.Select(c => "\"" + c.Replace("\"", "\"\"", StringComparison.Ordinal) + "\""));
+            await connection.ExecuteAsync(
+                $"""
+                 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < $count)
+                 INSERT INTO chunks ("key", {names})
+                 SELECT 'bulk-' || i, {names} FROM n CROSS JOIN chunks
+                 WHERE source_id = 'medi' AND document_id = 'doc' AND "key" NOT LIKE 'bulk-%'
+                 """,
+                [new SqliteParameter("$count", limit)],
+                Token);
+        }
+
+        var error = await Assert.ThrowsAsync<EdgeIngestionException>(() =>
+            writer.WriteAsync(new[] { TenantChunk("doc", null) }.ToAsyncEnumerable(), Token));
+        Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, error.Code);
+        Assert.Empty(await ReadRowsAsync(host.Database, "doc"));
+        Assert.Single(await ReadRowsAsync(host.Database, "other"));
+    }
+
+    private sealed class CancelOnString(CancellationTokenSource source)
+    {
+        public override string ToString()
+        {
+            source.Cancel();
+            return string.Empty;
+        }
+    }
+
     private static Task<MediTestHost> StartMetadataHostAsync(IReadOnlyList<IngestionMetadataField> fields) =>
         MediTestHost.StartAsync(o =>
         {

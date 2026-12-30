@@ -35,7 +35,8 @@ cannot detect a kind mismatch: the host must ensure both declarations agree.
 Each value is read from the chunk's own metadata under the field's name. A
 display field falls back to the document's `qedge.meta.<name>` fact. A chunk
 without a valid access value fails the write with 6056 before any embedding, and
-the document's stored chunks are deleted. An access value belongs to the
+the document's stored chunks are deleted in a transaction even if cancellation
+is requested during revocation. An access value belongs to the
 document: two chunks of one document with different values fail the same way.
 Each chunk's selected values are captured when it is received. Chunks an earlier
 write stored take the first access value immediately, before the producer
