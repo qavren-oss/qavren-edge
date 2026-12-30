@@ -14,10 +14,11 @@ namespace Qavren.Edge.Ingestion.Onnx;
 /// <remarks>
 /// <para>
 /// <see cref="IndexByTokenCount"/> does <b>not</b> forward to
-/// <see cref="IEdgeTokenizer.IndexByTokenCount"/>. That member forwards
-/// <c>Tokenizer.GetIndexByTokenCount</c> with normalisation left on and discards the normalised
-/// string, so its index is into a copy SP2 does not need and SP3 cannot use - the exact bug spec
-/// 8.1's offset contract exists to prevent. The index is derived here from
+/// <see cref="IEdgeTokenizer.IndexByTokenCount"/>. That member of the built-in tokenizer returns an
+/// index into the text as passed since <c>wordpiece-v2</c>, but it can fall inside a grapheme
+/// cluster, it is not always the cut <c>MlChunkTokenizer</c> makes, it needs the rest of the block
+/// copied for every window, and a host's own <see cref="IEdgeTokenizer"/> may still index its
+/// normalised copy. The index is derived here from
 /// <see cref="CountTokens"/> through <c>Internal.TokenIndexSearch</c>, the ONE implementation both
 /// tokenizers share (plan adjustment 1, ADR 0013), reached through the core's
 /// <c>InternalsVisibleTo</c> grant (plan adjustment 24).
