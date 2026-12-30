@@ -22,6 +22,26 @@ public sealed class PreFilterTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task Sql_restricts_each_candidate_set_before_its_limit()
+    {
+        using var host = await VectorTestHost.StartAsync();
+        var collection = Collection(host, new DeterministicEmbeddingGenerator(Dimensions));
+        var schema = Assert.IsType<EdgeVectorSchema>(collection.GetService(typeof(EdgeVectorSchema)));
+        var knn = schema.BuildKnnSql(true, false, false);
+        var hybrid = schema.BuildHybridRrfSql(true, false);
+        var lanes = hybrid.Split("fts AS (", StringSplitOptions.None);
+        Assert.Equal(2, lanes.Length);
+        Assert.Contains("v.rowid IN (SELECT", knn, StringComparison.Ordinal);
+        Assert.Contains(EdgeVectorSchema.FilterPlaceholder, knn, StringComparison.Ordinal);
+        Assert.Contains("v.rowid IN (SELECT", lanes[0], StringComparison.Ordinal);
+        Assert.Contains(EdgeVectorSchema.FilterPlaceholder, lanes[0], StringComparison.Ordinal);
+        var keyword = lanes[1].Split("LIMIT $cand", StringSplitOptions.None);
+        Assert.Equal(2, keyword.Length);
+        Assert.Contains("+f.rowid IN (SELECT", keyword[0], StringComparison.Ordinal);
+        Assert.Contains(EdgeVectorSchema.FilterPlaceholder, keyword[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task AFilterMatching12RowsIn500ReturnsTheTenNearestMatchingRows()
     {
         var generator = new DeterministicEmbeddingGenerator(Dimensions);

@@ -58,6 +58,11 @@ public sealed class DocxTextExtractor : IDocumentExtractor
     public int Version => 2;
 
     /// <inheritdoc/>
+    public string? RecipeSettings => _options.ExcludeHeadersAndFooters && _options.IncludeTextBoxes
+        && _options.IncludeNotes && _options.IncludeTables ? null
+        : $"headers={!_options.ExcludeHeadersAndFooters},boxes={_options.IncludeTextBoxes},notes={_options.IncludeNotes},tables={_options.IncludeTables}";
+
+    /// <inheritdoc/>
     public IReadOnlyList<string> Extensions => ExtensionList;
 
     /// <inheritdoc/>

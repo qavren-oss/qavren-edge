@@ -15,6 +15,15 @@ namespace Qavren.Edge.Ingestion;
 /// </remarks>
 public sealed class IngestionOptions
 {
+    internal IngestionOptions ForGeneration(string physical, ChunkModelProfile model)
+    {
+        var options = (IngestionOptions)MemberwiseClone();
+        options.CollectionName = physical;
+        options.Model = model;
+        options.Dimensions = model.Dimensions;
+        return options;
+    }
+
     /// <summary>
     /// Supplies BOTH the collection's dimensions and the chunk budget. Never an ONNX type.
     /// </summary>
@@ -65,7 +74,7 @@ public sealed class IngestionOptions
     /// <summary>Extractor-agnostic extraction knobs.</summary>
     public ExtractionOptions Extraction { get; } = new();
 
-    /// <summary>One of <see cref="ChunkerIds"/>. <see cref="ChunkerIds.Auto"/> by default.</summary>
+    /// <summary>A registered ID or one of <see cref="ChunkerIds"/>. <see cref="ChunkerIds.Auto"/> by default.</summary>
     public string ChunkerId { get; set; } = ChunkerIds.Auto;
 
     /// <summary>The source-byte ceiling. 32 MiB; over it is 6052, and the extractor is never reached.</summary>
@@ -94,7 +103,7 @@ public sealed class IngestionOptions
 
     /// <summary>
     /// Repair moved ordinals and offsets in place rather than re-embedding. On. Turning it off
-    /// avoids the FTS5 <c>_au</c> trigger's per-row delete-plus-insert (spec 9.5).
+    /// skips position-only writes. Changed breadcrumbs, pages and block kinds are always repaired.
     /// </summary>
     public bool RepairOrdinals { get; set; } = true;
 
@@ -128,7 +137,7 @@ public sealed class IngestionOptions
     /// <summary>How long <c>Stopping</c> waits for the same checkpoint.</summary>
     public TimeSpan StopGraceBudget { get; set; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>Rows kept in <c>&lt;prefix&gt;_run</c>. Trimmed at the end of every run.</summary>
+    /// <summary>Run history limit. Generated indexes also retain rows referenced by document checkpoints.</summary>
     public int RunHistoryLimit { get; set; } = 20;
 
     /// <summary>

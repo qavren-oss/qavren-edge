@@ -4,15 +4,15 @@
 
 ## 1. Freeze the current contract
 
-- [ ] Extend `chat/tests/Qavren.Edge.Rag.Tests/RagChatClientStreamingTests.cs` and `RagChatClientNonStreamingTests.cs` for retrieval skipped by policy, a swallowed error, no hits, hits outside budget, context with no markers, disabled citations, duplicate markers and a mixed answer such as `A [1], B [9]`.
-- [ ] Capture [current final-update behavior](../../../../chat/src/Qavren.Edge.Rag/RagChatClient.cs), including `AttachSourcesToResponse=false`, `ShortCircuitOnNoContext`, custom formatters, `ExtractiveChatClient` and cancellation during enumeration. Preserve the text, annotation spans, source ordinals and number of updates for legacy callers.
+- [x] Extend `chat/tests/Qavren.Edge.Rag.Tests/RagChatClientStreamingTests.cs` and `RagChatClientNonStreamingTests.cs` for retrieval skipped by policy, a swallowed error, no hits, hits outside budget, context with no markers, disabled citations, duplicate markers and a mixed answer such as `A [1], B [9]`.
+- [x] Capture [current final-update behavior](../../../../chat/src/Qavren.Edge.Rag/RagChatClient.cs), including `AttachSourcesToResponse=false`, `ShortCircuitOnNoContext`, custom formatters, `ExtractiveChatClient` and cancellation during enumeration. Preserve the text, annotation spans, source ordinals and number of updates for legacy callers.
 
 ## 2. Add one per-response evidence value
 
-- [ ] Add a documented immutable `RagEvidence` value and a property key beside `RagCitations.GroundedPropertyKey`. Provide a typed reader for completed responses and final updates. Make publication opt-in initially so source suppression and the existing pass-through path keep their behavior.
-- [ ] Record retrieval outcome, retrieved and included counts, whether context was attached, citation-resolution state, resolved and unresolved marker counts and verification status. Do not include source text, query text, exception messages or identifiers. Missing evidence means unknown. A skipped verifier reports `NotRun`.
-- [ ] Build this value from the turn's local retrieval and annotation results. Avoid reading shared `RagStatistics.Last*` fields. Account for formatting that yields an empty block. Preserve legacy `Grounded` semantics even when the new fields are more precise.
-- [ ] In `RagCitations.Build` count marker occurrences independently of deduplicated annotations. Count only ordinals present in the final included list. Preserve existing handling of invalid and oversized markers. Distinguish disabled parsing from a parsed answer with no markers.
+- [x] Add a documented immutable `RagEvidence` value and a property key beside `RagCitations.GroundedPropertyKey`. Provide a typed reader for completed responses and final updates. Make publication opt-in initially so source suppression and the existing pass-through path keep their behavior.
+- [x] Record retrieval outcome, retrieved and included counts, whether context was attached, citation-resolution state, resolved and unresolved marker counts and verification status. Do not include source text, query text, exception messages or identifiers. Missing evidence means unknown. A skipped verifier reports `NotRun`.
+- [x] Build this value from the turn's local retrieval and annotation results. Avoid reading shared `RagStatistics.Last*` fields. Account for formatting that yields an empty block. Preserve legacy `Grounded` semantics even when the new fields are more precise.
+- [x] In `RagCitations.Build` count marker occurrences independently of deduplicated annotations. Count only ordinals present in the final included list. Preserve existing handling of invalid and oversized markers. Distinguish disabled parsing from a parsed answer with no markers.
 
 | Scenario | Retrieval | Attached | Resolved / unresolved | Verification |
 |---|---|---|---|---|
@@ -26,9 +26,9 @@
 
 ## 3. Publish once and preserve streaming
 
-- [ ] Finalize evidence after the full answer is available. Cover the no-context short circuit, pass-through, empty model response and extractive paths. When evidence is enabled and no final update exists, define a single metadata-only terminal update. Never label a cancelled or failed stream completed.
-- [ ] In aggregation, preserve the same evidence and move annotations to the accumulated text as today. Test markers split across updates, non-BMP characters, two simultaneous turns and an inner client returning conflicting properties. The outer RAG stage owns the final evidence.
-- [ ] Update `AskPage.xaml.cs`, the RAG package README and chat guide to show “Context attached” and “Citations resolved”. Keep sources hidden when publication is disabled. Explicitly document that a valid citation can accompany a false claim.
+- [x] Finalize evidence after the full answer is available. Cover the no-context short circuit, pass-through, empty model response and extractive paths. When evidence is enabled and no final update exists, define a single metadata-only terminal update. Never label a cancelled or failed stream completed.
+- [x] In aggregation, preserve the same evidence and move annotations to the accumulated text as today. Test markers split across updates, non-BMP characters, two simultaneous turns and an inner client returning conflicting properties. The outer RAG stage owns the final evidence.
+- [x] Update `AskPage.xaml.cs`, the RAG package README and chat guide to show “Context attached” and “Citations resolved”. Keep sources hidden when publication is disabled. Explicitly document that a valid citation can accompany a false claim.
 
 ## 4. Optional verification decision
 

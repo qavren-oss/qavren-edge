@@ -65,11 +65,29 @@ public sealed record RagSource
 
     /// <summary>The record the projector was handed, for a consumer that wants the typed row back.</summary>
     public object? Record { get; init; }
+
+    /// <summary>Source-qualified document identity when available.</summary>
+    public ScopedDocument? Document { get; init; }
+
+    /// <summary>Heading path in the original document.</summary>
+    public string? Breadcrumb { get; init; }
+
+    /// <summary>Inclusive UTF-16 start in the extracted document, excluding repeated context.</summary>
+    public int? CharStart { get; init; }
+
+    /// <summary>Exclusive UTF-16 end in the extracted document.</summary>
+    public int? CharEnd { get; init; }
+
+    /// <summary>Page number when supplied by the extractor.</summary>
+    public int? Page { get; init; }
 }
 
 /// <summary>What the middleware asks a retriever for.</summary>
 public sealed class RetrievalRequest
 {
+    /// <summary>Optional per-request selection. An empty selection matches nothing.</summary>
+    public RetrievalScope? Scope { get; init; }
+
     /// <summary>How many sources to return. Default 5.</summary>
     public int Top { get; set; } = 5;
 

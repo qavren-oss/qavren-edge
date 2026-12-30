@@ -11,6 +11,15 @@ namespace Qavren.Edge.Sqlite.Tests;
 public class DatabaseIntegrationTests
 {
     [Fact]
+    public async Task Backup_pins_a_snapshot_while_a_writer_commits()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var host = await EdgeTestHost.StartAsync(cancellationToken: ct);
+        await using var scope = host.ConfigureAwait(false);
+        await BackupFixture.ProveAsync(host.Database, Path.Combine(host.Root, "copy.db"), null, ct);
+    }
+
+    [Fact]
     public async Task NativeProvider_ReportsTheExpectedVersions()
     {
         var host = await EdgeTestHost.StartAsync(cancellationToken: TestContext.Current.CancellationToken);

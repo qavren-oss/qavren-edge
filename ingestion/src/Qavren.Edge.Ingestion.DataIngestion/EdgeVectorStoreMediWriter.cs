@@ -72,6 +72,7 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
         ArgumentNullException.ThrowIfNull(collection);
         ArgumentNullException.ThrowIfNull(generator);
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceId);
+        DocumentIdEncoding.ThrowIfInvalid(sourceId);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(batchSize);
 
         _collection = collection;
@@ -111,6 +112,7 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
         await foreach (var chunk in chunks.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
             var documentId = chunk.Document.Identifier;
+            DocumentIdEncoding.ThrowIfInvalid(documentId);
             if (!documents.TryGetValue(documentId, out var state))
             {
                 state = new DocumentState(

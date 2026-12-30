@@ -84,9 +84,13 @@ internal sealed class IngestionPipeline : IIngestionPipeline
         IngestionSource source, string? collectionName = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(source);
+        IngestionSource.ValidateId(source.Id);
 
         await EnsureStartedAsync(cancellationToken).ConfigureAwait(false);
-        var runner = Build(_registry.Resolve(collectionName));
+        var registration = _registry.Resolve(collectionName);
+        var session = Managed(registration);
+        using var writer = session?.Writer();
+        var runner = Build(session is null ? registration : await session.WritableAsync(cancellationToken).ConfigureAwait(false));
         Enter(nameof(PruneAsync));
         try
         {
@@ -103,9 +107,13 @@ internal sealed class IngestionPipeline : IIngestionPipeline
         string sourceId, string? collectionName = null, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceId);
+        DocumentIdEncoding.ThrowIfInvalid(sourceId);
 
         await EnsureStartedAsync(ct).ConfigureAwait(false);
-        var runner = Build(_registry.Resolve(collectionName));
+        var registration = _registry.Resolve(collectionName);
+        var session = Managed(registration);
+        using var writer = session?.Writer();
+        var runner = Build(session is null ? registration : await session.WritableAsync(ct).ConfigureAwait(false));
         Enter(nameof(RemoveSourceAsync));
         try
         {
@@ -123,9 +131,14 @@ internal sealed class IngestionPipeline : IIngestionPipeline
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceId);
         ArgumentException.ThrowIfNullOrWhiteSpace(documentId);
+        DocumentIdEncoding.ThrowIfInvalid(sourceId);
+        DocumentIdEncoding.ThrowIfInvalid(documentId);
 
         await EnsureStartedAsync(ct).ConfigureAwait(false);
-        var runner = Build(_registry.Resolve(collectionName));
+        var registration = _registry.Resolve(collectionName);
+        var session = Managed(registration);
+        using var writer = session?.Writer();
+        var runner = Build(session is null ? registration : await session.WritableAsync(ct).ConfigureAwait(false));
         Enter(nameof(RemoveDocumentAsync));
         try
         {
@@ -143,6 +156,19 @@ internal sealed class IngestionPipeline : IIngestionPipeline
     {
         var registration = _registry.Resolve(collectionName);
         await EnsureStartedAsync(ct).ConfigureAwait(false);
+        var logicalName = registration.CollectionName;
+        var session = Managed(registration);
+        using var lease = session?.Reader();
+        if (session is not null)
+        {
+            registration = await session.ResolveAsync(await session.ActiveAsync(ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+        }
+
+        if (registration.Profile is not null)
+        {
+            await IngestionValidateStartupTask.PrepareAsync(registration, ct).ConfigureAwait(false);
+        }
+
         var recipe = registration.Recipe;
         var database = Database(registration);
         var state = new IngestionStateStore(database, registration.Options.StateTablePrefix);
@@ -150,12 +176,12 @@ internal sealed class IngestionPipeline : IIngestionPipeline
         var extractors = IngestionServiceResolution.BuildRegistry(_services, registration.Options);
         var counts = await state.CountAsync(
             registration.CollectionName,
-            recipe is null ? [] : RecipeComposition.CurrentHashes(recipe, extractors),
+            recipe is null ? [] : RecipeComposition.CurrentHashes(recipe, extractors, registration),
             ct).ConfigureAwait(false);
         var chunks = await state.ChunkCountAsync(registration.CollectionName, ct).ConfigureAwait(false);
 
         return new IngestionStatus(
-            registration.CollectionName,
+            logicalName,
             recipe?.Hash ?? string.Empty,
             counts.Documents,
             counts.Indexed,
@@ -176,17 +202,32 @@ internal sealed class IngestionPipeline : IIngestionPipeline
         ct.ThrowIfCancellationRequested();
         var registration = _registry.Resolve(null);
         await EnsureStartedAsync(ct).ConfigureAwait(false);
+        var session = Managed(registration);
+        using var lease = session?.Reader();
+        if (session is not null)
+        {
+            registration = await session.ResolveAsync(await session.ActiveAsync(ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+        }
+
         await IngestionValidateStartupTask.PrepareAsync(registration, ct).ConfigureAwait(false);
         return RequireRecipe(registration);
     }
 
-    private async Task<IngestionRunResult> RunCoreAsync(
+    internal async Task<IngestionRunResult> RunCoreAsync(
         IngestionRegistration registration,
         IngestionSource source,
         IngestionRunOptions options,
         CancellationToken cancellationToken)
     {
+        IngestionSource.ValidateId(source.Id);
         await EnsureStartedAsync(cancellationToken).ConfigureAwait(false);
+        var session = Managed(registration);
+        using var writer = session?.Writer();
+        if (session is not null)
+        {
+            registration = await session.WritableAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         if (registration.EnsureModelAsync is { } ensureModel)
         {
             await ensureModel(cancellationToken).ConfigureAwait(false);
@@ -209,7 +250,8 @@ internal sealed class IngestionPipeline : IIngestionPipeline
 
         try
         {
-            return await runner.RunAsync(source, options, runId, cancellationToken).ConfigureAwait(false);
+            var result = await runner.RunAsync(source, options, runId, cancellationToken).ConfigureAwait(false);
+            return session is null ? result : result with { CollectionName = session.Name };
         }
         finally
         {
@@ -284,11 +326,14 @@ internal sealed class IngestionPipeline : IIngestionPipeline
     private ValueTask EnsureStartedAsync(CancellationToken ct) =>
         _services.GetRequiredService<IEdgeHost>().EnsureStartedAsync(ct);
 
-    private IngestionRunner Build(IngestionRegistration registration)
+    private IngestionIndex.Session? Managed(IngestionRegistration registration) =>
+        registration.Managed ? new IngestionIndex.Session(_services, registration) : null;
+
+    internal IngestionRunner Build(IngestionRegistration registration)
     {
         var options = registration.Options;
         var database = Database(registration);
-        var store = Store(options);
+        var store = registration.PhysicalStore ?? Store(options);
         if (store.GetService(typeof(IEdgeDatabase)) is IEdgeDatabase actual && !ReferenceEquals(database, actual))
         {
             throw IngestionStateStore.Incompatible();
@@ -296,7 +341,7 @@ internal sealed class IngestionPipeline : IIngestionPipeline
 
         var collection = store.GetDynamicCollection(options.CollectionName, registration.Definition);
         var schema = (EdgeVectorSchema?)collection.GetService(typeof(EdgeVectorSchema));
-        var generator = RequireGenerator(options);
+        var generator = registration.Profile?.Generator ?? RequireGenerator(options);
         var tokenizer = registration.Tokenizer;
         var throttle = _services.GetService<IIngestionThrottle>() ?? new FixedIngestionThrottle();
         var extractors = IngestionServiceResolution.BuildRegistry(_services, options);

@@ -9,7 +9,7 @@ and nothing else. Codes are grouped by the sub-project and range that
 allocated them; the ranges themselves never overlap and are never reused.
 
 - **1001–4999** — sub-project 1 (foundation): `Qavren.Edge.Core`, `Qavren.Edge.Sqlite`.
-  Only 1001–4001 are allocated so far.
+  Only 1001–4101 are allocated so far.
 - **5000–5299** — sub-project 2 (embeddings + vector store): `Qavren.Edge.Onnx`,
   `Qavren.Edge.Embeddings.Onnx`, `Qavren.Edge.VectorData`.
 - **6000–6299** — sub-project 3 (ingestion): `Qavren.Edge.Ingestion` and its
@@ -19,7 +19,7 @@ allocated them; the ranges themselves never overlap and are never reused.
   `Qavren.Edge.Rag`. Only 7001–7009, 7051–7053, 7101–7108 and
   7201–7204 are allocated so far.
 
-## Sub-project 1 — `Qavren.Edge.Core` / `Qavren.Edge.Sqlite` (1001–4001)
+## Sub-project 1 — `Qavren.Edge.Core` / `Qavren.Edge.Sqlite` (1001–4101)
 
 ## 1001
 
@@ -129,6 +129,15 @@ Meaning: A SQLCipher database refused the key it was opened with.
 
 Remediation: Confirm the key is correct, or that the file being opened is
 actually a SQLCipher database and not a plain SQLite file.
+
+## 4101
+
+**DatabaseBackupFailed**
+
+SQLite backup failed before publication. Check the source journal mode,
+destination key policy, available storage, file collisions and any SQLite
+result code. Retry a busy database after competing work ends. Use a fresh
+destination in a private directory. Keep the source until recovery is tested.
 
 ## Sub-project 2 — `Qavren.Edge.Onnx` (5001–5007): runtime and sessions
 
@@ -693,10 +702,8 @@ empty document's front matter.
 
 **IngestionSourceIdInvalid**
 
-Meaning: An `IngestionSource` factory (`Folder`, `Items`) was given an
-invalid `sourceId`.
-
-Remediation: Supply a non-empty, stable `sourceId` — state rows are keyed on
+An ingestion source supplied a blank or malformed Unicode `sourceId`.
+Use a stable, non-blank Unicode `sourceId`. State rows are keyed on
 `(collection, source_id, document_id)`.
 
 ### Sub-project 3 — `Qavren.Edge.Ingestion` / `.Pdf` / `.OpenXml` (6101–6107): extraction
@@ -811,12 +818,10 @@ token verification.
 
 **ChunkContextTooLong**
 
-Meaning: A chunk's heading-path breadcrumb still exceeds
-`HeadingPathTokenBudget` after left-truncation.
-
-Remediation: Raise `HeadingPathTokenBudget`, shorten the document's heading
-structure, or set `Overflow` to the mode that honours truncation instead of
-throwing.
+A heading, input block or complete CSV record exceeds the configured token budget.
+Shorten the input or raise the appropriate budget within the model ceiling.
+CSV records must fit intact with any repeated header, even with `Split` or
+`Truncate` selected.
 
 ## 6153
 

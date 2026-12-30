@@ -18,6 +18,9 @@ IngestionDocument medi = EdgeDocumentConverter.ToMedi(extracted);
 ExtractedDocument back  = EdgeDocumentConverter.FromMedi(medi);
 ```
 
+Use well-formed Unicode for the writer's source ID and each document identifier.
+The writer rejects unpaired surrogates before looking up the affected document.
+
 When writing to a DI-managed ingestion collection, pass its registered document
 generator to `EdgeVectorStoreMediWriter`. The writer checks the embedding space
 before it generates vectors. External generators require a stable
@@ -27,3 +30,8 @@ Why a shim rather than a dependency on MEDI's implementation package is ADR 0011
 
 Sub-project README: [ingestion/README.md](https://github.com/qavren-oss/qavren-edge/blob/main/ingestion/README.md).
 MIT licensed. https://github.com/qavren-oss/qavren-edge
+
+For CSV, pass a `CsvExtractor` result through `EdgeDocumentConverter.ToMedi`
+and use `new EdgeChunkerMediAdapter(new CsvRecordChunker(), budget, tokenizer)`.
+The adapter preserves logical records and repeated header context. Source offsets
+refer to the reconstructed text from `FromMedi`, excluding the repeated header.

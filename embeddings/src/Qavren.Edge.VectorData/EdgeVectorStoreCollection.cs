@@ -459,11 +459,41 @@ public class EdgeVectorStoreCollection<TKey, TRecord>
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
         where TInput : notnull
     {
-        var results = await HybridSearchCoreAsync(searchValue, keywords, top, options, cancellationToken)
+        var results = await HybridSearchCoreAsync(searchValue, keywords, top, options, null, cancellationToken)
             .ConfigureAwait(false);
         foreach (var result in results)
         {
             yield return result;
+        }
+    }
+
+    /// <summary>
+    /// Runs the same search as <see cref="HybridSearchAsync{TInput}"/> and explains the fused score.
+    /// Tied candidates have no guaranteed relative order. Returned ranks are those used by this query.
+    /// </summary>
+    /// <typeparam name="TInput">The search input type.</typeparam>
+    /// <param name="searchValue">The query vector or text to embed.</param>
+    /// <param name="keywords">Keyword terms. An empty selection uses vector ranks alone.</param>
+    /// <param name="top">Maximum results to return.</param>
+    /// <param name="options">The same filters, paging, threshold and weights as ordinary hybrid search.</param>
+    /// <param name="cancellationToken">Cancels the search or enumeration.</param>
+    /// <returns>Explained results in descending fused score order.</returns>
+    public async IAsyncEnumerable<ExplainedHybridSearchResult<TRecord>> HybridSearchWithExplanationAsync<TInput>(
+        TInput searchValue,
+        ICollection<string> keywords,
+        int top,
+        MEVD.HybridSearchOptions<TRecord>? options = default,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+        where TInput : notnull
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var explained = new List<ExplainedHybridSearchResult<TRecord>>();
+        await HybridSearchCoreAsync(searchValue, keywords, top, options, explained, cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var hit in explained)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return hit;
         }
     }
 
@@ -924,6 +954,7 @@ public class EdgeVectorStoreCollection<TKey, TRecord>
         ICollection<string> keywords,
         int top,
         MEVD.HybridSearchOptions<TRecord>? options,
+        List<ExplainedHybridSearchResult<TRecord>>? explained,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(keywords);
@@ -958,7 +989,7 @@ public class EdgeVectorStoreCollection<TKey, TRecord>
             // RRF score - higher is better - so the polarity of this member never depends on which
             // keywords a caller happened to pass.
             return await DegenerateToKnnAsync(
-                searchValue, top, skip, rrfK, weightVector, options, cancellationToken).ConfigureAwait(false);
+                searchValue, top, skip, rrfK, weightVector, weightKeyword, options, explained, cancellationToken).ConfigureAwait(false);
         }
 
         var includeVectors = options?.IncludeVectors ?? false;
@@ -972,7 +1003,7 @@ public class EdgeVectorStoreCollection<TKey, TRecord>
         var query = await ResolveSearchVectorAsync(searchValue, cancellationToken).ConfigureAwait(false);
         var translation = options?.Filter is { } filter ? new EdgeFilterTranslator().Translate(filter, Model) : null;
 
-        var sql = Schema.BuildHybridRrfSql(translation is not null, includeVectors);
+        var sql = Schema.BuildHybridRrfSql(translation is not null, includeVectors, includeRanks: explained is not null);
         if (translation is not null)
         {
             sql = sql.Replace(EdgeVectorSchema.FilterPlaceholder, translation.Sql, StringComparison.Ordinal);
@@ -1014,12 +1045,24 @@ public class EdgeVectorStoreCollection<TKey, TRecord>
             sql,
             parameters,
             EdgeVectorStoreOperations.HybridSearch,
-            reader => new MEVD.VectorSearchResult<TRecord>(
-                MaterialiseRecord(reader, 1, vectorOrdinal),
-                reader.GetDouble(scoreOrdinal)),
+            reader =>
+            {
+                var result = new MEVD.VectorSearchResult<TRecord>(
+                    MaterialiseRecord(reader, 1, vectorOrdinal), reader.GetDouble(scoreOrdinal));
+                if (explained is not null)
+                {
+                    var rankOrdinal = includeVectors ? vectorOrdinal + 1 : scoreOrdinal + 3;
+                    explained.Add(new(result,
+                        ReadLane(reader, rankOrdinal, scoreOrdinal + 1, weightVector, rrfK),
+                        ReadLane(reader, rankOrdinal + 1, scoreOrdinal + 2, weightKeyword, rrfK),
+                        rrfK, candidates));
+                }
+
+                return result;
+            },
             cancellationToken).ConfigureAwait(false);
 
-        var results = ApplyHybridThreshold(rows, options?.ScoreThreshold);
+        var results = ApplyHybridThreshold(rows, options?.ScoreThreshold, explained);
 
         if (Logger is { } logger)
         {
@@ -1029,13 +1072,29 @@ public class EdgeVectorStoreCollection<TKey, TRecord>
         return results;
     }
 
+    private static HybridSearchLane ReadLane(
+        SqliteDataReader reader, int rankOrdinal, int rawOrdinal, double weight, int k)
+    {
+        if (reader.IsDBNull(rankOrdinal))
+        {
+            return new(null, null, weight, 0);
+        }
+
+        var rank = reader.GetInt32(rankOrdinal);
+        // SQLite turns division by zero into NULL, which the RRF query coalesces to zero.
+        var denominator = (long)k + rank;
+        return new(rank, reader.GetDouble(rawOrdinal), weight, denominator == 0 ? 0 : weight * (1d / denominator));
+    }
+
     private async Task<IReadOnlyList<MEVD.VectorSearchResult<TRecord>>> DegenerateToKnnAsync<TInput>(
         TInput searchValue,
         int top,
         int skip,
         int rrfK,
         double weightVector,
+        double weightKeyword,
         MEVD.HybridSearchOptions<TRecord>? options,
+        List<ExplainedHybridSearchResult<TRecord>>? explained,
         CancellationToken cancellationToken)
     {
         var vectorOptions = new MEVD.VectorSearchOptions<TRecord>
@@ -1053,15 +1112,33 @@ public class EdgeVectorStoreCollection<TKey, TRecord>
             .Select((r, i) => new MEVD.VectorSearchResult<TRecord>(r.Record, weightVector / (rrfK + skip + i + 1)))
             .ToArray();
 
-        return ApplyHybridThreshold(fused, options?.ScoreThreshold);
+        if (explained is not null)
+        {
+            for (var i = 0; i < fused.Length; i++)
+            {
+                explained.Add(new(fused[i],
+                    new(skip + i + 1, knn[i].Score, weightVector, fused[i].Score!.Value),
+                    new(null, null, weightKeyword, 0), rrfK, top + skip));
+            }
+        }
+
+        return ApplyHybridThreshold(fused, options?.ScoreThreshold, explained);
     }
 
     private static IReadOnlyList<MEVD.VectorSearchResult<TRecord>> ApplyHybridThreshold(
         IReadOnlyList<MEVD.VectorSearchResult<TRecord>> rows,
-        double? scoreThreshold) =>
-        scoreThreshold is { } threshold
-            ? [.. rows.Where(r => r.Score is { } score && score >= threshold)]
-            : rows;
+        double? scoreThreshold,
+        List<ExplainedHybridSearchResult<TRecord>>? explained)
+    {
+        if (scoreThreshold is not { } threshold)
+        {
+            return rows;
+        }
+
+        bool Accept(MEVD.VectorSearchResult<TRecord> hit) => hit.Score is { } score && score >= threshold;
+        explained?.RemoveAll(hit => !Accept(hit.Result));
+        return [.. rows.Where(Accept)];
+    }
 
     private async Task<IReadOnlyList<T>> ExecuteSearchAsync<T>(
         string sql,

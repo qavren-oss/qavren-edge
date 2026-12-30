@@ -64,7 +64,8 @@ public static class RagPrompts
     /// which sources the model was actually shown.
     /// </summary>
     internal static string Format(
-        IReadOnlyList<RagSource> sources, RagOptions options, out IReadOnlyList<RagSource> included)
+        IReadOnlyList<RagSource> sources, RagOptions options, out IReadOnlyList<RagSource> included,
+        bool allowEmptyBudget = false)
     {
         ArgumentNullException.ThrowIfNull(sources);
         ArgumentNullException.ThrowIfNull(options);
@@ -96,6 +97,12 @@ public static class RagPrompts
             }
 
             count--;
+        }
+
+        if (allowEmptyBudget)
+        {
+            included = [];
+            return string.Empty;
         }
 
         throw new EdgeRagException(

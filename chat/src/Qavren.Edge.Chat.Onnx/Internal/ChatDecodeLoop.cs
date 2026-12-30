@@ -206,6 +206,12 @@ internal static class ChatDecodeLoop
                     break;
                 }
 
+                // GenAI's CPU search can finish on EOS without appending it. The tail is still the previous token.
+                if (generator.TokenCount() == (ulong)(context.PromptTokens + generated) && generator.IsDone())
+                {
+                    break;
+                }
+
                 generated++;
 
                 var text = context.Stream.Decode(generator.LastToken());

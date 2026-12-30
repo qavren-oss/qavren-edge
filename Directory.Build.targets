@@ -12,7 +12,8 @@
          against it. Only where validation is on: setting the baseline alone makes restore
          download that exact version, and Qavren.Edge.Ingestion.DataIngestion (validation off,
          see its .csproj) has no 1.0.0 - it shipped as 1.0.0-preview. -->
-    <PackageValidationBaselineVersion Condition="'$(EnablePackageValidation)' == 'true'">1.0.0</PackageValidationBaselineVersion>
+    <!-- Ingestion.Rag was introduced after 1.0.0. -->
+    <PackageValidationBaselineVersion Condition="'$(EnablePackageValidation)' == 'true' and '$(PackageId)' != 'Qavren.Edge.Ingestion.Rag'">1.0.0</PackageValidationBaselineVersion>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <IncludeSymbols>true</IncludeSymbols>

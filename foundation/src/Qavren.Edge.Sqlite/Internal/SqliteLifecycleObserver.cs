@@ -9,10 +9,22 @@ public sealed class SqliteLifecycleObserver(IEnumerable<IEdgeDatabase> databases
     /// <inheritdoc />
     public override async Task OnSleepingAsync(CancellationToken cancellationToken)
     {
+        await PauseBackupsAsync(cancellationToken).ConfigureAwait(false);
         foreach (var database in databases)
         {
             await database.CheckpointAsync(cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <inheritdoc />
+    public override Task OnResumedAsync(CancellationToken cancellationToken)
+    {
+        foreach (var database in databases.OfType<EdgeDatabase>())
+        {
+            database.ResumeBackups();
+        }
+
+        return Task.CompletedTask;
     }
 
     /// <inheritdoc />
@@ -27,9 +39,13 @@ public sealed class SqliteLifecycleObserver(IEnumerable<IEdgeDatabase> databases
     }
 
     /// <inheritdoc />
-    public override Task OnStoppingAsync(CancellationToken cancellationToken)
+    public override async Task OnStoppingAsync(CancellationToken cancellationToken)
     {
+        await PauseBackupsAsync(cancellationToken).ConfigureAwait(false);
         SqliteConnection.ClearAllPools();
-        return Task.CompletedTask;
     }
+
+    // Block new copies on every database before waiting on any in-flight reader.
+    private Task PauseBackupsAsync(CancellationToken cancellationToken) =>
+        Task.WhenAll(databases.OfType<EdgeDatabase>().Select(db => db.PauseBackups())).WaitAsync(cancellationToken);
 }

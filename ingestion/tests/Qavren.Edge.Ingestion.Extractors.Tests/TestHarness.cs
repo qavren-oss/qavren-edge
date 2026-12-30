@@ -111,6 +111,12 @@ internal static class RepoSources
 {
     public static string? Locate(string relativeFolder, [CallerFilePath] string callerFilePath = "")
     {
+        // A simulator can see the build host's path but block opening its source tree.
+        if (DeviceFactAttribute.IsDeviceLane)
+        {
+            return null;
+        }
+
         var directory = Path.GetDirectoryName(callerFilePath);
         while (!string.IsNullOrEmpty(directory))
         {

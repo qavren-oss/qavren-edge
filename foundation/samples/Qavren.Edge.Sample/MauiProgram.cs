@@ -7,6 +7,7 @@ using Qavren.Edge.Ingestion;
 using Qavren.Edge.Ingestion.Onnx;
 using Qavren.Edge.Ingestion.OpenXml;
 using Qavren.Edge.Ingestion.Pdf;
+using Qavren.Edge.Ingestion.Rag;
 using Qavren.Edge.Maui;
 using Qavren.Edge.Onnx;
 using Qavren.Edge.Rag;
@@ -46,18 +47,6 @@ public static class MauiProgram
     /// one is a typed <see cref="Note"/> collection; this one is SP3's dynamic chunk schema.
     /// </summary>
     public const string ChunksCollectionName = "sample_chunks";
-
-    /// <summary>
-    /// The chunk collection's definition, rebuilt exactly as <c>AddIngestion</c> below builds it -
-    /// the default <see cref="ChunkModelProfile.MiniLmL6V2Int8"/> width, cosine, FTS5 on. SP3's
-    /// registry is internal, so a reader of the collection (the Search page) reconstructs the
-    /// definition from the same three inputs rather than reaching into DI for it.
-    /// </summary>
-    public static Microsoft.Extensions.VectorData.VectorStoreCollectionDefinition ChunkCollectionDefinition() =>
-        IngestionSchema.BuildDefinition(
-            ChunkModelProfile.MiniLmL6V2Int8.Dimensions,
-            Microsoft.Extensions.VectorData.DistanceFunction.CosineDistance,
-            fullTextIndexed: true);
 
     /// <summary>
     /// Preferences keys for the Diagnostics page's two toggles (spec 18). Both options
@@ -185,13 +174,8 @@ public static class MauiProgram
                         }
                     },
                     pipeline: chat => chat.UseRag())
-                // Spec 4.3's projector, over this sample's Note (spec 18: "the existing Search
-                // page's notes"). The record has no Url, so no Uri is set; the collection is
-                // NotesCollectionName rather than the spec's literal "notes" for the reason on
-                // that constant.
-                .AddVectorStoreRetriever<string, Note>(
-                    NotesCollectionName,
-                    n => new RagSource(n.Key, n.Body) { Title = n.Title }));
+                .AddEdgeRag(o => o.AttachEvidenceToResponse = true)
+                .AddIngestionRetriever(ChunksCollectionName, o => o.Title = chunk => chunk.Breadcrumb));
 
 #if DEBUG
         builder.Logging.AddDebug();

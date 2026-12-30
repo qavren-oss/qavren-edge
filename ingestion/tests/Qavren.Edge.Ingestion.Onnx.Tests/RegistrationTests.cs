@@ -20,6 +20,17 @@ public sealed class RegistrationTests : IDisposable
     private readonly string _root =
         Path.Combine(Path.GetTempPath(), "qedge-ingest-onnx-" + Guid.NewGuid().ToString("N"));
 
+    [Fact]
+    public async Task Keyed_index_profile_can_check_an_absent_model_without_tokenization_or_network()
+    {
+        var provider = Build(edge => edge.AddOnnxEmbeddings("target", o => o.Preset = EmbeddingPresets.MiniLmL6V2Fp32)
+            .AddOnnxIndexProfile("target"));
+        await using var scope = provider.ConfigureAwait(true);
+        var profile = provider.GetRequiredKeyedService<IndexProfile>("target");
+        Assert.Equal(OnnxIngestionBuilderExtensions.Project(EmbeddingPresets.MiniLmL6V2Fp32), profile.Model);
+        Assert.False(await profile.IsAvailableAsync(Token));
+    }
+
     private IServiceCollection? _lastServices;
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;

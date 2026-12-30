@@ -5,6 +5,14 @@ preset's real tokenizer in as the chunk tokenizer (so chunk budgets are counted 
 the model will see) and a throttle over `Qavren.Edge.Onnx`'s resource monitor (so a background
 run yields under memory pressure or thermal load).
 
+For a [staged migration](https://github.com/qavren-oss/qavren-edge/blob/main/ingestion/README.md#staged-index-migration),
+pair `AddOnnxEmbeddings("next", ...)` with `AddOnnxIndexProfile("next")`.
+The keyed preset determines the model identity and tokenizer. Approve and
+provision it separately. Keep the preceding model available for rollback.
+The shared ONNX store can purge other revisions of the same model ID during
+provisioning. Keep an independent local copy of the previous assets and use
+distinct model IDs for concurrent revisions.
+
 ```
 dotnet add package Qavren.Edge.Ingestion.Onnx
 ```

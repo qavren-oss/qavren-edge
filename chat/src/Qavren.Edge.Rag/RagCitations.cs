@@ -35,7 +35,29 @@ public static partial class RagCitations
     /// </summary>
     public const string SourcesPropertyKey = "qavren.edge.rag.sources";
 
-    /// <summary>Response-side only. Whether the answer was produced from retrieved sources.</summary>
+    /// <summary>Key for opt-in per-answer facts on the final update and completed response.</summary>
+    public const string EvidencePropertyKey = "qavren.edge.rag.evidence";
+
+    /// <summary>Reads completed answer evidence. Null means unknown.</summary>
+    /// <param name="response">The aggregated chat response.</param>
+    public static RagEvidence? GetEvidence(this ChatResponse response)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        return ReadEvidence(response.AdditionalProperties);
+    }
+
+    /// <summary>Reads the final update's evidence. Null means unknown.</summary>
+    /// <param name="update">A streaming response update.</param>
+    public static RagEvidence? GetEvidence(this ChatResponseUpdate update)
+    {
+        ArgumentNullException.ThrowIfNull(update);
+        return ReadEvidence(update.AdditionalProperties);
+    }
+
+    private static RagEvidence? ReadEvidence(AdditionalPropertiesDictionary? properties) =>
+        properties?.TryGetValue(EvidencePropertyKey, out var value) == true ? value as RagEvidence : null;
+
+    /// <summary>Legacy flag for included sources. Does not imply factual support.</summary>
     public const string GroundedPropertyKey = "qavren.edge.rag.grounded";
 
     /// <summary>
@@ -87,15 +109,17 @@ public static partial class RagCitations
     /// lexical, and that is documented behaviour rather than an oversight.
     /// </remarks>
     public static IReadOnlyList<CitationAnnotation> Build(string answer, IReadOnlyList<RagSource> sources) =>
-        Build(answer, sources, out _);
+        Build(answer, sources, out _, out _);
 
     /// <summary>
     /// <see cref="Build(string, IReadOnlyList{RagSource})"/>, also handing back how many marker
     /// occurrences resolved to no source - the number <c>RagChatClient</c> logs as event 965.
     /// </summary>
     internal static IReadOnlyList<CitationAnnotation> Build(
-        string answer, IReadOnlyList<RagSource> sources, out int unresolvedMarkers)
+        string answer, IReadOnlyList<RagSource> sources, out int resolvedMarkers, out int unresolvedMarkers,
+        bool includeSourceDetails = true)
     {
+        resolvedMarkers = 0;
         unresolvedMarkers = 0;
 
         if (string.IsNullOrEmpty(answer) || sources is null || sources.Count == 0)
@@ -126,19 +150,20 @@ public static partial class RagCitations
                     continue;
                 }
 
-                annotation = new CitationAnnotation
+                annotation = includeSourceDetails ? new CitationAnnotation
                 {
                     Title = source.Title,
                     Url = source.Uri,
                     FileId = source.Id,
                     Snippet = source.Text,
-                };
+                } : new CitationAnnotation();
 
                 byOrdinal[ordinal] = annotation;
                 ordered ??= [];
                 ordered.Add(annotation);
             }
 
+            resolvedMarkers++;
             annotation.AnnotatedRegions ??= [];
             annotation.AnnotatedRegions.Add(new TextSpanAnnotatedRegion
             {

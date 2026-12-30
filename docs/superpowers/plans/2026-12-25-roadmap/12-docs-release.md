@@ -11,6 +11,10 @@
 
 ## 2. Give consumers a tested start and upgrade path
 
+Plan 08 adds file-backed WAL backup and rejects overlapping key rotation. The
+[candidate upgrade notes](../../../../docs/site/upgrading.md#online-backup-in-the-candidate-packages)
+and [host rehearsal](STATUS.md#plan-08--backup-and-maintenance) cover the change.
+
 - [x] Create `foundation/samples/Qavren.Edge.Sample/README.md` and link it directly from the root README and `docs/site/getting-started.md`. Include SDK and workload prerequisites, [native assets](../../../../foundation/native/README.md), platform tooling, model storage, permissions, signing and a tested launch sequence for each documented host. Label build-only paths.
 - [x] Walk through the sample with a fresh app-data directory. Create and query a note, inspect diagnostics, approve an embedding download, ingest a small document, search it and request a citation. Explain which collection each page uses. The current Ask page queries notes. Demonstrate ingested documents only after [03](03-scoped-retrieval.md) wires that path. Document offline, declined and insufficient-space outcomes.
 - [x] Until [01](01-embedding-consent.md) ships, correct the unconditional download claim in the README, ONNX package README and landing page. Explain the current default source and ingestion startup behavior. After shipment, replace the workaround with explicit provisioning and show chat and embedding approvals independently.
@@ -39,7 +43,7 @@ dotnet build foundation/samples/Qavren.Edge.Sample -c Debug -f net10.0-android
 dotnet run --project ingestion/tests/Qavren.Edge.Ingestion.Tests -c Release -f net10.0 -p:TargetFrameworks=net10.0
 ```
 
-Host verification evidence (DocFX `--warningsAsErrors`, packed `.nupkg` README and link inspection, clean consumer `dotnet add package` install, two-feed encrypted `1.0.1` → candidate upgrade and backup-restore rehearsal, Android and Windows sample compilation) is recorded in [STATUS.md](STATUS.md). Physical-device sample execution on Android and iOS/Mac Catalyst remains open.
+Host verification evidence (DocFX `--warningsAsErrors`, packed `.nupkg` README and link inspection, clean consumer `dotnet add package` install, two-feed encrypted `1.0.1` → candidate upgrade and backup-restore rehearsal, Android and Windows sample compilation) is recorded in [STATUS.md](STATUS.md). The nine-assembly Release runner passed on the Android API 33 emulator, iOS simulator, Mac Catalyst (Apple Silicon) and Windows with the toolchain exceptions and skip counts recorded in [STATUS.md](STATUS.md). The [Windows sample walkthrough](STATUS.md#windows-sample-follow-up--2026-12-28) and Mac Catalyst sample runs covered consent, indexing, retrieval and extractive citations. The [Android API 33 emulator](STATUS.md#workspace-and-android-follow-up--2026-12-28) covered embedding consent, Markdown ingestion through the system picker, a cold restart without a default network, offline search and extractive citations. The [LLVM-enabled iOS Release sample](STATUS.md#ios-llvm-follow-up--2026-12-28) covered model reuse, Markdown ingestion through Files, search and a cited extractive answer after simulator reboot. Physical Android and iOS checks and screen-reader verification remain open.
 
 - [ ] Follow the published links in the built site and inspect the actual NuGet README files. Confirm the install commands work in a clean consumer. Run the documented sample on a device and verify the upgrade rehearsal against a retained database. Record any untested platform explicitly. No publishing or tagging is required to verify this plan.
 

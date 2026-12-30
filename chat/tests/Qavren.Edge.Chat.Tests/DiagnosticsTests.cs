@@ -90,8 +90,9 @@ public class DiagnosticsTests
     {
         // Plan adjustment 1: the GenAI managed assembly reports AssemblyVersion 0.0.0.0,
         // FileVersion 0.0.0.0 and carries no AssemblyInformationalVersionAttribute, and its managed
-        // surface has no version API. The value comes from the CPM pin through assembly metadata,
-        // so a bump that forgets the README is loud.
+        // surface has no version API. The value comes from the CPM pin through a generated constant
+        // (the mobile trimmers strip AssemblyMetadataAttribute), so a bump that forgets the README
+        // is loud.
         var (provider, contributor) = Build();
         using (provider)
         {
@@ -100,7 +101,7 @@ public class DiagnosticsTests
     }
 
     [Fact]
-    public void GenAiManagedAssetReportsTheNet80MvidOnTheHostLeg()
+    public void GenAiManagedAssetReportsThePinnedAssetForThisTarget()
     {
         // Plan adjustment 2: none of the five lib/ assets carries a TargetFrameworkAttribute, and
         // the iOS and Mac Catalyst assets have identical referenced-assembly sets - so the key is an
@@ -110,9 +111,17 @@ public class DiagnosticsTests
         {
             var asset = contributor.Describe()["genAiManagedAsset"];
 
-            Assert.StartsWith("324d5b97-7f06-44d8-b891-c7c016bf320a", asset!, StringComparison.Ordinal);
-            Assert.Contains("System.Runtime/8.0.0.0", asset, StringComparison.Ordinal);
-            Assert.DoesNotContain("android", asset, StringComparison.Ordinal);
+            // Match the target-specific GenAI 0.15.2 assets listed in chat/README.md.
+#if IOS
+            const string expected = "9f386bb3-4703-4d05-ad01-48546f73ebcc (System.Runtime/9.0.0.0)";
+#elif MACCATALYST
+            const string expected = "c90a773f-14a8-44fb-94a6-6a4cec55074c (System.Runtime/9.0.0.0)";
+#elif ANDROID
+            const string expected = "55ff0c26-68af-4221-a722-a6f886235964 (System.Runtime/9.0.0.0, android)";
+#else
+            const string expected = "324d5b97-7f06-44d8-b891-c7c016bf320a (System.Runtime/8.0.0.0)";
+#endif
+            Assert.Equal(expected, asset);
         }
     }
 

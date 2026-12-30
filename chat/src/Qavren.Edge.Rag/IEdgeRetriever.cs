@@ -15,6 +15,9 @@ public interface IEdgeRetriever
     /// <summary>A stable name for logs, diagnostics and <c>EdgeRagException.RetrieverName</c>.</summary>
     string Name { get; }
 
+    /// <summary>True only when this retriever enforces every supplied scope before ranking.</summary>
+    bool SupportsScope => false;
+
     /// <summary>Returns the matching sources, best-first, with <c>Score</c> and <c>ScoreKind</c> stamped.</summary>
     ValueTask<IReadOnlyList<RagSource>> RetrieveAsync(
         string query, RetrievalRequest request, CancellationToken cancellationToken);
@@ -48,6 +51,11 @@ public sealed class DelegateRetriever : IEdgeRetriever
         string query, RetrievalRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        if (request.Scope is not null)
+        {
+            throw RetrievalScope.Invalid();
+        }
 
         var results = await _retrieve(query, request, cancellationToken).ConfigureAwait(false);
         return results as IReadOnlyList<RagSource> ?? [.. results];

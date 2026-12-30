@@ -58,6 +58,10 @@ public enum EdgeErrorCode
     /// <remarks>Confirm the key is correct, or that the file being opened is actually a SQLCipher database and not a plain SQLite file.</remarks>
     DatabaseKeyRejected = 4001,
 
+    /// <summary>A SQLite backup could not be created, completed, verified or published.</summary>
+    /// <remarks>Inspect the backup failure and any SQLite result code. Retry to a fresh destination.</remarks>
+    DatabaseBackupFailed = 4101,
+
     // ---- Sub-project 2: 5000-5299. SP1's 1001-4001 above are untouched. ----
 
     // Qavren.Edge.Onnx - runtime and sessions
@@ -254,8 +258,8 @@ public enum EdgeErrorCode
     /// <remarks>Make <c>DocumentSourceItem.DocumentId</c> (or the source's id derivation) unique per run.</remarks>
     IngestionDuplicateDocumentId = 6054,
 
-    /// <summary>An <c>IngestionSource</c> factory (<c>Folder</c>, <c>Items</c>) was given an invalid <c>sourceId</c>.</summary>
-    /// <remarks>Supply a non-empty, stable <c>sourceId</c> — state rows are keyed on <c>(collection, source_id, document_id)</c>.</remarks>
+    /// <summary>An ingestion source supplied a blank or malformed Unicode <c>sourceId</c>.</summary>
+    /// <remarks>Use a stable, non-blank Unicode <c>sourceId</c>. State rows are keyed on <c>(collection, source_id, document_id)</c>.</remarks>
     IngestionSourceIdInvalid = 6055,
 
     // 6100-6149 extraction
@@ -295,8 +299,8 @@ public enum EdgeErrorCode
     /// <remarks>This should never happen on a shipped chunker; if it follows a custom chunker or tokenizer change, check its pre-yield token verification.</remarks>
     ChunkExceedsTokenBudget = 6151,
 
-    /// <summary>A chunk's heading-path breadcrumb still exceeds <c>HeadingPathTokenBudget</c> after left-truncation.</summary>
-    /// <remarks>Raise <c>HeadingPathTokenBudget</c>, shorten the document's heading structure, or set <c>Overflow</c> to the mode that honours truncation instead of throwing.</remarks>
+    /// <summary>A heading, input block or complete CSV record exceeds the configured token budget.</summary>
+    /// <remarks>Shorten the input or raise the budget within the model ceiling. CSV rows must fit intact with any repeated header.</remarks>
     ChunkContextTooLong = 6152,
 
     /// <summary>The resolved <c>IChunkTokenizer.MaxSequenceLength</c> disagrees with <c>ChunkModelProfile.MaxSequenceLength</c>.</summary>

@@ -52,7 +52,20 @@ internal sealed class DocumentExtractorRegistry : IDocumentExtractorRegistry
     {
         ArgumentNullException.ThrowIfNull(item);
 
-        // Media type first.
+        var extension = IngestionMediaTypes.ExtensionOf(item.Path ?? item.DocumentId);
+        // Folder sources historically label .csv as text/plain. Let an opted-in CSV handler claim it first.
+        if (extension == ".csv" && string.Equals(item.MediaType, IngestionMediaTypes.PlainText, StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var candidate in _extractors)
+            {
+                if (Matches(candidate.MediaTypes, IngestionMediaTypes.Csv) && candidate.CanExtract(item))
+                {
+                    extractor = candidate;
+                    return true;
+                }
+            }
+        }
+
         foreach (var candidate in _extractors)
         {
             if (Matches(candidate.MediaTypes, item.MediaType) && candidate.CanExtract(item))
@@ -63,7 +76,6 @@ internal sealed class DocumentExtractorRegistry : IDocumentExtractorRegistry
         }
 
         // Then extension, lower-case and dotted.
-        var extension = IngestionMediaTypes.ExtensionOf(item.Path ?? item.DocumentId);
         if (extension.Length != 0)
         {
             foreach (var candidate in _extractors)

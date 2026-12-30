@@ -54,6 +54,11 @@ internal static class JobSummary
             {
                 // The summary file is GitHub's; a failure to append is not a test failure.
             }
+            catch (UnauthorizedAccessException)
+            {
+                // Same. A Mac Catalyst device runner inherits the variable but is sandboxed away
+                // from the runner's file.
+            }
         }
     }
 

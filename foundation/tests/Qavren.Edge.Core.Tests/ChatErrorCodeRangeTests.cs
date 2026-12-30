@@ -9,14 +9,14 @@ namespace Qavren.Edge.Core.Tests;
 /// </summary>
 public class ChatErrorCodeRangeTests
 {
-    /// <summary>The complete set of codes defined before SP4, by explicit value. Nothing may move.</summary>
+    /// <summary>The complete set of codes allocated to SP1 and SP2, by explicit value. Nothing may move.</summary>
     private static readonly int[] CodesDefinedBeforeSp4 =
     [
-        // Sub-project 1: 1001-4001.
+        // Sub-project 1: 1001-4101.
         1001, 1002, 1003, 1004, 1005,
         2001, 2002,
         3001, 3002,
-        4001,
+        4001, 4101,
         // Sub-project 2: 5001-5213.
         5001, 5002, 5003, 5004, 5005, 5006, 5007,
         5051, 5052, 5053, 5054, 5055, 5056,

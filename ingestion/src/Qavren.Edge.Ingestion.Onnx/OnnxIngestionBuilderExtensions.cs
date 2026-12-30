@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Qavren.Edge.Embeddings.Onnx;
@@ -95,6 +96,43 @@ public static class OnnxIngestionBuilderExtensions
             services.Last(d => !d.IsKeyedService && d.ServiceType == typeof(IChunkTokenizer))
                 .ImplementationFactory?.Target is OnnxIngestionBinding));
 
+        return builder;
+    }
+
+    /// <summary>Register a keyed rebuild target using the exact ONNX preset and locally verified tokenizer.</summary>
+    public static EdgeBuilder AddOnnxIndexProfile(this EdgeBuilder builder, string embeddingsName)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentException.ThrowIfNullOrWhiteSpace(embeddingsName);
+        builder.Services.AddKeyedSingleton(embeddingsName, (sp, _) =>
+        {
+            var generator = sp.GetRequiredKeyedService<IEmbeddingGenerator<string, Embedding<float>>>(embeddingsName);
+            var preset = new OnnxIngestionBinding(embeddingsName).ResolvePreset(generator);
+            if (generator is OnnxEmbeddingGenerator onnx && preset.DocumentPrefix != preset.QueryPrefix
+                && ReferenceEquals(onnx, onnx.AsQueryGenerator()))
+            {
+                throw new EdgeConfigurationException(EdgeErrorCode.IngestionOptionsInvalid,
+                    "Index rebuilds require the document generator for asymmetric presets.");
+            }
+
+            var store = sp.GetRequiredService<IOnnxModelStore>();
+            var tokenizers = sp.GetRequiredService<IEdgeTokenizerProvider>();
+            return new IndexProfile(Project(preset),
+                async ct => new EdgeChunkTokenizer(await tokenizers.GetAsync(preset, ct).ConfigureAwait(false), preset.LowerCase),
+                generator, async ct =>
+                {
+                    try
+                    {
+                        await store.ResolveLocalAsync(preset.Manifest, ct).ConfigureAwait(false);
+                        return true;
+                    }
+                    catch (EdgeException ex) when (ex.Code is EdgeErrorCode.ModelNotProvisioned or EdgeErrorCode.ModelAssetMissing
+                        or EdgeErrorCode.ModelHashMismatch)
+                    {
+                        return false;
+                    }
+                });
+        });
         return builder;
     }
 

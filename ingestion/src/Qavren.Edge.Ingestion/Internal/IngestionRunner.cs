@@ -135,6 +135,7 @@ internal sealed class IngestionRunner
             var pending = new List<DocumentSourceItem>();
             await foreach (var item in Enumerate(source, unreadable, cancellationToken).ConfigureAwait(false))
             {
+                DocumentIdEncoding.ThrowIfInvalid(item.DocumentId);
                 liveIds.Add(item.DocumentId);
                 if (filter is not null && !filter(item))
                 {
@@ -145,7 +146,7 @@ internal sealed class IngestionRunner
                     .ConfigureAwait(false);
                 if (prior is not null && !prior.RecipeHash.IsZero)
                 {
-                    var current = DocumentRecipe(item, recipe, out _);
+                    var current = DocumentRecipe(item, recipe, out _, out _);
                     if (prior.RecipeHash != current.HashValue)
                     {
                         throw new EdgeIngestionException(EdgeErrorCode.IngestionRecipeChanged,
@@ -188,6 +189,7 @@ internal sealed class IngestionRunner
                     break;
                 }
 
+                DocumentIdEncoding.ThrowIfInvalid(item.DocumentId);
                 // Live BEFORE the filter. Pruning deletes what is no longer in the source, and a
                 // document the filter passed over this run is still in it: with the filter applied
                 // first, "only what changed since last sync" deleted every older document's chunks
@@ -493,6 +495,7 @@ internal sealed class IngestionRunner
         var unreadable = new List<string>();
         await foreach (var item in Enumerate(source, unreadable, cancellationToken).ConfigureAwait(false))
         {
+            DocumentIdEncoding.ThrowIfInvalid(item.DocumentId);
             live.Add(item.DocumentId);
         }
 
@@ -597,11 +600,20 @@ internal sealed class IngestionRunner
         return pruned;
     }
 
-    private IngestionRecipe DocumentRecipe(DocumentSourceItem item, IngestionRecipe baseline, out IDocumentExtractor? extractor)
+    internal IngestionRecipe DocumentRecipe(
+        DocumentSourceItem item, IngestionRecipe baseline, out IDocumentExtractor? extractor, out IChunker? chunker)
     {
-        _ = _extractors.TryResolve(item, out extractor);
-        return RecipeComposition.WithExtractor(baseline,
-            extractor is null ? RecipeComposition.NoExtractor : RecipeComposition.Fingerprint(extractor));
+        if (!_extractors.TryResolve(item, out extractor))
+        {
+            chunker = null;
+            return RecipeComposition.WithExtractor(baseline, RecipeComposition.NoExtractor);
+        }
+
+        // Route on the extractor's advertised input. Its output media type is only known after both skip gates.
+        var media = extractor.MediaTypes.FirstOrDefault(m => m.Equals(item.MediaType, StringComparison.OrdinalIgnoreCase))
+            ?? (extractor.MediaTypes.Count > 0 ? extractor.MediaTypes[0] : IngestionMediaTypes.Unknown);
+        chunker = _registration.Chunkers.Resolve(baseline.ChunkerId, media, _logger);
+        return RecipeComposition.ForRoute(baseline, extractor, chunker, _registration.Options.Extraction.NormalizeText);
     }
 
     private async Task<DocumentRun> ProcessDocumentAsync(
@@ -624,7 +636,7 @@ internal sealed class IngestionRunner
         // recipe hash. Resolution is pure item metadata - media type, extension, CanExtract - so it
         // opens nothing and costs nothing. A document no extractor accepts gets its own recipe, so
         // registering an extractor for it later retries it automatically.
-        var documentRecipe = DocumentRecipe(item, scope.Recipe, out var extractor);
+        var documentRecipe = DocumentRecipe(item, scope.Recipe, out var extractor, out var selected);
 
         // ---- Size gate, enforcement point 1: the source declared a size, so the file is never
         // opened at all (spec 9.1).
@@ -719,6 +731,7 @@ internal sealed class IngestionRunner
         // ---- Hash gate (spec 9.4 step 2).
         if (!options.Force
             && stored is not null
+            && (_registration.CheckSpace is null || stored.Status != IngestionDocumentStatus.Failed)
             && stored.ContentHash == hash
             && stored.RecipeHash == documentRecipe.HashValue
             && IngestionDocumentStatus.IsTerminal(stored.Status, stored.ChunkCount))
@@ -784,9 +797,10 @@ internal sealed class IngestionRunner
         catch (EdgeExtractionException ex) when (ex.Code is EdgeErrorCode.DocumentEncrypted
             or EdgeErrorCode.DocumentMalformed
             or EdgeErrorCode.DocumentEncodingUndecodable
+            or EdgeErrorCode.IngestionDocumentTooLarge
             or EdgeErrorCode.DocumentPageBudgetExceeded)
         {
-            // The four TYPED extraction faults pass through unchanged: an extractor that knows what
+            // The TYPED extraction faults pass through unchanged: an extractor that knows what
             // went wrong says so.
             return await RecordFailureAsync(
                 item, source.Id, runId, stored, Failure(ex), started, cancellationToken, ex, hash, documentRecipe)
@@ -854,14 +868,38 @@ internal sealed class IngestionRunner
         // ---- Chunk, hash the chunks, assign duplicate ordinals and keys.
         var chunkOptions = _registration.Chunking!;
         Report(IngestionStage.Chunking);
-        var chunker = ChunkerFactory.Resolve(opts.ChunkerId, document.MediaType, _logger);
-        var drafts = chunker.Chunk(document, chunkOptions, _registration.Tokenizer!).ToList();
+        var chunker = selected!;
+        var tokenizer = _registration.Tokenizer!;
+        var custom = _registration.Chunkers.IsCustom(chunker);
+        var drafts = new List<ChunkDraft>();
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var draft in chunker.Chunk(document, chunkOptions, tokenizer))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (custom)
+                {
+                    ChunkAssembly.Validate(chunker.Id, draft, drafts.Count, document.Text, chunkOptions, tokenizer);
+                }
+
+                drafts.Add(draft);
+            }
+        }
+        catch (EdgeChunkingException ex)
+        {
+            var failure = Failure(ex) with { ExtractorId = extractor.Id };
+            return await RecordFailureAsync(
+                item, source.Id, runId, stored, failure, started, cancellationToken, ex, hash, documentRecipe)
+                .ConfigureAwait(false);
+        }
+
         var identified = ChunkDiff.Identify(source.Id, item.DocumentId, drafts);
 
         // ---- Diff (spec 9.4 steps 4 and 5).
         var storedRows = await ChunkDiff.ReadStoredAsync(
-            _database, _dataTable, source.Id, item.DocumentId, cancellationToken).ConfigureAwait(false);
-        var diff = ChunkDiff.Compare(identified, storedRows);
+            _database, _dataTable, source.Id, item.DocumentId, compareDisplay: custom, cancellationToken).ConfigureAwait(false);
+        var diff = ChunkDiff.Compare(identified, storedRows, opts.RepairOrdinals);
 
         // Spec 9.2: a document whose recipe changed is dirty regardless of its content hash, because
         // a chunk's vector is a function of the recipe as well as of its text. The diff keys on the
@@ -900,6 +938,7 @@ internal sealed class IngestionRunner
                 return DocumentRun.Abandon(item.DocumentId, gate.Reason);
             }
 
+            _registration.CheckSpace?.Invoke();
             var take = Math.Min(gate.BatchSize, diff.Added.Count - offset);
             var window = diff.Added.Skip(offset).Take(take).ToList();
 
@@ -952,7 +991,7 @@ internal sealed class IngestionRunner
 
         // ---- c. repair.
         var repaired = 0;
-        if (opts.RepairOrdinals && diff.Repaired.Count != 0)
+        if (diff.Repaired.Count != 0)
         {
             Report(IngestionStage.Repairing);
             await _writer.RepairAsync(diff.Repaired, facts, cancellationToken).ConfigureAwait(false);
@@ -1008,7 +1047,7 @@ internal sealed class IngestionRunner
         string sourceId, string documentId, RunCounters counters, CancellationToken cancellationToken)
     {
         var indexed = await ChunkDiff.ReadStoredAsync(
-            _database, _dataTable, sourceId, documentId, cancellationToken).ConfigureAwait(false);
+            _database, _dataTable, sourceId, documentId, compareDisplay: false, cancellationToken).ConfigureAwait(false);
         if (indexed.Count == 0)
         {
             return 0;
@@ -1074,7 +1113,7 @@ internal sealed class IngestionRunner
                 }
 
                 var rows = await ChunkDiff.ReadStoredAsync(
-                    _database, _dataTable, candidate.SourceId, candidate.DocumentId, cancellationToken)
+                    _database, _dataTable, candidate.SourceId, candidate.DocumentId, compareDisplay: false, cancellationToken)
                     .ConfigureAwait(false);
                 if (!SameChunks(rows, identified))
                 {
@@ -1479,6 +1518,7 @@ internal sealed class IngestionRunner
             error,
             finishedUtc,
             _registration.Options.RunHistoryLimit,
+            _registration.Profile is not null,
             cancellationToken).ConfigureAwait(false);
     }
 

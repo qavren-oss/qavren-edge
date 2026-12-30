@@ -44,6 +44,25 @@ internal static class Program
 
     private static int Main(string[] args)
     {
+        if (args is ["--chat-cache", var preset, var context, var capacity])
+        {
+            return CacheStudy.RunAsync(preset, int.Parse(context, System.Globalization.CultureInfo.InvariantCulture),
+                capacity == "native" ? null : int.Parse(capacity, System.Globalization.CultureInfo.InvariantCulture))
+                .GetAwaiter().GetResult();
+        }
+
+        if (args is ["--foreground-resume"])
+        {
+            TransferStudy.RunAsync().GetAwaiter().GetResult();
+            return 0;
+        }
+
+        if (args is ["--sqlite-maintenance"])
+        {
+            MaintenanceStudy.RunAsync().GetAwaiter().GetResult();
+            return 0;
+        }
+
         // --full, or an explicit BenchmarkDotNet --job, replaces the ShortRun default.
         var full = args.Contains("--full", StringComparer.Ordinal)
                    || args.Any(a => a.StartsWith("--job", StringComparison.Ordinal) || a == "-j");

@@ -6,7 +6,7 @@ using Xunit;
 namespace Qavren.Edge.Rag.Tests;
 
 /// <summary>
-/// Spec 11 step 8's non-streaming half: one aggregation and exactly one fix-up. The offsets are
+/// Spec 11 step 8's non-streaming half: aggregation and citation placement. The offsets are
 /// never recomputed, because the string never changes - the assertions slice
 /// <c>ChatResponse.Text</c> with the very spans the streaming path produced.
 /// </summary>
@@ -16,6 +16,50 @@ public class RagChatClientNonStreamingTests
     private const string SecondDelta = ", and returns take 30 days [2].";
 
     private static ChatMessage[] Question() => [new ChatMessage(ChatRole.User, "How long is the warranty?")];
+
+    [Fact]
+    public async Task Legacy_empty_formatter_keeps_grounded_and_sources_without_injecting_context()
+    {
+        using var inner = new FakeChatClient("No markers");
+        using var client = new RagChatClient(inner, new FakeRetriever(TestCorpus.Two()),
+            new() { ContextFormatter = (_, _) => string.Empty });
+        var response = await client.GetResponseAsync(Question(), cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Single(inner.LastMessages);
+        Assert.Equal(true, response.AdditionalProperties![RagCitations.GroundedPropertyKey]);
+        Assert.Equal([1, 2], inner.LastSources.Select(s => s.Ordinal));
+        Assert.Equal("No markers", response.Text);
+    }
+
+    [Theory]
+    [InlineData(true, false, null)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, false)]
+    public async Task Legacy_skip_failure_and_empty_turns_keep_their_publication_policy(
+        bool skip, bool fail, bool? grounded)
+    {
+        using var inner = new FakeChatClient("uncited");
+        var retriever = fail ? FakeRetriever.Throwing(new InvalidOperationException()) : new FakeRetriever([]);
+        using var client = new RagChatClient(inner, retriever,
+            new() { ShouldRetrieve = (_, _) => !skip, ShortCircuitOnNoContext = false });
+        var response = await client.GetResponseAsync(Question(), cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal("uncited", response.Text);
+        Assert.Equal(grounded, response.AdditionalProperties?[RagCitations.GroundedPropertyKey]);
+        Assert.Equal(skip ? 0 : 1, retriever.CallCount);
+    }
+
+    [Fact]
+    public async Task A_message_id_preserves_sources_on_both_the_message_and_response()
+    {
+        using var inner = new FakeChatClient(FirstDelta) { MessageId = "turn-id" };
+        using var client = new RagChatClient(inner, new FakeRetriever(TestCorpus.Two()));
+        var response = await client.GetResponseAsync(Question(), cancellationToken: TestContext.Current.CancellationToken);
+        var message = Assert.Single(response.Messages);
+        Assert.NotNull(message.AdditionalProperties);
+        Assert.NotNull(response.AdditionalProperties);
+        Assert.Same(message.AdditionalProperties[RagCitations.SourcesPropertyKey],
+            response.AdditionalProperties[RagCitations.SourcesPropertyKey]);
+        Assert.Equal(true, response.AdditionalProperties[RagCitations.GroundedPropertyKey]);
+    }
 
     [Fact]
     public async Task TheAnnotationsLandOnTheFirstTextContentOfTheAggregatedMessage()

@@ -6,17 +6,18 @@
     <Grid Padding="16" RowDefinitions="Auto,Auto,Auto,Auto,*" RowSpacing="8">
 
         <Label Grid.Row="0" FontSize="12"
-               Text="The RAG recipe over the Search page's notes: question in, a streamed grounded answer out, numbered sources beside it, each [n] resolving to its citation. Seed notes on the Search tab first." />
+               Text="Ask about documents added on the Ingest tab. Tap a numbered citation to see its source." />
 
         <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <Entry Grid.Column="0" x:Name="QuestionEntry" Placeholder="what happened after the storm?" Completed="OnAsk" />
+            <Entry Grid.Column="0" x:Name="QuestionEntry" Placeholder="Ask about an ingested document" Completed="OnAsk" />
             <Button Grid.Column="1" x:Name="AskButton" Text="Ask" Clicked="OnAsk" />
         </Grid>
 
         <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="8">
             <Label Grid.Column="0" VerticalOptions="Center" FontSize="12"
-                   Text="No-LLM floor: swap EdgeChatClient for ExtractiveChatClient in place - same UseRag(), same citations, no model on the device." />
-            <Switch Grid.Column="1" x:Name="ExtractiveSwitch" />
+                   Text="No-LLM floor: swap EdgeChatClient for ExtractiveChatClient in place - same UseRag(), same citations, no chat model needed." />
+            <Switch Grid.Column="1" x:Name="ExtractiveSwitch"
+                    SemanticProperties.Description="Use extractive answers without a chat model" />
         </Grid>
 
         <Label Grid.Row="3" x:Name="StatusLabel" Text="Idle." FontSize="12" />
@@ -33,7 +34,7 @@
                 <Label Text="Citations (one per distinct marker, spans index the accumulated answer)" FontAttributes="Bold" />
                 <VerticalStackLayout x:Name="CitationList" Spacing="4" />
 
-                <Label Text="Sources (what the retriever handed the model, in ordinal order)" FontAttributes="Bold" />
+                <Label x:Name="SourcesHeading" IsVisible="False" Text="Included sources" FontAttributes="Bold" />
                 <VerticalStackLayout x:Name="SourceList" Spacing="4" />
 
             </VerticalStackLayout>

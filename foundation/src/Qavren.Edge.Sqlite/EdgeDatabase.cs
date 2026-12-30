@@ -11,7 +11,7 @@ namespace Qavren.Edge.Sqlite;
 /// its pool groups on the raw connection-string text, so two textually different but semantically
 /// identical strings fragment the pool and hold duplicate keyed handles open.
 /// </summary>
-public sealed class EdgeDatabase : IEdgeDatabase, IDisposable
+public sealed partial class EdgeDatabase : IEdgeDatabase, IDisposable
 {
     // CA1848: inline logger calls are errors under this repo's TreatWarningsAsErrors +
     // latest-recommended analysis level, so the plan's call is expressed as a cached delegate
@@ -335,6 +335,33 @@ public sealed class EdgeDatabase : IEdgeDatabase, IDisposable
                 $"Database '{Name}' is not encrypted, so it cannot be rekeyed.");
         }
 
+        lock (_operationLock)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_backup is not null || _rekeying)
+            {
+                throw new InvalidOperationException("A backup or key rotation is already active.");
+            }
+
+            _rekeying = true;
+        }
+
+        try
+        {
+            await RekeyCoreAsync(newKey, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_operationLock)
+            {
+                _rekeying = false;
+                ReleaseIfDisposed();
+            }
+        }
+    }
+
+    private async Task RekeyCoreAsync(SqliteKey newKey, CancellationToken cancellationToken)
+    {
         var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using (connection.ConfigureAwait(false))
         {
@@ -402,8 +429,26 @@ public sealed class EdgeDatabase : IEdgeDatabase, IDisposable
     /// </summary>
     public void Dispose()
     {
-        _memoryAnchor?.Dispose();
-        _memoryAnchor = null;
-        _keyGate.Dispose();
+        lock (_operationLock)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+            _backup?.Cancel();
+            ReleaseIfDisposed();
+        }
+    }
+
+    private void ReleaseIfDisposed()
+    {
+        if (_disposed && _backup is null && !_rekeying)
+        {
+            _memoryAnchor?.Dispose();
+            _memoryAnchor = null;
+            _keyGate.Dispose();
+        }
     }
 }

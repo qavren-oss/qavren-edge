@@ -15,6 +15,9 @@ public enum RetrievalQuerySource
 /// <summary>Everything the RAG middleware lets a caller change.</summary>
 public sealed class RagOptions
 {
+    /// <summary>Reject turns without a valid scope, even if ShouldRetrieve would bypass retrieval.</summary>
+    public bool RequireScope { get; set; }
+
     /// <summary>How many sources to retrieve. Default 5.</summary>
     public int Top { get; set; } = 5;
 
@@ -58,11 +61,18 @@ public sealed class RagOptions
     /// <summary>Resolve <c>[n]</c> markers into <c>CitationAnnotation</c>s. Default true.</summary>
     public bool EmitCitations { get; set; } = true;
 
+    /// <summary>
+    /// Publish per-answer retrieval and marker counts. Default false. If no source fits the budget,
+    /// enabled turns follow ShortCircuitOnNoContext instead of throwing error 7204.
+    /// When AttachSourcesToResponse is false, citation regions omit source details.
+    /// </summary>
+    public bool AttachEvidenceToResponse { get; set; }
+
     /// <summary>Publish the source list and the grounded flag on the response. Default true.</summary>
     public bool AttachSourcesToResponse { get; set; } = true;
 
     /// <summary>
-    /// Default true: a retrieval failure is logged and the turn continues <b>ungrounded</b>, marked
+    /// Scoped retrieval failures always stop the turn. By default, an unscoped failure is logged and the turn continues <b>ungrounded</b>, marked
     /// as such, rather than failing. That is what Agent Framework's <c>TextSearchProvider</c> does,
     /// and the difference here is that the failure also reaches <c>IEdgeDiagnostics</c>. False
     /// rethrows as <see cref="EdgeErrorCode.RagRetrievalFailed"/>.

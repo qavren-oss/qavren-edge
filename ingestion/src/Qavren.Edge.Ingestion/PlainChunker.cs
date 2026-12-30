@@ -13,7 +13,7 @@ namespace Qavren.Edge.Ingestion;
 /// <remarks>
 /// Spec 8.2 words the accumulation over <see cref="DocumentBlockKind.Paragraph"/> blocks, which is
 /// every block <see cref="PlainTextExtractor"/> emits. This implementation accumulates blocks of
-/// EVERY kind, because <c>auto</c> resolves here for any non-Markdown media type and a chunker that
+/// EVERY kind, because <c>auto</c> resolves here for unstructured media types and a chunker that
 /// silently dropped a <c>TableRow</c> would lose the document rather than chunk it. The emitted
 /// chunk takes the kind of the first block in the run.
 /// </remarks>

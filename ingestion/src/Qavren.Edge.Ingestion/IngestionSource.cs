@@ -103,16 +103,15 @@ public abstract class IngestionSource
     }
 
     /// <summary>
-    /// The one validation every source shares. A null, empty or whitespace id is 6055, raised at
-    /// construction rather than at the first document.
+    /// Validate built-in sources at construction and custom sources before their first write.
     /// </summary>
     internal static string ValidateId(string? sourceId)
     {
-        if (string.IsNullOrWhiteSpace(sourceId))
+        if (string.IsNullOrWhiteSpace(sourceId) || !DocumentIdEncoding.IsValid(sourceId))
         {
             throw new EdgeIngestionException(
                 EdgeErrorCode.IngestionSourceIdInvalid,
-                "An ingestion source id must be a non-empty, non-whitespace string.")
+                "An ingestion source id must be non-blank, well-formed Unicode.")
             {
                 Remediation = "Pass a stable source id - every state row and every stored chunk carries it.",
             };

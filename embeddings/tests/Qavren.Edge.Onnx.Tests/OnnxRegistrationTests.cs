@@ -57,7 +57,12 @@ public class OnnxRegistrationTests : IDisposable
     [Fact]
     public void TheDiagnosticsContributorReportsTheOnnxComponent()
     {
-        using var provider = Build(edge => edge.AddOnnx());
+        using var provider = Build(edge =>
+        {
+            // Device registrations use platform storage and a live thermal reading.
+            edge.Services.AddSingleton<IEdgeResourceMonitor>(new StubResourceMonitor());
+            edge.AddOnnx().UseModelPaths(new DefaultEdgeModelPaths(new TempPaths(_root)));
+        });
 
         var contributor = Assert.Single(provider.GetServices<IEdgeDiagnosticsContributor>());
         Assert.Equal("Qavren.Edge.Onnx", contributor.ComponentName);
@@ -102,13 +107,15 @@ public class OnnxRegistrationTests : IDisposable
 
         Assert.Equal(OrtLoggingLevel.ORT_LOGGING_LEVEL_WARNING, options.LogSeverity);
         Assert.Equal("qavren.edge", options.LogId);
-        Assert.True(options.BridgeNativeLogging);
+        Assert.Equal(!IsAotOnlyIos, options.BridgeNativeLogging);
         Assert.Null(options.ShareThreadPool);
         Assert.False(options.DisableOrtDllImportResolver);
     }
 
+    private static bool IsAotOnlyIos => OperatingSystem.IsIOS() && !System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported;
+
     [Fact]
-    public void TheStartupTaskBuildsCreationOptionsCarryingThoseDefaultsAndALoggingBridge()
+    public void TheStartupTaskBuildsCreationOptionsWithThePlatformLoggingDefault()
     {
         using var provider = Build(edge => edge.AddOnnx());
 
@@ -120,8 +127,8 @@ public class OnnxRegistrationTests : IDisposable
 
         Assert.Equal("qavren.edge", creationOptions.logId);
         Assert.Equal(OrtLoggingLevel.ORT_LOGGING_LEVEL_WARNING, creationOptions.logLevel);
-        Assert.True(hasBridge);
-        Assert.NotNull(creationOptions.loggingFunction);
+        Assert.Equal(!IsAotOnlyIos, hasBridge);
+        Assert.Equal(hasBridge, creationOptions.loggingFunction is not null);
     }
 
     [Fact]

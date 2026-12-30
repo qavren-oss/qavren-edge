@@ -47,7 +47,17 @@ Chat alone:
 builder.UseQavrenEdge(edge => edge
     .UseSqliteNative()
     .AddSqlite(o => o.DatabaseName = "notes.db")
-    .AddOnnxChat(ChatPresets.Llama32_1BInstructInt4));
+    .AddOnnxChat(ChatPresets.Llama32_1BInstructInt4)
+    .AddHuggingFaceModelSource());
+
+var models = sp.GetRequiredService<IChatModelProvisioner>();
+var plan = models.Plan();
+if (!plan.Provisioned)
+{
+    // The app shows the size and license, then asks for approval.
+    if (!plan.FitsOnDisk || !await ConfirmChatDownloadAsync(plan)) return;
+    await models.ProvisionAsync(cancellationToken: cancellationToken);
+}
 
 var chat = sp.GetRequiredService<IChatClient>();
 await foreach (var update in chat.GetStreamingResponseAsync("summarise my week"))
@@ -65,6 +75,7 @@ builder.UseQavrenEdge(edge => edge
     .AddVectorCollectionMigration<string, Note>(version: 1, "notes")
     .AddOnnxChat(ChatPresets.Llama32_1BInstructInt4,
                  pipeline: chat => chat.UseRag())
+    .AddEdgeRag(o => o.AttachEvidenceToResponse = true)
     .AddVectorStoreRetriever<string, Note>("notes",
         n => new RagSource(n.Key, n.Body) { Title = n.Title, Uri = n.Url }));
 ```
@@ -107,6 +118,31 @@ foreach (var citation in response.Messages[^1].Contents
     Console.WriteLine($"[{citation.Title}] {citation.Url}");
 ```
 
+### Per-answer evidence
+
+The registration above enables `RagOptions.AttachEvidenceToResponse`.
+Read `update.GetEvidence()` on the final streaming update or use the completed response.
+
+```csharp
+if (response.GetEvidence() is { } evidence)
+{
+    Console.WriteLine($"Context attached {evidence.ContextAttached}");
+    Console.WriteLine($"Citations resolved {evidence.ResolvedMarkers} ({evidence.CitationStatus})");
+}
+```
+
+Missing evidence is unknown. `Retrieval` distinguishes skipped, failed, empty and
+successful retrieval. Compare `RetrievedCount` and `IncludedCount` to see how
+many hits survived formatting. A zero-source budget follows the no-context policy
+when evidence is enabled. Legacy calls still throw 7204. The grounded flag tracks
+source inclusion even if a custom formatter emits no context message.
+
+`[1] [1] [9]` with one included source yields two resolved occurrences, one
+unresolved occurrence and one annotation with two spans. A valid citation can
+accompany a false claim. `Verification` remains `NotRun`. With evidence enabled,
+`AttachSourcesToResponse = false` hides source metadata and keeps marker spans.
+The answer itself can include quotes. Disable `EmitCitations` to skip parsing.
+
 ## There is no default preset
 
 `AddOnnxChat` takes a preset as a **required** argument. There is no
@@ -115,24 +151,23 @@ Licence is not a default anyone should inherit, and because App Store
 Review 4.2.3(ii) and Google Play's 500 MB base-module cap both require an
 app to know — and disclose — what it is about to download before it does.
 
-The two shipped presets, with their measured numbers:
+The two shipped presets and their budget estimates:
 
 | | `Llama32_1BInstructInt4` | `Qwen3_600MInt4` |
 |---|---|---|
 | Bundle download | **1.241 GB** decimal | **495 MB** decimal |
 | Weights (`model.onnx` + `.data`) | **1167.52 MiB** | **461.25 MiB** |
-| KV cache per token (2 B/elem) | **32 KiB** | **112 KiB** |
+| Estimated KV per token (2 B/elem) | **32 KiB** | **112 KiB** |
 | SPDX licence | `LicenseRef-LLAMA-3.2-Community` | `Apache-2.0` |
 
-**The smaller download wants *more* resident memory at a long context.**
-Qwen's bundle is 40% of Llama's size, but its KV cache is 3.5× as expensive
-per token (112 KiB vs 32 KiB) — a consequence of its geometry (28 layers ×
-8 KV heads × head size 128 vs Llama's 16 × 8 × 64), not of its weights.
-At a 4096-token context the arithmetic budget (`WorkspaceBytes` 192 MiB,
-`ReserveBytes` 192 MiB, `KvCacheBytesPerElement` 2) needs 1679.52 MiB for
-Llama and 1293.25 MiB for Qwen; the ladder down to 1024 tokens buys Llama
-only 96 MiB (6%) but buys Qwen 336 MiB (26%) — the KV-dominated shape the
-context ladder exists for, stated with numbers instead of an adjective.
+Qwen's KV cache costs 3.5 times as much per token as Llama's because of
+its geometry (28 layers × 8 KV heads × head size 128 vs 16 × 8 × 64).
+At 4,096 tokens the arithmetic budget with 192 MiB each for workspace and
+reserve is 1,679.52 MiB for Llama and 1,293.25 MiB for Qwen. Both pinned
+graphs declare float32 past keys. On Windows x64 the extra working set for
+a second generator was close to **four** bytes per KV element. Treat the
+two-byte estimates as planning inputs. Measure peak use and leave room
+for the app on each target device.
 
 ## Nothing downloads implicitly
 
@@ -151,25 +186,32 @@ reads connectivity itself — that would be a MAUI or per-platform
 dependency in a package that has to work on a bare `ServiceCollection` —
 so the app supplies that one line.
 
-## What the transfer does not do
+## Foreground transfer and retry
 
-The transfer is a plain `HttpClient` (SP2's `HttpOnnxModelSource`), not an
-`NSURLSession` background transfer and not driven by an Android foreground
-service or a `WorkManager` job:
+`AddOnnxChat` registers the chat services. Register an HTTP source explicitly
+in a chat-only app that downloads models. The default embedding registration
+already supplies the shared HTTP source. `ConfirmChatDownloadAsync` above
+is the app's own confirmation UI.
 
-- **Foreground-only.** Backgrounding the app stalls the transfer, and iOS
-  will suspend the process outright.
-- **Resumable, not restarted.** Every verified byte range is already on
-  disk under the model root with its marker, so the next foregrounded
-  `ProvisionAsync` continues from where it stopped and never from zero.
-- **No background-transfer integration ships in v1.** An app whose users
-  will realistically background a 1.24 GB download should drive
-  `ProvisionAsync` from its own foreground service or `WorkManager` job —
-  the method is cancellation-safe and resumable precisely so that it can
-  be — but this library ships no wrapper for either.
-- **Android process death is the app's problem.** A long-running transfer
-  from a plain activity or a MAUI page can be killed with the process. The
-  resumability contract above makes that survivable, not unattended.
+The library uses `HttpClient` in the app process. No OS job takes over when
+the app is suspended or terminated. After an interruption, call `Plan()`
+again, recheck network policy and available space, and let the user retry
+`ProvisionAsync`. The policy hook runs once per provisioning call when the
+model is absent. To stop a transfer when connectivity changes, monitor the
+connection in the app and cancel the operation token.
+
+The plan estimates remaining bytes from file lengths. A partial file is
+unverified. A server honoring `Range` can continue it with HTTP 206. HTTP
+200 restarts that file, so the actual transfer may exceed the estimate.
+An unsatisfiable range (416) discards the partial file before retrying.
+The source rechecks completed files and verifies each full digest before
+the store publishes the bundle's ready marker. A cancellation leaves no
+scheduled retry.
+
+In a [Pixel 10 Pro XL study](https://edge.qavrensolutions.com/benchmarks.html#pixel-foreground-transfers),
+downloads continued after Home while the process could run. File writes
+paused during a confirmed process freeze. A successful return to the
+same process does not guarantee recovery after process death.
 
 ## Two iOS entitlements are a consumer requirement
 
@@ -223,11 +265,22 @@ off" — until that item is measured.
 
 ## Turns serialise
 
-One gate per model, one cached `Generator`; a second concurrent turn
-queues and a fifth is refused with `ChatBusy` (7105). On a phone that is
-the point — the GenAI C API is not thread safe, so this is not a
-limitation to work around. On a server it is a throughput ceiling: one
-model instance serves one turn at a time.
+Use the registered client for all turns on a model. It serialises turns
+and keeps at most one cached `Generator`. By default, four turns can wait
+behind the active turn. Another waiting turn gets `ChatBusy` (7105).
+Separate clients have separate gates and cannot safely share a model
+concurrently.
+
+On a cache hit, the client prefills the new prompt tokens. If a reply
+stopped at an output cap or stop marker, GenAI may still need to evaluate
+the last selected token. The client includes that token once with the
+new prompt, closing the [gap found on Windows](https://edge.qavrensolutions.com/benchmarks.html#check-native-token-replay).
+`PromptTokensAppended` counts only new prompt tokens. The client rebuilds
+from the full prompt if GenAI refuses the rewind.
+
+[Input batching can affect greedy text](https://edge.qavrensolutions.com/benchmarks.html#single-entry-fix).
+To prefill the full prompt every turn, set `options.EnableConversationCache = false`
+in `AddOnnxChat`.
 
 ## No tool calling, no structured output by default, no multimodal
 
@@ -329,6 +382,13 @@ closure trim clean under `IsAotCompatible`, nothing about runtime behaviour
 on a device. There is **no published tokens/sec or peak-RSS figure for ORT
 GenAI on any Apple device** as of this task — every phone number anywhere
 in this repo is a vivo X300 under Android 16.
+
+A non-MAUI `net10.0-ios` consumer of `Qavren.Edge.Chat.Onnx` links on the
+iOS 27.3 simulator with `MtouchLink=SdkOnly` and no trim warning from a Qavren
+assembly, and the linked assembly still carries the `genAiVersion` value. The two
+upstream `IL2104` warnings it does get are in the
+[embeddings packaging notes](../embeddings/README.md#packaging). That is a
+simulator link, not a device run.
 
 ### The tier-2 fixture's tokenizer is accepted, proved end-to-end
 

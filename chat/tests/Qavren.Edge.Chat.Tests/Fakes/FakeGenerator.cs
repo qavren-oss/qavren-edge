@@ -67,6 +67,10 @@ internal sealed class FakeGenerator : IChatGenerator
     /// <summary>Called inside each <c>AppendTokens</c>, before anything is appended: where a terminate lands "mid-prefill".</summary>
     public Action<FakeGenerator>? BeforeAppend { get; set; }
 
+    public bool CanContinue { get; set; } = true;
+
+    public int[]? PrepareContinuation(int[] delta) => CanContinue ? delta : null;
+
     public void AppendTokens(ReadOnlySpan<int> tokens)
     {
         BeforeAppend?.Invoke(this);

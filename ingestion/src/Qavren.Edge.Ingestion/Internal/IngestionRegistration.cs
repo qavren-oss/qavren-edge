@@ -19,6 +19,14 @@ internal sealed class IngestionRegistration
         MigrationVersion = migrationVersion;
     }
 
+    public Action? CheckSpace { get; set; }
+
+    public bool Managed { get; set; }
+
+    public IndexProfile? Profile { get; init; }
+
+    public EdgeVectorStore? PhysicalStore { get; init; }
+
     public IngestionOptions Options { get; }
 
     public MEVD.VectorStoreCollectionDefinition Definition { get; }
@@ -30,6 +38,8 @@ internal sealed class IngestionRegistration
     public int MigrationVersion { get; }
 
     public string CollectionName => Options.CollectionName;
+
+    public ChunkerRegistry Chunkers { get; set; } = null!;
 
     public string? EmbeddingIdentity { get; set; }
 
@@ -211,6 +221,40 @@ internal sealed class IngestionRunControl
     private readonly Lock _gate = new();
     private TaskCompletionSource _checkpoint = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private string? _stopReason;
+    private CancellationTokenSource? _rebuild;
+    private bool _paused;
+
+    internal void PauseRebuilds(bool paused)
+    {
+        lock (_gate)
+        {
+            _paused = paused;
+        }
+    }
+
+    // A rebuild spans multiple runner calls, including inventory and validation outside a run.
+    internal bool BeginRebuild(CancellationTokenSource stop)
+    {
+        lock (_gate)
+        {
+            if (_paused || _rebuild is not null)
+            {
+                return false;
+            }
+
+            _rebuild = stop;
+            return true;
+        }
+    }
+
+    internal void EndRebuild()
+    {
+        lock (_gate)
+        {
+            _rebuild = null;
+        }
+    }
+
     private bool _stopFromLifecycle;
     private int _shrinkDivisor = 1;
 
@@ -288,6 +332,7 @@ internal sealed class IngestionRunControl
     {
         lock (_gate)
         {
+            _ = _rebuild?.CancelAsync();
             if (_stopReason is not null)
             {
                 return;

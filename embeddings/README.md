@@ -31,7 +31,8 @@ public sealed class Note
 // First complete the explicit provisioning step below if the model is unavailable locally.
 var notes = store.GetCollection<string, Note>("notes");
 await notes.UpsertAsync(new Note { Key = "n1", Title = "Roof leak", Body = "…" });
-await foreach (var hit in notes.HybridSearchAsync("water damage", ["roof", "leak"], top: 10))
+var options = new EdgeHybridSearchOptions<Note> { AdditionalProperty = n => n.Title };
+await foreach (var hit in notes.HybridSearchAsync("water damage", ["roof", "leak"], top: 10, options))
     Console.WriteLine($"{hit.Record.Title} {hit.Score:F4}");
 ```
 
@@ -113,6 +114,18 @@ estimated:
 On the APK path, trim `$(AndroidSupportedAbis)` to the ABIs you actually
 ship — leave the AAB path's ABI set alone; Play already splits it per device.
 
+A trimmed Apple app gets two `IL2104` warnings from this package's
+dependencies and none from a Qavren assembly. Under the default link mode and
+under `MtouchLink=SdkOnly` the Apple SDK keeps a NuGet assembly whole unless it
+is marked trimmable, so the trimmer analyzes code nothing calls:
+`BpeOptions(string, string)` in `Microsoft.ML.Tokenizers` (`IL2026`) and an
+unused suppression in `Google.Protobuf`'s `JsonFormatter` (`IL2121`). Qavren
+uses neither. If your build treats warnings as errors, add
+`<WarningsNotAsErrors>$(WarningsNotAsErrors);IL2104</WarningsNotAsErrors>`.
+Measured on a non-MAUI `net10.0-ios` consumer of `Qavren.Edge.Embeddings.Onnx`
+and `Qavren.Edge.Chat.Onnx`, iOS 27.3 arm64 simulator, SDK 10.0.401. Not run on
+a device, and `MtouchLink=Full` is unmeasured.
+
 **No size number of our own is stated here until §19 item 3 is measured** —
 the actual `.apk`/`.aab` delta and iOS `__TEXT` delta that adding
 `Qavren.Edge.Onnx` costs a real package. That measurement lands in the
@@ -127,6 +140,45 @@ fusion) returns an **RRF score** — higher is better. `Microsoft.Extensions.Vec
 has no attribute or convention for declaring which direction a given `Score`
 runs, so this is the one thing a caller has to just know rather than
 discover from the type system.
+
+## Explain a hybrid score
+
+Use the concrete `EdgeVectorStore` to obtain a typed collection or a dynamic
+collection. Pass the same input, keywords and options to inspect the lane ranks
+and contributions in one search. The example above indexes both title and body,
+so choose the full-text field explicitly.
+
+```csharp
+var collection = services.GetRequiredService<EdgeVectorStore>().GetCollection<string, Note>("notes");
+var tuning = new EdgeHybridSearchOptions<Note>
+{
+    AdditionalProperty = note => note.Title,
+    VectorWeight = 2,
+    KeywordWeight = 1,
+    RrfK = 60,
+    CandidateCount = 40,
+};
+
+await foreach (var hit in collection.HybridSearchWithExplanationAsync(
+    "water damage", ["roof", "leak"], 10, tuning, cancellationToken))
+{
+    Console.WriteLine($"Vector rank {hit.Vector.Rank}, contribution {hit.Vector.Contribution:G8}");
+    Console.WriteLine($"Keyword rank {hit.Keyword.Rank}, contribution {hit.Keyword.Contribution:G8}");
+    Console.WriteLine($"Fused score {hit.Result.Score:G8}");
+}
+```
+
+Lower `RawScore` is better within each lane for this query (vector distance or
+FTS5 BM25). Fusion uses one-based positions. With the settings above, ranks
+2 and 1 contribute `2 / 62` and `1 / 61`. Use `Result.Score` for ranking.
+The tests compare the contribution sum with an absolute tolerance of `1e-12`
+at these weights. Ties have no guaranteed order.
+
+A null rank and raw score mean the row missed that lane's candidate set.
+It may still contain a search term. Its contribution is zero. A zero-weight
+lane retains its rank. `CandidateCount` reports the effective limit, capped
+at 4096. With empty keywords, hybrid search uses `top + skip` neighbors and
+vector ranks alone. Plain `SearchAsync` returns distances without fusion.
 
 ## Semantic Kernel caveat
 

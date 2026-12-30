@@ -78,6 +78,7 @@ public class VectorSearchBenchmarks
                      ("Search", Search().GetAwaiter().GetResult()),
                      ("SearchFiltered", SearchFiltered().GetAwaiter().GetResult()),
                      ("Hybrid", Hybrid().GetAwaiter().GetResult()),
+                     ("HybridExplained", HybridExplained().GetAwaiter().GetResult()),
                      ("HybridFiltered", HybridFiltered().GetAwaiter().GetResult()),
                  })
         {
@@ -107,7 +108,10 @@ public class VectorSearchBenchmarks
     [Benchmark]
     public Task<int> HybridFiltered() => Count(_collection!.HybridSearchAsync(_query, _keywords, Top, _hybridFiltered));
 
-    private static async Task<int> Count(IAsyncEnumerable<VectorSearchResult<BenchRecord>> results)
+    [Benchmark]
+    public Task<int> HybridExplained() => Count(_collection!.HybridSearchWithExplanationAsync(_query, _keywords, Top));
+
+    private static async Task<int> Count<T>(IAsyncEnumerable<T> results)
     {
         var count = 0;
         await foreach (var _ in results.ConfigureAwait(false))

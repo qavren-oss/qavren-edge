@@ -6,12 +6,9 @@ namespace Qavren.Edge.Onnx;
 /// Process-wide ONNX Runtime settings, applied by the order-200 startup task.
 /// </summary>
 /// <remarks>
-/// <see cref="LogSeverity"/> and <see cref="BridgeNativeLogging"/> default together, and the pair
-/// is the reason a consumer sees ORT's native warnings in their own <c>ILogger</c> with no
-/// configuration: <see cref="LogSeverity"/> is what the environment passes to
-/// <c>EnvironmentCreationOptions</c>, and <see cref="BridgeNativeLogging"/> is what installs the
-/// <c>DOrtLoggingFunction</c> that forwards them. Turning the bridge off leaves ORT logging to its
-/// own stderr sink, which on a device is nowhere.
+/// By default, ORT forwards native warnings to <c>ILogger</c> except on AOT-only iOS.
+/// There the ORT logging callback needs runtime code generation, so the native sink is used.
+/// <see cref="LogSeverity"/> and <see cref="LogId"/> still apply.
 /// </remarks>
 public sealed class OnnxOptions
 {
@@ -22,7 +19,9 @@ public sealed class OnnxOptions
     public string LogId { get; set; } = "qavren.edge";
 
     /// <summary>Bridges ORT's native logger into <c>ILogger</c> through <c>DOrtLoggingFunction</c>.</summary>
-    public bool BridgeNativeLogging { get; set; } = true;
+    /// <remarks>Defaults to false on AOT-only iOS because ORT cannot generate its callback there.</remarks>
+    public bool BridgeNativeLogging { get; set; } =
+        !OperatingSystem.IsIOS() || System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported;
 
     /// <summary>
     /// Calls <c>SessionOptions.DisablePerSessionThreads()</c> so every session shares one process

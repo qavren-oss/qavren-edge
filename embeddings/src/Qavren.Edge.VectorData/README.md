@@ -27,9 +27,19 @@ public sealed class Note
 
 var notes = store.GetCollection<string, Note>("notes");
 await notes.UpsertAsync(new Note { Key = "n1", Title = "Roof leak", Body = "…" });
-await foreach (var hit in notes.HybridSearchAsync("water damage", ["roof", "leak"], top: 10))
+var options = new EdgeHybridSearchOptions<Note> { AdditionalProperty = n => n.Title };
+await foreach (var hit in notes.HybridSearchAsync("water damage", ["roof", "leak"], top: 10, options))
     Console.WriteLine($"{hit.Record.Title} {hit.Score:F4}");
 ```
+
+For an opt-in breakdown, call `HybridSearchWithExplanationAsync` with the same
+arguments on an `EdgeVectorStore` collection (typed or dynamic). `hit.Result`
+holds the ordinary result. `hit.Vector` and `hit.Keyword` report one-based
+rank, raw score, weight and contribution. Lower vector distance and lower FTS5
+BM25 are better within a query. The fused score sums `weight / (RrfK + rank)`
+for the lanes where the row is a candidate. A missing lane has null rank and
+raw score and contributes zero. A keyword match can fall outside the candidate
+limit. Ties have no guaranteed order.
 
 For collections registered by `AddIngestion`, the DI store validates the
 embedding identity before vector search, hybrid search and upsert. Use the

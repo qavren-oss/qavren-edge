@@ -20,6 +20,28 @@ public sealed class RemovalTests
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task Malformed_ids_cannot_replace_prune_or_remove_a_different_document()
+    {
+        using var host = await IngestionTestHost.StartAsync();
+        var pipeline = host.Pipeline;
+        const string source = "source-\uFFFD";
+        const string document = "doc-\uFFFD";
+        var seed = await pipeline.RunAsync(new RecordingSource(source).Add(document, "original"), cancellationToken: Token);
+        Assert.Equal(1, seed.ChunksAdded);
+
+        var badSource = new RecordingSource("source-\uD800").Add(document, "replacement");
+        var badDocument = new RecordingSource(source).Add("doc-\uDC00", "replacement");
+        await Assert.ThrowsAsync<EdgeIngestionException>(() => pipeline.RunAsync(badSource, cancellationToken: Token));
+        var failed = await pipeline.RunAsync(badDocument, cancellationToken: Token);
+        Assert.Equal(IngestionRunOutcome.Failed, failed.Outcome);
+        Assert.Empty(badDocument.Opens);
+        await Assert.ThrowsAsync<ArgumentException>(() => pipeline.PruneAsync(badDocument, cancellationToken: Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => pipeline.RemoveSourceAsync(badSource.Id, ct: Token));
+        await Assert.ThrowsAsync<ArgumentException>(() => pipeline.RemoveDocumentAsync(source, "doc-\uD800", ct: Token));
+        Assert.Equal(1, await pipeline.RemoveDocumentAsync(source, document, ct: Token));
+    }
+
+    [Fact]
     public async Task RemoveDocument_takes_the_chunks_and_the_state_row_in_one_transaction()
     {
         using var provider = BuildWithSpy(out var spy);

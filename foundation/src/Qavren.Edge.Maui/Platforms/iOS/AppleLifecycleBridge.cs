@@ -9,6 +9,9 @@ namespace Qavren.Edge.Maui;
 internal static class AppleLifecycleBridge
 {
     private static NSObject? _memoryWarningToken;
+    private static NSObject? _backgroundToken;
+    private static NSObject? _foregroundToken;
+    private static bool _sleeping;
 
     internal static void Configure(ILifecycleBuilder events) => events.AddiOS(ios => ios
         .FinishedLaunching((_, _) =>
@@ -20,12 +23,29 @@ internal static class AppleLifecycleBridge
             _memoryWarningToken ??= UIApplication.Notifications.ObserveDidReceiveMemoryWarning(
                 (_, _) => Raise(l => l.RaiseMemoryPressureAsync(EdgeMemoryPressure.Critical)));
 
+            // Scene-based apps bypass the application delegate's background and foreground
+            // callbacks. Observe the app as a whole so a second window cannot double-dispatch.
+            _backgroundToken ??= UIApplication.Notifications.ObserveDidEnterBackground(
+                (_, _) => SleepInsideBackgroundTask());
+            _foregroundToken ??= UIApplication.Notifications.ObserveWillEnterForeground((_, _) =>
+            {
+                // UIKit also posts this on the first scene connection.
+                if (_sleeping)
+                {
+                    _sleeping = false;
+                    Raise(l => l.RaiseResumedAsync());
+                }
+            });
+
             return true;
         })
-        .DidEnterBackground(_ => SleepInsideBackgroundTask())
-        .WillEnterForeground(_ => Raise(l => l.RaiseResumedAsync()))
         .WillTerminate(_ =>
         {
+            _sleeping = false;
+            _backgroundToken?.Dispose();
+            _backgroundToken = null;
+            _foregroundToken?.Dispose();
+            _foregroundToken = null;
             _memoryWarningToken?.Dispose();
             _memoryWarningToken = null;
             Raise(l => l.RaiseStoppingAsync());
@@ -37,6 +57,13 @@ internal static class AppleLifecycleBridge
     /// </summary>
     private static void SleepInsideBackgroundTask()
     {
+        // UIKit delivers both application notifications on the main thread.
+        if (_sleeping)
+        {
+            return;
+        }
+
+        _sleeping = true;
         var application = UIApplication.SharedApplication;
         var taskId = UIApplication.BackgroundTaskInvalid;
         taskId = application.BeginBackgroundTask("qavren-edge-sleep", () => application.EndBackgroundTask(taskId));

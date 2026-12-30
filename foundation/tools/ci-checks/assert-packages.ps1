@@ -16,7 +16,7 @@ Run after `dotnet pack QavrenEdge.slnx -c Release -o artifacts/packages-stable
 #>
 param(
     [string]$PackagesDir = 'artifacts/packages',
-    [int]$ExpectedCount = 17,
+    [int]$ExpectedCount = 18,
     [string]$StableOverride,
     [string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 )

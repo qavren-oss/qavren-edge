@@ -88,7 +88,8 @@ public class FakeVectorCollection : MEVD.VectorStoreCollection<string, TestRecor
         LastSearchValue = searchValue;
         LastKeywords = [];
 
-        foreach (var row in Rows.OrderBy(r => r.VectorScore).Skip(LastSkip).Take(top))
+        var filter = options?.Filter?.Compile(preferInterpretation: true);
+        foreach (var row in Rows.Where(r => filter?.Invoke(r.Record) ?? true).OrderBy(r => r.VectorScore).Skip(LastSkip).Take(top))
         {
             yield return new MEVD.VectorSearchResult<TestRecord>(row.Record, row.VectorScore);
         }
@@ -204,7 +205,8 @@ public sealed class FakeHybridVectorCollection : FakeVectorCollection, MEVD.IKey
         LastSearchValue = searchValue;
         LastKeywords = [.. keywords];
 
-        foreach (var row in Rows.OrderByDescending(r => r.HybridScore).Skip(LastSkip).Take(top))
+        var filter = options?.Filter?.Compile(preferInterpretation: true);
+        foreach (var row in Rows.Where(r => filter?.Invoke(r.Record) ?? true).OrderByDescending(r => r.HybridScore).Skip(LastSkip).Take(top))
         {
             yield return new MEVD.VectorSearchResult<TestRecord>(row.Record, row.HybridScore);
         }

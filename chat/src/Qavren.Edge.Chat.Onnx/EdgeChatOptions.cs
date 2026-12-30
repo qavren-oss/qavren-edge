@@ -242,7 +242,8 @@ public sealed class EdgeChatOptions
 
     /// <summary>
     /// Keep ONE <c>Generator</c> alive between turns, keyed by <c>ChatOptions.ConversationId</c>,
-    /// so a follow-up skips prefill.
+    /// so a matching follow-up prefills only the new prompt tokens and any pending answer token.
+    /// If the model cannot replay that token, the client rebuilds from the full prompt.
     /// <para>
     /// <b>A null id never hits the cache.</b> Not "matches the cached null" - never hits. Two
     /// unrelated conversations that both leave the field null would otherwise share one KV cache

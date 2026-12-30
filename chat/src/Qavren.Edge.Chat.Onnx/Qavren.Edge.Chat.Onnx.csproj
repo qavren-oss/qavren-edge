@@ -32,13 +32,24 @@
   <!-- Plan adjustment 1. Microsoft.ML.OnnxRuntimeGenAI.dll reports AssemblyVersion 0.0.0.0,
        FileVersion 0.0.0.0 and carries no AssemblyInformationalVersionAttribute, and the managed
        surface has no version API - so spec 14.3's genAiVersion key cannot be read off the
-       assembly. It is taken from the CPM item that is already the single source of truth. -->
-  <ItemGroup>
-    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
-      <_Parameter1>OnnxRuntimeGenAIVersion</_Parameter1>
-      <_Parameter2>@(PackageVersion->WithMetadataValue('Identity','Microsoft.ML.OnnxRuntimeGenAI')->'%(Version)')</_Parameter2>
-    </AssemblyAttribute>
-  </ItemGroup>
+       assembly. It is taken from the CPM item that is already the single source of truth.
+       A generated constant, NOT an AssemblyMetadataAttribute: the iOS and Android SDKs strip every
+       instance of that attribute (System.AggressiveAttributeTrimming), so reading it back is
+       IL2045 in a consumer's build and "(unknown)" in a trimmed app. No Inputs/Outputs: the
+       Compile item has to be added on every build, and WriteOnlyWhenDifferent keeps the timestamp. -->
+  <Target Name="_QedgeWriteGenAiPin" BeforeTargets="BeforeCompile;CoreCompile">
+    <PropertyGroup>
+      <_QedgeGenAiPin>@(PackageVersion->WithMetadataValue('Identity','Microsoft.ML.OnnxRuntimeGenAI')->'%(Version)')</_QedgeGenAiPin>
+      <_QedgeGenAiPinFile>$(IntermediateOutputPath)GenAiPin.g.cs</_QedgeGenAiPinFile>
+    </PropertyGroup>
+    <Error Condition="'$(_QedgeGenAiPin)' == ''" Text="No PackageVersion item for Microsoft.ML.OnnxRuntimeGenAI: genAiVersion has no source." />
+    <WriteLinesToFile File="$(_QedgeGenAiPinFile)" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="// &lt;auto-generated/&gt;;namespace Qavren.Edge.Chat.Internal%3B;internal static class GenAiPin { internal const string Version = &quot;$(_QedgeGenAiPin)&quot;%3B }" />
+    <ItemGroup>
+      <Compile Include="$(_QedgeGenAiPinFile)" />
+      <FileWrites Include="$(_QedgeGenAiPinFile)" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.ML.OnnxRuntimeGenAI" />

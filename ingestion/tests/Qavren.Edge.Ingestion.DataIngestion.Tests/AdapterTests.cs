@@ -12,6 +12,32 @@ namespace Qavren.Edge.Ingestion.DataIngestion.Tests;
 /// </summary>
 public sealed class AdapterTests
 {
+    [Fact]
+    public async Task Csv_preserves_multiline_records_and_repeated_header_context()
+    {
+        const string text = "ID, Name\n1,\"first\nitem\"\n2, next";
+        var csv = await new CsvExtractor(true).ExtractAsync(
+            new("table.csv", IngestionMediaTypes.Csv, _ => ValueTask.FromResult<Stream>(new MemoryStream(Encoding.UTF8.GetBytes(text)))),
+            new("table", "chunks", 1024, new(), new FakeLogger()), Token);
+        var medi = EdgeDocumentConverter.ToMedi(csv);
+        var rebuilt = EdgeDocumentConverter.FromMedi(medi);
+        var tokenizer = new WhitespaceTokenizer();
+        var budget = new ChunkOptions { MaxTokens = 5, MinTokens = 1, OverlapTokens = 0 }
+            .Resolve(ChunkModelProfile.MiniLmL6V2Int8, tokenizer);
+        var adapter = new EdgeChunkerMediAdapter(new CsvRecordChunker(), budget, tokenizer);
+        var records = new List<string>();
+        await foreach (var chunk in adapter.ProcessAsync(medi, Token))
+        {
+            var start = Assert.IsType<int>(chunk.Metadata[EdgeChunkerMediAdapter.CharStartKey]);
+            var end = Assert.IsType<int>(chunk.Metadata[EdgeChunkerMediAdapter.CharEndKey]);
+            records.Add(rebuilt.Text[start..end]);
+            Assert.Equal("ID, Name\n" + records[^1], chunk.Content);
+            Assert.Equal(chunk.Content, chunk.Metadata[EdgeChunkerMediAdapter.EmbedTextKey]);
+        }
+
+        Assert.Equal(["1,\"first\nitem\"", "2, next"], records);
+    }
+
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     /// <summary>True only when real NFC is available; false under InvariantGlobalization.</summary>

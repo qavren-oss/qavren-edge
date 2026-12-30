@@ -7,6 +7,10 @@ namespace Qavren.Edge.VectorData.Tests.Fakes;
 public sealed class DeterministicEmbeddingGenerator(int dimensions)
     : IEmbeddingGenerator<string, Embedding<float>>
 {
+    private int _calls;
+
+    public int Calls => Volatile.Read(ref _calls);
+
     /// <inheritdoc />
     public Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(
         IEnumerable<string> values,
@@ -15,6 +19,7 @@ public sealed class DeterministicEmbeddingGenerator(int dimensions)
     {
         ArgumentNullException.ThrowIfNull(values);
 
+        Interlocked.Increment(ref _calls);
         var result = new GeneratedEmbeddings<Embedding<float>>();
         foreach (var value in values)
         {

@@ -58,6 +58,7 @@ dotnet add package Qavren.Edge.Ingestion          # ingestion core
 dotnet add package Qavren.Edge.Ingestion.Onnx     # real tokenizer + resource-aware throttle
 dotnet add package Qavren.Edge.Ingestion.Pdf      # PDF (PdfPig, Apache-2.0, opt-in)
 dotnet add package Qavren.Edge.Ingestion.OpenXml  # DOCX
+dotnet add package Qavren.Edge.Ingestion.Rag      # scoped chunk retrieval
 dotnet add package Qavren.Edge.Chat.Onnx          # local chat over ONNX Runtime GenAI
 dotnet add package Qavren.Edge.Rag                # retrieval-augmented generation recipe
 ```
@@ -76,6 +77,8 @@ The whole stack, composed once in `MauiProgram.cs`. Outside MAUI the same
 chain hangs off `services.AddQavrenEdge(edge => ...)`.
 
 ```csharp
+using Qavren.Edge.Ingestion.Rag;
+
 builder.UseQavrenEdge(edge => edge
     .UseSqliteNative()
     .AddSqlite(o => o.DatabaseName = "notes.db")
@@ -86,7 +89,7 @@ builder.UseQavrenEdge(edge => edge
     .AddPdfExtractor()                           // optional
     .AddOnnxChat(ChatPresets.Qwen3_600MInt4,     // there is no default preset
                  pipeline: chat => chat.UseRag())
-    .AddRetriever(ChunkRetriever));
+    .AddIngestionRetriever("chunks"));
 ```
 
 `AddIngestion` claims two consecutive migration versions, `N` for the
@@ -116,39 +119,20 @@ a [separate rebuild](ingestion/README.md#rebuilding-after-a-model-change).
 Named embedding registrations use the keyed `IEmbeddingModelProvisioner`.
 Chat approval is separate and uses `IChatModelProvisioner`.
 
-`Qavren.Edge.Rag` retrieves through any `Microsoft.Extensions.VectorData`
-collection. `AddVectorStoreRetriever<TKey, TRecord>(collectionName, project)`
-is the one-liner for a typed record; the ingestion collection is dynamic, so it
-goes through `DelegateRetriever`:
+`Qavren.Edge.Ingestion.Rag` resolves the registered collection and its query
+generator on each turn. For typed records use `AddVectorStoreRetriever`.
+To restrict a turn, supply the exact IDs used during ingestion.
 
 ```csharp
-static IEdgeRetriever ChunkRetriever(IServiceProvider services)
-{
-    var chunks = services.GetRequiredService<EdgeVectorStore>().GetDynamicCollection(
-        "chunks",
-        IngestionSchema.BuildDefinition(
-            dimensions: 384, DistanceFunction.CosineDistance, fullTextIndexed: true));
-
-    return new DelegateRetriever("ingestion-chunks", async (query, request, ct) =>
-    {
-        var sources = new List<RagSource>();
-
-        await foreach (var hit in chunks.HybridSearchAsync(
-            query, request.Keywords?.ToArray() ?? [], request.Top, cancellationToken: ct))
-        {
-            var chunk = IngestedChunk.FromRecord(hit.Record);
-            sources.Add(new RagSource(chunk.Key, chunk.Text)
-            {
-                Title = chunk.Breadcrumb,
-                Score = hit.Score ?? 0,
-                ScoreKind = RetrievalScoreKind.Relevance,   // HybridSearchAsync fuses by RRF
-            });
-        }
-
-        return sources;
-    });
-}
+var turn = new ChatOptions().SetRetrievalScope(new RetrievalScope(
+    documents: [new ScopedDocument("manuals", "warranty.md")]));
+var answerForDocument = await services.GetRequiredService<IChatClient>()
+    .GetResponseAsync("What is covered?", turn, cancellationToken);
 ```
+
+For mandatory selection, add `.AddEdgeRag(o => o.RequireScope = true)`
+to the registration and supply a scope on every turn. The application
+authorizes IDs and keeps chat history separate across access domains.
 
 Index the corpus once, then again whenever it changes. A re-run over an
 unchanged corpus costs one sequential read per document and nothing else:
@@ -215,6 +199,7 @@ crosses sideways.
 | `Qavren.Edge.Ingestion.Pdf` | `net10.0` | `AddPdfExtractor()`; page-at-a-time, stream-only | `PdfPig` 0.1.16 (**Apache-2.0**, which is why this is opt-in) |
 | `Qavren.Edge.Ingestion.OpenXml` | `net10.0` | `AddDocxExtractor()` | `DocumentFormat.OpenXml` 3.5.1 (MIT; separate for size) |
 | `Qavren.Edge.Ingestion.Onnx` | `net10.0` | `AddOnnxIngestion()`: the embedding preset's tokenizer as the chunk tokenizer, a throttle over the resource monitor | none new |
+| `Qavren.Edge.Ingestion.Rag` | `net10.0` | Scoped retrieval and citations for ingested chunks | `Qavren.Edge.Ingestion`, `Qavren.Edge.Rag` |
 | `Qavren.Edge.Ingestion.DataIngestion` | `net10.0` | The `Microsoft.Extensions.DataIngestion` shim, both directions. Prerelease only | `Microsoft.Extensions.DataIngestion.Abstractions` 10.10.0-preview |
 | `Qavren.Edge.Chat.Onnx` | `net10.0`, `net10.0-android`, `-ios`, `-maccatalyst` | `AddOnnxChat()`: an `IChatClient` over ONNX Runtime GenAI, KV-cache-aware memory budget, consent-gated provisioning, thermally paced streaming | `Microsoft.ML.OnnxRuntimeGenAI` 0.15.2, `Microsoft.Extensions.AI` 10.11.1 |
 | `Qavren.Edge.Rag` | `net10.0` | `UseRag()`, `AddVectorStoreRetriever()`, numbered context under a token budget, `[n]` citations, `ExtractiveChatClient` | `Microsoft.Extensions.AI` 10.11.1, `Microsoft.Extensions.VectorData.Abstractions` 10.11.1 |
@@ -227,7 +212,8 @@ GenAI ships no Windows platform managed asset, so a Windows app binds the
 ## Supported platforms
 
 Managed-only packages (`Qavren.Edge.Core`, `Qavren.Edge.Sqlite`,
-`Qavren.Edge.VectorData`, `Qavren.Edge.Ingestion` with external generators, and
+`Qavren.Edge.VectorData`, `Qavren.Edge.Ingestion` with external generators,
+`Qavren.Edge.Ingestion.Rag` and
 `Qavren.Edge.Rag`) target `net10.0`. Every OS floor below comes from the shipped
 native assets an app adopts, not a framework ceiling this suite chose.
 

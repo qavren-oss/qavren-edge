@@ -10,7 +10,7 @@ dotnet add package Qavren.Edge.Maui
 
 Add the packages the chain below needs as you go: `Qavren.Edge.Embeddings.Onnx`,
 `Qavren.Edge.VectorData`, `Qavren.Edge.Ingestion` (with `.Onnx`, `.Pdf`,
-`.OpenXml`, `.DataIngestion`), `Qavren.Edge.Chat.Onnx`, `Qavren.Edge.Rag`.
+`.OpenXml`, `.Rag`, `.DataIngestion`), `Qavren.Edge.Chat.Onnx`, `Qavren.Edge.Rag`.
 `Qavren.Edge.Ingestion.DataIngestion` is prerelease only regardless of the
 suite's own version — add it with `--prerelease`.
 
@@ -18,6 +18,8 @@ The whole stack, composed once in `MauiProgram.cs`. Outside MAUI the same
 chain hangs off `services.AddQavrenEdge(edge => ...)`.
 
 ```csharp
+using Qavren.Edge.Ingestion.Rag;
+
 builder.UseQavrenEdge(edge => edge
     .UseSqliteNative()
     .AddSqlite(o => o.DatabaseName = "notes.db")
@@ -28,45 +30,26 @@ builder.UseQavrenEdge(edge => edge
     .AddPdfExtractor()                           // optional
     .AddOnnxChat(ChatPresets.Qwen3_600MInt4,     // there is no default preset
                  pipeline: chat => chat.UseRag())
-    .AddRetriever(ChunkRetriever));
+    .AddIngestionRetriever("chunks"));
 ```
 
 `AddIngestion` claims two consecutive migration versions, `N` for the
 collection and `N + 1` for the state tables it owns.
 
-`Qavren.Edge.Rag` retrieves through any `Microsoft.Extensions.VectorData`
-collection. `AddVectorStoreRetriever<TKey, TRecord>(collectionName, project)`
-is the one-liner for a typed record; the ingestion collection is dynamic, so it
-goes through `DelegateRetriever`:
+`Qavren.Edge.Ingestion.Rag` resolves the registered collection and its query
+generator on each turn. For typed records use `AddVectorStoreRetriever`.
+To restrict a turn, supply the exact IDs used during ingestion.
 
 ```csharp
-static IEdgeRetriever ChunkRetriever(IServiceProvider services)
-{
-    var chunks = services.GetRequiredService<EdgeVectorStore>().GetDynamicCollection(
-        "chunks",
-        IngestionSchema.BuildDefinition(
-            dimensions: 384, DistanceFunction.CosineDistance, fullTextIndexed: true));
-
-    return new DelegateRetriever("ingestion-chunks", async (query, request, ct) =>
-    {
-        var sources = new List<RagSource>();
-
-        await foreach (var hit in chunks.HybridSearchAsync(
-            query, request.Keywords?.ToArray() ?? [], request.Top, cancellationToken: ct))
-        {
-            var chunk = IngestedChunk.FromRecord(hit.Record);
-            sources.Add(new RagSource(chunk.Key, chunk.Text)
-            {
-                Title = chunk.Breadcrumb,
-                Score = hit.Score ?? 0,
-                ScoreKind = RetrievalScoreKind.Relevance,   // HybridSearchAsync fuses by RRF
-            });
-        }
-
-        return sources;
-    });
-}
+var turn = new ChatOptions().SetRetrievalScope(new RetrievalScope(
+    documents: [new ScopedDocument("manuals", "warranty.md")]));
+var answerForDocument = await services.GetRequiredService<IChatClient>()
+    .GetResponseAsync("What is covered?", turn, cancellationToken);
 ```
+
+For mandatory selection, add `.AddEdgeRag(o => o.RequireScope = true)`
+to the registration and supply a scope on every turn. The application
+authorizes IDs and keeps chat history separate across access domains.
 
 ## Upgrading from first-use downloads
 
@@ -104,6 +87,13 @@ if (!chatPlan.Provisioned)
     await chatModels.ProvisionAsync(progress, cancellationToken);
 }
 ```
+
+Both provisioners use foreground transfers. After interruption, refresh the
+plan and ask before retrying. An HTTP server can ignore a range request and
+send the entire file, so the estimate can be low. A chat-only app using
+HTTP must register `AddHuggingFaceModelSource()` or its own source.
+The [foreground replay](benchmarks.md#foreground-transfer-replay) measures
+the cost of restarting a file.
 
 Applications using low-level `AddOnnxModel` directly can set
 `OnnxSessionOptions.LocalOnly` to restrict session acquisition to local files.

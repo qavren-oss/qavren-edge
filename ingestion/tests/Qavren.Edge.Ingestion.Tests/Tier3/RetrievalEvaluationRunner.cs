@@ -41,7 +41,29 @@ internal sealed record RetrievalEvalConfigSpec(
     double VectorWeight = 1.0,
     double KeywordWeight = 1.0,
     int CandidateMultiplier = 4,
-    string? SkipReason = null);
+    string? SkipReason = null,
+    bool StudyNomic512 = false)
+{
+    public int Dimensions => StudyNomic512 ? 512 : Preset.Dimensions;
+
+    public EdgeBuilder RegisterModel(EdgeBuilder edge, IEdgeModelPaths paths) =>
+        edge.AddOnnxEmbeddings(o =>
+        {
+            if (StudyNomic512 && Preset.Manifest != EmbeddingPresets.NomicEmbedTextV15Int8.Manifest)
+            {
+                throw new InvalidOperationException("Only the pinned Nomic graph is eligible for the width study.");
+            }
+
+            o.Preset = StudyNomic512 ? Preset with { Normalize = false } : Preset;
+            o.ModelSource = new FileOnnxModelSource(paths, StagedDirectory!);
+        }, pipeline =>
+        {
+            if (StudyNomic512)
+            {
+                pipeline.Use(inner => new NomicStudyGenerator(inner));
+            }
+        });
+}
 
 /// <summary>Recorded metadata and outcomes for one configuration in the matrix.</summary>
 internal sealed record RetrievalConfigRunReport(
@@ -66,6 +88,7 @@ internal sealed record RetrievalConfigRunReport(
     string WeightsDescriptor,
     long IndexBytes,
     int IndexedChunks,
+    long EmbeddedTokens,
     double ColdQueryLatencyMs,
     double WarmMeanQueryLatencyMs,
     double WarmP50QueryLatencyMs,
@@ -130,14 +153,6 @@ internal static class RetrievalEvaluationRunner
             SkipReason: string.IsNullOrWhiteSpace(stagedNomicDirectory) || !Directory.Exists(stagedNomicDirectory)
                 ? "QAVREN_EDGE_NOMIC_MODEL_DIR is not staged on this lane."
                 : null),
-        new(
-            "reduced-width-256d",
-            EmbeddingPresets.MiniLmL6V2Int8,
-            null,
-            ChunkerIds.MarkdownHeading,
-            EvalSearchMode.Hybrid,
-            TopK: topK,
-            SkipReason: "Reduced embedding widths await Plan 09 feasibility gate and reference vectors."),
     ];
 
     internal static async Task<RetrievalEvaluationReport> RunMatrixAsync(
@@ -249,18 +264,12 @@ internal static class RetrievalEvaluationRunner
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IEdgePaths>(new EvalPaths(dbDirectory));
-        services.AddQavrenEdge(edge => edge
+        services.AddQavrenEdge(edge => spec.RegisterModel(edge.UseModelPaths(modelPaths), modelPaths)
             .UseSqliteNative()
             .AddSqlite(o =>
             {
                 o.DatabaseName = "eval.db";
                 o.Directory = dbDirectory;
-            })
-            .UseModelPaths(modelPaths)
-            .AddOnnxEmbeddings(o =>
-            {
-                o.Preset = spec.Preset;
-                o.ModelSource = new FileOnnxModelSource(modelPaths, spec.StagedDirectory!);
             })
             .AddVectorStore(o =>
             {
@@ -274,6 +283,7 @@ internal static class RetrievalEvaluationRunner
                 configure: o =>
                 {
                     o.CollectionName = "chunks";
+                    o.Dimensions = spec.Dimensions;
                     o.ChunkerId = spec.ChunkerId;
                     o.FullTextIndexed = true;
                 })
@@ -286,6 +296,7 @@ internal static class RetrievalEvaluationRunner
 
             var pipeline = provider.GetRequiredService<IIngestionPipeline>();
             var totalChunks = 0;
+            long totalTokens = 0;
 
             foreach (var sourceGroup in corpus.Documents.GroupBy(d => d.SourceId, StringComparer.Ordinal))
             {
@@ -310,6 +321,7 @@ internal static class RetrievalEvaluationRunner
                 }
 
                 totalChunks += run.ChunksAdded;
+                totalTokens += run.TokensEmbedded;
             }
 
             var indexBytes = await CheckpointAndMeasureDatabaseBytesAsync(
@@ -325,7 +337,7 @@ internal static class RetrievalEvaluationRunner
             var store = provider.GetRequiredService<VectorStore>();
             var collection = store.GetDynamicCollection(
                 "chunks",
-                IngestionSchema.BuildDefinition(spec.Preset.Dimensions, DistanceFunction.CosineDistance, fullTextIndexed: true));
+                IngestionSchema.BuildDefinition(spec.Dimensions, DistanceFunction.CosineDistance, fullTextIndexed: true));
 
             var allocBefore = GC.GetTotalAllocatedBytes(precise: false);
 
@@ -384,10 +396,10 @@ internal static class RetrievalEvaluationRunner
                 ModelIdentity: recipe.EmbeddingIdentity,
                 EmbeddingRevision: registration.Options.Model.EmbeddingRevision,
                 RecipeHashHex: recipe.Hash,
-                Dimensions: spec.Preset.Dimensions,
+                Dimensions: spec.Dimensions,
                 DistanceFunction: DistanceFunction.CosineDistance,
-                QueryPrefix: spec.Preset.QueryPrefix ?? string.Empty,
-                DocumentPrefix: spec.Preset.DocumentPrefix ?? string.Empty,
+                QueryPrefix: registration.Options.Model.QueryPrefix ?? string.Empty,
+                DocumentPrefix: registration.Options.Model.DocumentPrefix ?? string.Empty,
                 ChunkerId: spec.ChunkerId,
                 FullTextIndexed: registration.Options.FullTextIndexed,
                 FullTextRemoveDiacritics: registration.Options.FullTextRemoveDiacritics,
@@ -397,6 +409,7 @@ internal static class RetrievalEvaluationRunner
                 WeightsDescriptor: weightsDesc,
                 IndexBytes: indexBytes,
                 IndexedChunks: totalChunks,
+                EmbeddedTokens: totalTokens,
                 ColdQueryLatencyMs: coldLatencyMs,
                 WarmMeanQueryLatencyMs: warmLatencies.Count == 0 ? 0.0 : warmLatencies.Average(),
                 WarmP50QueryLatencyMs: Percentile(warmLatencies, 0.50),
@@ -605,7 +618,7 @@ internal static class RetrievalEvaluationRunner
             ModelIdentity: null,
             EmbeddingRevision: null,
             RecipeHashHex: null,
-            Dimensions: spec.Preset.Dimensions,
+            Dimensions: spec.Dimensions,
             DistanceFunction: DistanceFunction.CosineDistance,
             QueryPrefix: spec.Preset.QueryPrefix ?? string.Empty,
             DocumentPrefix: spec.Preset.DocumentPrefix ?? string.Empty,
@@ -618,6 +631,7 @@ internal static class RetrievalEvaluationRunner
             WeightsDescriptor: "skipped",
             IndexBytes: 0,
             IndexedChunks: 0,
+            EmbeddedTokens: 0,
             ColdQueryLatencyMs: 0,
             WarmMeanQueryLatencyMs: 0,
             WarmP50QueryLatencyMs: 0,
@@ -734,6 +748,7 @@ internal static class RetrievalEvaluationRunner
         writer.WriteString("weights", cfg.WeightsDescriptor);
         writer.WriteNumber("indexBytes", cfg.IndexBytes);
         writer.WriteNumber("indexedChunks", cfg.IndexedChunks);
+        writer.WriteNumber("embeddedTokens", cfg.EmbeddedTokens);
         writer.WriteNumber("coldQueryLatencyMs", Round4(cfg.ColdQueryLatencyMs));
         writer.WriteNumber("warmMeanQueryLatencyMs", Round4(cfg.WarmMeanQueryLatencyMs));
         writer.WriteNumber("warmP50QueryLatencyMs", Round4(cfg.WarmP50QueryLatencyMs));

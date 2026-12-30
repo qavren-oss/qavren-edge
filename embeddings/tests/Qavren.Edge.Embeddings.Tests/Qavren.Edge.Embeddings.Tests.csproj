@@ -51,7 +51,9 @@
        travel to four devices to be read by nothing. CopyToOutputDirectory keeps it a file a lane
        can simply not open. -->
   <ItemGroup>
-    <None Update="Tier3\reference-vectors.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Tier3\reference-vectors.json" CopyToOutputDirectory="PreserveNewest">
+      <CopyToPublishDirectory Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' Or $([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">Never</CopyToPublishDirectory>
+    </None>
   </ItemGroup>
 
   <!-- LINKED, never copied: one file under tests/fixtures is compiled into each project that

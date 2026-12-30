@@ -90,6 +90,8 @@ public static partial class IngestionEdgeBuilderExtensions
         //         that are not and SP3 must not add a third.
         builder.Services.TryAddSingleton<IEdgeVectorCollectionGuard, IngestionCollectionGuard>();
         builder.Services.TryAddSingleton<IngestionRunControl>();
+        builder.Services.TryAddSingleton(sp => new IngestionIndex(sp));
+        builder.Services.TryAddSingleton<ChunkerRegistry>();
         builder.Services.TryAddSingleton<IIngestionPipeline>(sp => new IngestionPipeline(
             sp,
             sp.GetRequiredService<IngestionRegistry>(),
@@ -125,6 +127,55 @@ public static partial class IngestionEdgeBuilderExtensions
             builder.Services.AddSingleton<IEdgeStartupTask, IngestionValidateStartupTask>();
         }
 
+        return builder;
+    }
+
+    /// <summary>Opt into generation cutover for an existing AddIngestion registration. Assign a new migration version.</summary>
+    public static EdgeBuilder AddIndexMigrations(this EdgeBuilder builder, int migrationVersion, string? collectionName = null)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        var registration = Registry(builder).Resolve(collectionName);
+        if (registration.Managed || migrationVersion <= registration.MigrationVersion + 1)
+        {
+            throw new EdgeConfigurationException(EdgeErrorCode.IngestionMigrationVersionConflict,
+                "Assign one new index registry version above both ingestion migrations.");
+        }
+
+        var shape = registration.CollectionOptions;
+        if (shape.VectorTableName is not null || shape.FullTextTableName is not null || shape.AlwaysCreateFullTextIndex)
+        {
+            throw new EdgeConfigurationException(EdgeErrorCode.IngestionOptionsInvalid,
+                "Managed generations require generated sidecar names and the ingestion full-text setting.");
+        }
+
+        builder.AddMigrations([new GenerationMigration(migrationVersion, registration)], registration.Options.DatabaseName);
+        registration.Managed = true;
+        return builder;
+    }
+
+    /// <summary>Opt into comma-separated logical records for .csv files and text/csv items.</summary>
+    /// <param name="builder">The Qavren.Edge builder.</param>
+    /// <param name="hasHeader">Treat the first nonblank record as a header.</param>
+    /// <param name="maxFieldChars">Maximum UTF-16 length of one serialized field, including quoting.</param>
+    /// <param name="maxRecords">Maximum logical records, including the header.</param>
+    /// <returns>The builder, for chaining.</returns>
+    public static EdgeBuilder AddCsvExtractor(
+        this EdgeBuilder builder, bool hasHeader, int maxFieldChars = 1_048_576, int maxRecords = 100_000) =>
+        builder.AddDocumentExtractor(new CsvExtractor(hasHeader, maxFieldChars, maxRecords));
+
+    /// <summary>Register a deterministic, thread-safe chunker before or after AddIngestion.</summary>
+    /// <param name="builder">The Qavren.Edge builder.</param>
+    /// <param name="chunker">Shared instance with a stable ID and positive version. No I/O.</param>
+    /// <param name="mediaTypes">Auto routes. Omit for explicit selection only.</param>
+    /// <param name="priority">Highest priority wins per media type. Ties are invalid.</param>
+    /// <returns>The builder, for chaining.</returns>
+    public static EdgeBuilder AddChunker(
+        this EdgeBuilder builder, IChunker chunker, IEnumerable<string>? mediaTypes = null, int priority = 0)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(chunker);
+        var entry = new ChunkerRegistration(chunker, chunker.Id, chunker.Version, mediaTypes?.ToArray() ?? [], priority);
+        builder.Services.AddSingleton(entry);
         return builder;
     }
 

@@ -52,8 +52,8 @@ public enum EdgeChatStopReason
 /// <c>UsageDetails.InputTokenCount</c> on the same response.
 /// </param>
 /// <param name="PromptTokensAppended">
-/// Tokens actually encoded and appended this turn: equal to <paramref name="PromptTokens"/> on a
-/// fresh generator, and the delta alone on a conversation-cache hit.
+/// New prompt tokens this turn. Equals <paramref name="PromptTokens"/> on a fresh generator.
+/// A cache hit counts only the delta, excluding any replay of the previous answer's last token.
 /// </param>
 /// <param name="GeneratedTokens">Tokens this turn produced.</param>
 /// <param name="ContextTokens">The context the budget allowed.</param>

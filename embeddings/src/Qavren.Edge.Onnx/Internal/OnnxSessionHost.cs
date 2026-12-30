@@ -592,15 +592,12 @@ internal sealed class OnnxSessionHost : IOnnxSessionHost, IDisposable
             _loading[key] = sessionOptions;
             using (cancellationToken.Register(static state => ((SessionOptions)state!).SetLoadCancellationFlag(true), sessionOptions))
             {
-                // On the pool, never on the caller. Nothing before this line has to await once the
-                // model is on disk - an uncontended gate, a provisioned store, an in-memory graph -
-                // so the native graph load and optimisation, hundreds of milliseconds for a real
-                // model, ran on whichever thread called AcquireAsync: in a MAUI app, the UI thread.
-                session = await Task.Run(
-                    () => registration.TestGraph is { } graph
-                        ? new InferenceSession(graph, sessionOptions)
-                        : new InferenceSession(graphPath, sessionOptions),
-                    CancellationToken.None).ConfigureAwait(false);
+                // Switch to the pool before loading. Even a tiny graph that finishes before
+                // Task.Run can be awaited must keep completion and logging off the UI thread.
+                await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+                session = registration.TestGraph is { } graph
+                    ? new InferenceSession(graph, sessionOptions)
+                    : new InferenceSession(graphPath, sessionOptions);
             }
         }
         catch (OnnxRuntimeException ex) when (cancellationToken.IsCancellationRequested)

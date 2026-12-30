@@ -15,6 +15,10 @@ public sealed class FakeChatClient : IChatClient
     /// <param name="deltas">The text deltas to stream, one update each.</param>
     public FakeChatClient(params string[] deltas) => _deltas = deltas;
 
+    public IEnumerable<ChatResponseUpdate>? Updates { get; init; }
+
+    public string? MessageId { get; init; }
+
     /// <summary>How many times the middleware invoked this client.</summary>
     public int CallCount { get; private set; }
 
@@ -58,13 +62,24 @@ public sealed class FakeChatClient : IChatClient
         LastMessages = messages as IReadOnlyList<ChatMessage> ?? [.. messages];
         LastOptions = options;
 
+        if (Updates is not null)
+        {
+            foreach (var update in Updates)
+            {
+                yield return update;
+            }
+
+            yield break;
+        }
+
         foreach (var delta in _deltas)
         {
-            yield return new ChatResponseUpdate(ChatRole.Assistant, delta);
+            yield return new ChatResponseUpdate(ChatRole.Assistant, delta) { MessageId = MessageId };
         }
 
         yield return new ChatResponseUpdate(ChatRole.Assistant, (string?)null)
         {
+            MessageId = MessageId,
             FinishReason = ChatFinishReason.Stop,
         };
 

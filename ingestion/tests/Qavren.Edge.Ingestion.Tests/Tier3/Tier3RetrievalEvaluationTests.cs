@@ -36,7 +36,8 @@ public sealed class Tier3RetrievalEvaluationTests
 
         Assert.True(completedFirst.Count >= 4);
         Assert.Equal(completedFirst.Count, completedSecond.Count);
-        Assert.Contains(firstRun.Configurations, c => c.Status == "skipped");
+        Assert.Equal(specs.Where(s => s.SkipReason is null).Select(s => s.ConfigId),
+            completedFirst.Select(c => c.ConfigId));
 
         for (var i = 0; i < completedFirst.Count; i++)
         {
@@ -48,14 +49,18 @@ public sealed class Tier3RetrievalEvaluationTests
             Assert.NotNull(right.Summary);
             Assert.True(left.Summary!.AllIsolationsPassed, $"Scope violation in '{left.ConfigId}'.");
             Assert.Equal(0, left.Summary.TotalScopeViolations);
-            Assert.Equal("all-minilm-l6-v2-int8", left.PresetId);
-            Assert.Equal("1110a243fdf4706b3f48f1d95db1a4f5529b4d41", left.ManifestRevision);
+            var expected = specs.Single(s => s.ConfigId == left.ConfigId).Preset;
+            Assert.Equal(expected.Id, left.PresetId);
+            Assert.Equal(expected.Manifest.HuggingFaceRevision, left.ManifestRevision);
+            Assert.Equal(expected.Dimensions, left.Dimensions);
             Assert.Matches("^[0-9a-f]{64}$", left.EmbeddingRevision ?? string.Empty);
             Assert.Matches("^[0-9a-f]{64}$", left.ModelIdentity ?? string.Empty);
             Assert.Equal(left.EmbeddingRevision, right.EmbeddingRevision);
             Assert.Equal(left.ModelIdentity, right.ModelIdentity);
             Assert.True(left.IndexBytes > 0);
             Assert.Equal(left.IndexBytes, right.IndexBytes);
+            Assert.Equal(left.EmbeddedTokens, right.EmbeddedTokens);
+            Assert.True(left.EmbeddedTokens > 0);
             Assert.Equal(left.RecipeHashHex, right.RecipeHashHex);
 
             // Exact rank and metric reproducibility across back-to-back runs on the same host.

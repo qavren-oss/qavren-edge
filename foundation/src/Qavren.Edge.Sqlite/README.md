@@ -24,5 +24,16 @@ Migrations are registered explicitly and run at startup; a failed migration is t
 startup fault and every later `OpenConnectionAsync` rethrows it with its remediation. No
 down-migrations.
 
+For a file-backed WAL database, publish a verified snapshot to a new private path.
+Use `null` for plain data or supply an explicit `SqliteKey` for a SQLCipher backup.
+
+```csharp
+var result = await db.BackupAsync(newPath, destinationKey, progress, ct);
+```
+
+Await completion before using the file. Writers can increase WAL usage during the copy.
+[Rehearse recovery](https://github.com/qavren-oss/qavren-edge/blob/main/foundation/README.md#online-backup-and-restore-rehearsal)
+before switching paths.
+
 Sub-project README: [foundation/README.md](https://github.com/qavren-oss/qavren-edge/blob/main/foundation/README.md).
 MIT licensed. https://github.com/qavren-oss/qavren-edge

@@ -18,7 +18,7 @@ namespace Qavren.Edge.VectorData;
 public sealed class EdgeVectorSchema
 {
     /// <summary>
-    /// The token <see cref="BuildKnnSql"/> and <see cref="BuildHybridRrfSql"/> leave where the
+    /// The token <see cref="BuildKnnSql"/> and <see cref="BuildHybridRrfSql(bool, bool)"/> leave where the
     /// translated filter predicate goes. The caller substitutes the SQL that
     /// <c>EdgeFilterTranslator</c> produced; the surrounding
     /// <c>rowid IN (SELECT "_rowid" FROM &lt;data table&gt; WHERE ...)</c> is already in place,
@@ -346,7 +346,10 @@ public sealed class EdgeVectorSchema
     /// <param name="hasFilter">Emit the rowid pre-filter in BOTH lanes.</param>
     /// <param name="includeVectors">Emit both halves of the vector bracket: the LEFT JOIN and the projection.</param>
     /// <returns>The query.</returns>
-    public string BuildHybridRrfSql(bool hasFilter, bool includeVectors)
+    public string BuildHybridRrfSql(bool hasFilter, bool includeVectors) =>
+        BuildHybridRrfSql(hasFilter, includeVectors, includeRanks: false);
+
+    internal string BuildHybridRrfSql(bool hasFilter, bool includeVectors, bool includeRanks)
     {
         if (FullTextTable is not { } fts || FullTextColumns.Count == 0)
         {
@@ -404,6 +407,11 @@ public sealed class EdgeVectorSchema
         if (includeVectors)
         {
             sql.Append(", nv.\"").Append(VectorColumn).Append('"');
+        }
+
+        if (includeRanks)
+        {
+            sql.Append(", vec.rank, fts.rank");
         }
 
         sql.Append(Newline).Append("FROM fts").Append(Newline);

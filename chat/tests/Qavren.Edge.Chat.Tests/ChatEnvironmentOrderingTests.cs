@@ -22,14 +22,18 @@ namespace Qavren.Edge.Chat.Tests;
 /// </remarks>
 public class ChatEnvironmentOrderingTests
 {
-    [Fact]
-    public void ResolvingIChatClientTouchesNoGenAiTypeAndLeavesOrtEnvUncreated()
+    private static ServiceProvider BuildChatProvider()
     {
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddQavrenEdge(edge => edge.AddOnnxChat(ChatPresets.Llama32_1BInstructInt4));
+        return services.BuildServiceProvider();
+    }
 
-        using var provider = services.BuildServiceProvider();
+    [Fact]
+    public void ResolvingIChatClientTouchesNoGenAiTypeAndLeavesOrtEnvUncreated()
+    {
+        using var provider = BuildChatProvider();
 
         var client = provider.GetRequiredService<IChatClient>();
         Assert.NotNull(client);
@@ -141,10 +145,11 @@ public class ChatEnvironmentOrderingTests
     public async Task TheOrder400TaskSamplesOrtEnvChecksTheRidAndOwnsTheRuntimeHandle()
     {
         // The ONE place in this suite that loads the real GenAI natives. It loads no model.
+        using var provider = BuildChatProvider();
         var state = new ChatEnvironmentState();
         var logger = new RecordingLogger<ChatEnvironmentStartupTask>();
         var task = new ChatEnvironmentStartupTask(
-            new PortableChatDeviceProfileProvider(),
+            provider.GetRequiredService<IEdgeChatDeviceProfileProvider>(),
             state,
             Options.Create(new EdgeGenAiOptions()),
             logger);
@@ -177,11 +182,12 @@ public class ChatEnvironmentOrderingTests
     [Fact]
     public async Task TheOrder400TaskCanBeToldToOwnNeitherTheHandleNorTheTelemetrySwitch()
     {
+        using var provider = BuildChatProvider();
         var state = new ChatEnvironmentState();
         var logger = new RecordingLogger<ChatEnvironmentStartupTask>();
 
         await new ChatEnvironmentStartupTask(
-            new PortableChatDeviceProfileProvider(),
+            provider.GetRequiredService<IEdgeChatDeviceProfileProvider>(),
             state,
             Options.Create(new EdgeGenAiOptions { OwnRuntimeHandle = false, DisableTelemetry = false }),
             logger).RunAsync(TestContext.Current.CancellationToken).ConfigureAwait(true);

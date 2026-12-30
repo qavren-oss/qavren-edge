@@ -29,7 +29,8 @@ internal static class RecipeComposition
     public static string Fingerprint(IDocumentExtractor extractor)
     {
         ArgumentNullException.ThrowIfNull(extractor);
-        return $"{extractor.Id}:{extractor.Version}";
+        var fingerprint = $"{extractor.Id}:{extractor.Version}";
+        return extractor.RecipeSettings is { } settings ? $"{fingerprint}:settings={settings}" : fingerprint;
     }
 
     /// <summary>
@@ -37,7 +38,7 @@ internal static class RecipeComposition
     /// copy <see cref="IngestionRecipe"/>'s memoised hash field along with everything else, so the
     /// record is rebuilt member by member instead.
     /// </summary>
-    public static IngestionRecipe WithExtractor(IngestionRecipe baseline, string fingerprint)
+    public static IngestionRecipe WithExtractor(IngestionRecipe baseline, string fingerprint, IChunker? selected = null)
     {
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentException.ThrowIfNullOrEmpty(fingerprint);
@@ -52,8 +53,8 @@ internal static class RecipeComposition
             baseline.TokenizerId,
             baseline.TokenizerMaxSequenceLength,
             baseline.SpecialTokenOverhead,
-            baseline.ChunkerId,
-            baseline.ChunkerVersion,
+            selected?.Id ?? baseline.ChunkerId,
+            selected?.Version ?? baseline.ChunkerVersion,
             baseline.Chunking,
             fingerprint,
             baseline.DistanceFunction)
@@ -62,14 +63,24 @@ internal static class RecipeComposition
         };
     }
 
+    public static IngestionRecipe ForRoute(
+        IngestionRecipe baseline, IDocumentExtractor extractor, IChunker chunker, bool normalize)
+    {
+        // Preserve the original hashes only for the unambiguous built-in routes.
+        var legacy = extractor.MediaTypes.Count <= 1
+            && chunker.Id is ChunkerIds.Plain or ChunkerIds.MarkdownHeading or ChunkerIds.TokenWindow;
+        var fingerprint = Fingerprint(extractor);
+        return WithExtractor(baseline, normalize ? fingerprint : fingerprint + ":raw", legacy ? null : chunker);
+    }
+
     /// <summary>
-    /// Every recipe hash a document could legitimately carry right now: one per registered
-    /// extractor, plus <see cref="NoExtractor"/>. <c>recipeStaleDocuments</c> counts the rows that
+    /// Every recipe hash a document could legitimately carry right now: one per advertised
+    /// extractor route, plus <see cref="NoExtractor"/>. <c>recipeStaleDocuments</c> counts the rows that
     /// are in NONE of them — which is the population a recipe bump dirtied, and which stays correct
     /// now that the fingerprint is per-document rather than per-registry.
     /// </summary>
     public static IReadOnlyList<ContentHash> CurrentHashes(
-        IngestionRecipe baseline, IDocumentExtractorRegistry registry)
+        IngestionRecipe baseline, IDocumentExtractorRegistry registry, IngestionRegistration registration)
     {
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(registry);
@@ -81,7 +92,15 @@ internal static class RecipeComposition
 
         foreach (var extractor in registry.Extractors)
         {
-            hashes.Add(WithExtractor(baseline, Fingerprint(extractor)).HashValue);
+            foreach (var media in extractor.MediaTypes.DefaultIfEmpty(IngestionMediaTypes.Unknown))
+            {
+                var chunker = registration.Chunkers.Resolve(baseline.ChunkerId, media);
+                var recipe = ForRoute(baseline, extractor, chunker, registration.Options.Extraction.NormalizeText);
+                if (!hashes.Contains(recipe.HashValue))
+                {
+                    hashes.Add(recipe.HashValue);
+                }
+            }
         }
 
         return hashes;
