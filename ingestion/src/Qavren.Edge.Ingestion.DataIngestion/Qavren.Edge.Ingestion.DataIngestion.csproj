@@ -15,6 +15,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\..\foundation\src\Shared\DocumentIdEncoding.cs" Link="Internal\Shared\DocumentIdEncoding.cs" />
     <!-- The ABSTRACTIONS package only, and it has ZERO dependencies on net8.0+ (measured).
          The IMPLEMENTATION package, Microsoft.Extensions.DataIngestion, is referenced by the
          conformance TEST project alone and must never appear here: it drags eleven more

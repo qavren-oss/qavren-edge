@@ -45,13 +45,14 @@ public sealed partial class IngestionIndex
         {
             foreach (var source in request.Sources)
             {
-                if (string.IsNullOrWhiteSpace(source.Id) || !sources.Add(source.Id))
+                if (string.IsNullOrWhiteSpace(source.Id) || !DocumentIdEncoding.IsValid(source.Id) || !sources.Add(source.Id))
                 {
                     throw Refuse("Each source must have a unique, stable ID.");
                 }
 
                 await foreach (var item in source.EnumerateAsync(ct).WithCancellation(ct).ConfigureAwait(false))
                 {
+                    DocumentIdEncoding.ThrowIfInvalid(item.DocumentId);
                     var stream = await SourceStream.OpenSeekableAsync(item, target.Options.Extraction, source.Id, ct)
                         .ConfigureAwait(false);
                     await using var scope = stream.ConfigureAwait(false);

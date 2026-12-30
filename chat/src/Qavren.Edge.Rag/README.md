@@ -66,6 +66,8 @@ can still quote the sources. `EmitCitations = false` disables marker parsing.
 Use `new ChatOptions().SetRetrievalScope(new RetrievalScope(sourceIds: ["manuals"]))`.
 `RagOptions.RequireScope` rejects missing scopes even on passthrough turns.
 An empty list selects nothing. An absent scope keeps normal retrieval unless required.
+Use well-formed Unicode source and document IDs. An unpaired surrogate
+rejects the scope before retrieval. A literal U+FFFD remains a distinct, valid character.
 The application must authorize the selection and separate histories across users.
 
 For typed records set `VectorStoreRetrieverOptions<TRecord>.ScopeFilter` to map

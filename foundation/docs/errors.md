@@ -702,10 +702,8 @@ empty document's front matter.
 
 **IngestionSourceIdInvalid**
 
-Meaning: An `IngestionSource` factory (`Folder`, `Items`) was given an
-invalid `sourceId`.
-
-Remediation: Supply a non-empty, stable `sourceId` — state rows are keyed on
+An ingestion source supplied a blank or malformed Unicode `sourceId`.
+Use a stable, non-blank Unicode `sourceId`. State rows are keyed on
 `(collection, source_id, document_id)`.
 
 ### Sub-project 3 — `Qavren.Edge.Ingestion` / `.Pdf` / `.OpenXml` (6101–6107): extraction

@@ -18,6 +18,9 @@ IngestionDocument medi = EdgeDocumentConverter.ToMedi(extracted);
 ExtractedDocument back  = EdgeDocumentConverter.FromMedi(medi);
 ```
 
+Use well-formed Unicode for the writer's source ID and each document identifier.
+The writer rejects unpaired surrogates before looking up the affected document.
+
 When writing to a DI-managed ingestion collection, pass its registered document
 generator to `EdgeVectorStoreMediWriter`. The writer checks the embedding space
 before it generates vectors. External generators require a stable

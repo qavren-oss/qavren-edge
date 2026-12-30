@@ -30,6 +30,7 @@
 
 ## Acceptance
 
+- [x] Reject unpaired surrogates before a scope can match a different source or document through UTF-8 replacement. Cover ingestion, removal, the DataIngestion writer and real SQLite retrieval. Keep literal U+FFFD and valid surrogate pairs usable.
 - [x] Interleave requests A and B on one service provider using a barrier inside retrieval. Give them the same document ID in different sources. Assert isolation across SQL hits, context sent to the model, sources, annotations, logs and subsequent requests. Cancel one while the other completes.
 - [ ] Change only a document's selected metadata, then rerun with identical bytes and timestamp. Verify the new filter and citation, zero unnecessary embedding calls and unchanged neighboring documents.
 

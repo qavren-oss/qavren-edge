@@ -31,6 +31,11 @@ satellite. Register a thread-safe, synchronous `IChunker` with
 `edge.AddChunker(myChunker, ["text/notes"])`. Bump its version whenever its
 output changes. See [routing, budgets and reindexing](https://github.com/qavren-oss/qavren-edge/blob/main/ingestion/README.md#selecting-a-chunker).
 
+Use stable, well-formed Unicode source and document IDs. Ingestion, pruning
+and removal reject unpaired surrogates to prevent collisions when SQLite
+encodes the IDs as UTF-8. If an older build received malformed IDs, check
+the original source mapping and rebuild affected collections from that source.
+
 Managed collections require an embedding identity. The ONNX bridge derives it.
 For external generators, set `o.Model = o.Model with { EmbeddingRevision = "encoder-v3" };`
 and change the revision whenever the embedding behavior changes. A missing

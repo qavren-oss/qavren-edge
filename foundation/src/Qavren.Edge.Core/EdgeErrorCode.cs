@@ -258,8 +258,8 @@ public enum EdgeErrorCode
     /// <remarks>Make <c>DocumentSourceItem.DocumentId</c> (or the source's id derivation) unique per run.</remarks>
     IngestionDuplicateDocumentId = 6054,
 
-    /// <summary>An <c>IngestionSource</c> factory (<c>Folder</c>, <c>Items</c>) was given an invalid <c>sourceId</c>.</summary>
-    /// <remarks>Supply a non-empty, stable <c>sourceId</c> — state rows are keyed on <c>(collection, source_id, document_id)</c>.</remarks>
+    /// <summary>An ingestion source supplied a blank or malformed Unicode <c>sourceId</c>.</summary>
+    /// <remarks>Use a stable, non-blank Unicode <c>sourceId</c>. State rows are keyed on <c>(collection, source_id, document_id)</c>.</remarks>
     IngestionSourceIdInvalid = 6055,
 
     // 6100-6149 extraction

@@ -36,7 +36,7 @@ public sealed class RetrievalScope
         "The retrieval scope is missing, invalid or unsupported. Check the scope and retriever configuration.");
 
     private static bool Valid(string id) =>
-        !string.IsNullOrWhiteSpace(id) && id.Length <= 4096 && !id.Contains('\0');
+        !string.IsNullOrWhiteSpace(id) && id.Length <= 4096 && !id.Contains('\0') && DocumentIdEncoding.IsValid(id);
 
     private static System.Collections.ObjectModel.ReadOnlyCollection<T>? Snapshot<T>(IEnumerable<T>? values, Func<T, bool> valid)
     {

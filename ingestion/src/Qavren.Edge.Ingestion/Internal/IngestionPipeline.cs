@@ -84,6 +84,7 @@ internal sealed class IngestionPipeline : IIngestionPipeline
         IngestionSource source, string? collectionName = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(source);
+        IngestionSource.ValidateId(source.Id);
 
         await EnsureStartedAsync(cancellationToken).ConfigureAwait(false);
         var registration = _registry.Resolve(collectionName);
@@ -106,6 +107,7 @@ internal sealed class IngestionPipeline : IIngestionPipeline
         string sourceId, string? collectionName = null, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceId);
+        DocumentIdEncoding.ThrowIfInvalid(sourceId);
 
         await EnsureStartedAsync(ct).ConfigureAwait(false);
         var registration = _registry.Resolve(collectionName);
@@ -129,6 +131,8 @@ internal sealed class IngestionPipeline : IIngestionPipeline
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceId);
         ArgumentException.ThrowIfNullOrWhiteSpace(documentId);
+        DocumentIdEncoding.ThrowIfInvalid(sourceId);
+        DocumentIdEncoding.ThrowIfInvalid(documentId);
 
         await EnsureStartedAsync(ct).ConfigureAwait(false);
         var registration = _registry.Resolve(collectionName);
@@ -215,6 +219,7 @@ internal sealed class IngestionPipeline : IIngestionPipeline
         IngestionRunOptions options,
         CancellationToken cancellationToken)
     {
+        IngestionSource.ValidateId(source.Id);
         await EnsureStartedAsync(cancellationToken).ConfigureAwait(false);
         var session = Managed(registration);
         using var writer = session?.Writer();

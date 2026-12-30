@@ -20,6 +20,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\..\foundation\src\Shared\DocumentIdEncoding.cs" Link="Internal\Shared\DocumentIdEncoding.cs" />
     <PackageReference Include="Markdig" />
     <PackageReference Include="Microsoft.Data.Sqlite.Core" />
     <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />

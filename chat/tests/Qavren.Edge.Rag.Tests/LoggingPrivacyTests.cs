@@ -43,6 +43,17 @@ public class LoggingPrivacyTests
     }
 
     [Fact]
+    public void Scope_rejects_ids_that_would_change_when_encoded_as_utf8()
+    {
+        Assert.Throws<EdgeRagException>(() => new RetrievalScope(["area-\uD800"]));
+        Assert.Throws<EdgeRagException>(() => new RetrievalScope(documents: [new("a\uDC00b", "doc")]));
+        Assert.Throws<EdgeRagException>(() => new RetrievalScope(documents: [new("area", "doc\uD800x")]));
+
+        var pair = new ScopedDocument("area-\uFFFD", "doc-\U0001F4C4");
+        Assert.Equal(pair, Assert.Single(new RetrievalScope([pair.SourceId], [pair]).Documents!));
+    }
+
+    [Fact]
     public async Task Required_and_unsupported_scopes_fail_before_passthrough()
     {
         using var inner = new FakeChatClient("ungrounded");

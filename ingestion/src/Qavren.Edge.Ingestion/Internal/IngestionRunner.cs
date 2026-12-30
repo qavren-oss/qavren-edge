@@ -135,6 +135,7 @@ internal sealed class IngestionRunner
             var pending = new List<DocumentSourceItem>();
             await foreach (var item in Enumerate(source, unreadable, cancellationToken).ConfigureAwait(false))
             {
+                DocumentIdEncoding.ThrowIfInvalid(item.DocumentId);
                 liveIds.Add(item.DocumentId);
                 if (filter is not null && !filter(item))
                 {
@@ -188,6 +189,7 @@ internal sealed class IngestionRunner
                     break;
                 }
 
+                DocumentIdEncoding.ThrowIfInvalid(item.DocumentId);
                 // Live BEFORE the filter. Pruning deletes what is no longer in the source, and a
                 // document the filter passed over this run is still in it: with the filter applied
                 // first, "only what changed since last sync" deleted every older document's chunks
@@ -493,6 +495,7 @@ internal sealed class IngestionRunner
         var unreadable = new List<string>();
         await foreach (var item in Enumerate(source, unreadable, cancellationToken).ConfigureAwait(false))
         {
+            DocumentIdEncoding.ThrowIfInvalid(item.DocumentId);
             live.Add(item.DocumentId);
         }
 

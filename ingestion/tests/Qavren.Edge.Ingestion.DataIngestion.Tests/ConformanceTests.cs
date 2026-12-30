@@ -46,6 +46,17 @@ public sealed class ConformanceTests
     }
 
     [Fact]
+    public async Task Malformed_ids_are_rejected_before_MEDI_reads_or_writes_keys()
+    {
+        using var host = await MediTestHost.StartAsync();
+        Assert.Throws<ArgumentException>(() => new EdgeVectorStoreMediWriter(host.Collection, host.Generator, "s\uDC00"));
+        using var writer = new EdgeVectorStoreMediWriter(host.Collection, host.Generator, "medi");
+        var chunk = new IngestionChunk<string>("text", new IngestionDocument("d\uD800"), null);
+        await Assert.ThrowsAsync<ArgumentException>(() => writer.WriteAsync(new[] { chunk }.ToAsyncEnumerable(), Token));
+        Assert.Equal(0, host.Generator.CallCount);
+    }
+
+    [Fact]
     public async Task A_different_MEDI_generator_fails_before_embedding()
     {
         using var host = await MediTestHost.StartAsync();

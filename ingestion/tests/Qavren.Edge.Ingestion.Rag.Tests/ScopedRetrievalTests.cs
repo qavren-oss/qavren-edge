@@ -114,6 +114,22 @@ public sealed class ScopedRetrievalTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Invalid_unicode_cannot_alias_a_literal_replacement_character_in_SQLite()
+    {
+        const string valid = "area-\uFFFD";
+        const string invalid = "area-\uD800";
+        var source = IngestionSource.Single("one", "text/plain",
+            _ => ValueTask.FromResult<Stream>(new MemoryStream("Private details"u8.ToArray())), valid);
+        var pipeline = _provider.GetRequiredService<IIngestionPipeline>();
+        Assert.Equal(1, (await pipeline.RunAsync(source, cancellationToken: Token)).ChunksAdded);
+
+        await Assert.ThrowsAsync<EdgeRagException>(() =>
+            Retriever.RetrieveAsync("details", new() { Scope = new([invalid]) }, Token).AsTask());
+        var hit = Assert.Single(await Retriever.RetrieveAsync("details", new() { Scope = new([valid]) }, Token));
+        Assert.Equal(new ScopedDocument(valid, "one"), hit.Document);
+    }
+
+    [Fact]
     public async Task Singleton_retriever_follows_cutover_and_preserves_scope()
     {
         var retriever = Retriever;
