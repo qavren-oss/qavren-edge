@@ -732,7 +732,8 @@ Use a stable, non-blank Unicode `sourceId`. State rows are keyed on
 
 Meaning: A document has no valid value for a selected metadata field of kind
 `Access`: the source item did not supply it, or the value is malformed
-Unicode, not a number for a `long` field, or over the field's `MaxLength`.
+Unicode, not a number for a `long` field, or over the field's `MaxLength`, or
+reading the item's metadata threw, which is then the inner exception.
 The document is recorded `Failed` and every chunk it had is removed, so it
 cannot be retrieved under access data it no longer has. It is judged again
 on every run. `EdgeVectorStoreMediWriter` also raises it when two chunks of
@@ -944,9 +945,9 @@ owed. The same holds for the mark a document's row takes before its stored
 chunks change: when it cannot be written, no chunk changes and the run aborts.
 
 Also raised when a document's `Access` metadata could not be applied to the
-chunks it already has: the item's metadata could not be read, or the update to
-a new value or the removal of the chunks when the value is missing failed or
-was suppressed by a trigger. Those chunks still carry the old value, so
+chunks it already has: the update to a new value, or the removal of the chunks
+when the value is missing or unreadable, failed or was suppressed by a trigger.
+Those chunks still carry the old value, so
 the run ends `Failed` and later documents are not reached. Do not serve
 searches that rely on the new values until a run completes.
 When an `Access` field is declared, `EdgeVectorStoreMediWriter` also raises 6205

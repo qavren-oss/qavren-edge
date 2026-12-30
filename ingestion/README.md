@@ -259,8 +259,9 @@ var item = new DocumentSourceItem("warranty.md", IngestionMediaTypes.Markdown, o
   metadata key it is read from. It cannot reuse a schema column or repeat. Types
   are `string` (the default, `MaxLength` 256, at most 4096) and `long`.
 - An `Access` field is read from `DocumentSourceItem.Metadata` only, never from
-  extracted content. A document without a valid value fails with
-  [6056](../foundation/docs/errors.md) and its chunks are removed.
+  extracted content. A document without a valid value, or whose metadata throws
+  when it is read, fails with [6056](../foundation/docs/errors.md) and its chunks
+  are removed.
 - A `Display` field takes the item's value, otherwise `ExtractedDocument.Metadata`.
   A malformed or oversized value is stored as null. Nothing is truncated.
 - `MetadataMigrationVersion` numbers the migration that adds the columns. It must

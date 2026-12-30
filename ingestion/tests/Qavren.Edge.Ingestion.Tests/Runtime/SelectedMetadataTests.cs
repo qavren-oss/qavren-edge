@@ -211,31 +211,100 @@ public sealed class SelectedMetadataTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Metadata_that_cannot_be_read_is_not_read_for_a_filtered_document_and_fails_the_run_for_any_other(bool materialised)
+    public async Task Metadata_that_cannot_be_read_costs_a_filtered_document_nothing_and_any_other_its_chunks(bool materialised)
     {
         using var host = await IngestionTestHost.StartAsync(Declare);
         await RunAsync(host, Item("a.txt", "alpha", "red"));
-        var item = Item("a.txt", "alpha", null) with
-        {
-            Metadata = new ComputedMetadata(_ => throw new InvalidOperationException("the directory is down")),
-        };
-        var source = materialised ? IngestionSource.Items([item], "memory") : IngestionSource.Items(_ => StreamAsync(item), "memory");
+        DocumentSourceItem[] items = [Unreadable("a.txt"), Item("b.txt", "beta", "blue")];
+        var source = materialised ? IngestionSource.Items(items, "memory") : IngestionSource.Items(_ => StreamAsync(items), "memory");
 
         var filtered = await host.Pipeline.RunAsync(
             source, options: new IngestionRunOptions { Filter = _ => false }, cancellationToken: Token);
-        var run = await host.Pipeline.RunAsync(source, cancellationToken: Token);
-
         Assert.Equal(IngestionRunOutcome.Completed, filtered.Outcome);
         Assert.Equal(0, filtered.DocumentsSeen);
-        Assert.Equal(IngestionRunOutcome.Failed, run.Outcome);
-        Assert.Equal(EdgeErrorCode.IngestionCheckpointWriteFailed, run.Failure!.Code);
         Assert.Equal(("red", null), (await RowsAsync(host))["a.txt"]);
 
-        static async IAsyncEnumerable<DocumentSourceItem> StreamAsync(DocumentSourceItem item)
+        var run = await host.Pipeline.RunAsync(source, cancellationToken: Token);
+
+        Assert.Equal(IngestionRunOutcome.Completed, run.Outcome);
+        var failed = Assert.Single(run.Failures);
+        Assert.Equal("a.txt", failed.DocumentId);
+        Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, failed.Failure!.Code);
+        Assert.Equal(1, run.ChunksRemoved);
+        Assert.Equal("b.txt", Assert.Single(await RowsAsync(host)).Key);
+
+        // The host's own fault is the cause: from the copy where the items are materialised, else from the lookup.
+        var thrown = await Assert.ThrowsAsync<EdgeIngestionException>(() => host.Pipeline.RunAsync(
+            source, options: new IngestionRunOptions { FailFast = true }, cancellationToken: Token));
+        Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, thrown.Code);
+        Assert.IsType(materialised ? typeof(NotSupportedException) : typeof(InvalidOperationException), thrown.GetBaseException());
+
+        static async IAsyncEnumerable<DocumentSourceItem> StreamAsync(DocumentSourceItem[] items)
         {
-            await Task.Yield();
-            yield return item;
+            foreach (var item in items)
+            {
+                await Task.Yield();
+                yield return item;
+            }
         }
+    }
+
+    [Theory]
+    [InlineData("ABORT, 'refused'")]
+    [InlineData("IGNORE")]
+    public async Task Chunks_of_a_document_with_unreadable_metadata_that_cannot_be_removed_fail_the_run(string raise)
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red"));
+        await ExecuteAsync(host, $"""CREATE TRIGGER "keep" BEFORE DELETE ON "chunks" BEGIN SELECT RAISE({raise}); END""");
+
+        var run = await RunStreamedAsync(host, Unreadable("a.txt"));
+
+        Assert.Equal(IngestionRunOutcome.Failed, run.Outcome);
+        Assert.Equal(EdgeErrorCode.IngestionCheckpointWriteFailed, run.Failure!.Code);
+
+        await ExecuteAsync(host, """DROP TRIGGER "keep" """);
+        await RunStreamedAsync(host, Unreadable("a.txt"));
+        Assert.Empty(await RowsAsync(host));
+    }
+
+    [Fact]
+    public async Task Unreadable_metadata_without_an_access_field_fails_the_document_and_keeps_its_chunks()
+    {
+        using var host = await IngestionTestHost.StartAsync(o =>
+        {
+            o.MetadataFields.Add(new("tenant"));
+            o.MetadataFields.Add(new("title"));
+            o.MetadataMigrationVersion = 3;
+        });
+        await RunAsync(host, Item("a.txt", "alpha", "red"));
+
+        var run = await RunStreamedAsync(host, Unreadable("a.txt"));
+
+        Assert.Equal(IngestionRunOutcome.Completed, run.Outcome);
+        Assert.Equal(UnreadableMessage, Assert.Single(run.Failures).Failure!.Message);
+        Assert.Equal(("red", null), (await RowsAsync(host))["a.txt"]);
+    }
+
+    [Fact]
+    public async Task Cancelling_while_metadata_is_read_cancels_the_run_and_keeps_the_chunks()
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red"));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var item = Item("a.txt", "alpha", null) with
+        {
+            Metadata = new ComputedMetadata(_ =>
+            {
+                stop.Cancel();
+                throw new OperationCanceledException(stop.Token);
+            }),
+        };
+
+        var run = await RunStreamedAsync(host, item, stop.Token);
+
+        Assert.Equal(IngestionRunOutcome.Cancelled, run.Outcome);
+        Assert.Equal(("red", null), (await RowsAsync(host))["a.txt"]);
     }
 
     [Fact]
@@ -671,6 +740,27 @@ public sealed class SelectedMetadataTests
 
     private static Task<IngestionRunResult> RunAsync(IngestionTestHost host, params DocumentSourceItem[] items) =>
         host.Pipeline.RunAsync(IngestionSource.Items(items, "memory"), cancellationToken: Token);
+
+    private const string UnreadableMessage = "the directory is down";
+
+    private static DocumentSourceItem Unreadable(string id) => Item(id, "alpha", null) with
+    {
+        Metadata = new ComputedMetadata(_ => throw new InvalidOperationException(UnreadableMessage)),
+    };
+
+    /// <summary>The streaming overload, which hands the runner the host's own dictionary.</summary>
+    private static Task<IngestionRunResult> RunStreamedAsync(
+        IngestionTestHost host, DocumentSourceItem item, CancellationToken? cancellationToken = null)
+    {
+        return host.Pipeline.RunAsync(
+            IngestionSource.Items(_ => StreamAsync(), "memory"), cancellationToken: cancellationToken ?? Token);
+
+        async IAsyncEnumerable<DocumentSourceItem> StreamAsync()
+        {
+            await Task.Yield();
+            yield return item;
+        }
+    }
 
     private static async Task ExecuteAsync(IngestionTestHost host, string sql)
     {

@@ -678,18 +678,24 @@ internal sealed class IngestionRunner
         // file is opened, so it is compared ahead of every skip. A row written under another
         // fingerprint takes the host's values now, and so an access restriction holds whatever a
         // gate, the extractor or the embedder below does with the document.
+
+        // Values that could not be read are, for an access field, values that are not there.
+        if (!_access)
+        {
+            read.Fault?.Throw();
+        }
+
         var host = read.Values;
-        var metadataHash = MetadataHash(host);
+        var metadataHash = read.Fault is null ? MetadataHash(host) : default;
         IngestionDocumentState? stored;
         bool metadataCurrent;
         EdgeIngestionException? invalid;
         try
         {
-            read.Fault?.Throw();
             stored = await _state.GetDocumentAsync(
                 collection, source.Id, item.DocumentId, cancellationToken).ConfigureAwait(false);
             (metadataCurrent, invalid) = await ApplyHostMetadataAsync(
-                source.Id, item.DocumentId, stored, host, metadataHash, counters, cancellationToken).ConfigureAwait(false);
+                source.Id, item.DocumentId, stored, read, metadataHash, counters, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (_access && (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
         {
@@ -1485,7 +1491,7 @@ internal sealed class IngestionRunner
         string sourceId,
         string documentId,
         IngestionDocumentState? stored,
-        Dictionary<string, string>? host,
+        HostMetadata read,
         ContentHash metadataHash,
         RunCounters counters,
         CancellationToken cancellationToken)
@@ -1498,7 +1504,24 @@ internal sealed class IngestionRunner
         Dictionary<string, object?> supplied;
         try
         {
-            supplied = SelectedMetadata.Select(_metadataFields, Lookup(host), extracted: null, sourceId, documentId);
+            if (read.Fault is { } fault)
+            {
+                throw new EdgeIngestionException(
+                    EdgeErrorCode.IngestionMetadataInvalid,
+                    string.Format(
+                        CultureInfo.InvariantCulture, "The metadata of document '{0}' could not be read.", documentId),
+                    fault.SourceException)
+                {
+                    SourceId = sourceId,
+                    DocumentId = documentId,
+                    Remediation =
+                        "The inner exception is what DocumentSourceItem.Metadata threw. The document stays out of " +
+                        "the index until a run can read it.",
+                };
+            }
+
+            supplied = SelectedMetadata.Select(
+                _metadataFields, Lookup(read.Values), extracted: null, sourceId, documentId);
         }
         catch (EdgeIngestionException ex) when (ex.Code is EdgeErrorCode.IngestionMetadataInvalid)
         {
