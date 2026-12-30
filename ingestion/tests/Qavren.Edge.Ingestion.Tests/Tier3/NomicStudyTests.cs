@@ -16,7 +16,7 @@ public sealed class NomicStudyTests
         && File.Exists(Path.Combine(directory, "nomic-reference.json"));
 
     private static RetrievalEvalConfigSpec Study(bool reduced, EvalSearchMode mode) =>
-        // The reference BERT pre-tokenizer isolates underscores. Control only the two task prefixes.
+        // The spaces gave the reference ids before onnx-v2. The shipped prefixes now give the same ids.
         new($"nomic-{(reduced ? 512 : 768)}-{mode}", EmbeddingPresets.NomicEmbedTextV15Int8 with
         {
             DocumentPrefix = "search _ document: ",
@@ -29,8 +29,7 @@ public sealed class NomicStudyTests
     public Task Matches_independent_vectors_for_both_prefixes(bool reduced) =>
         CompareAsync(Study(reduced, EvalSearchMode.Vector));
 
-    // Explicit migration gate. The existing prefix tokenization differs from the pinned tokenizer.
-    [Fact(Explicit = true, Skip = "Nomic assets not staged", SkipUnless = nameof(Enabled))]
+    [Fact(Skip = "Nomic assets not staged", SkipUnless = nameof(Enabled))]
     public Task Shipping_preset_matches_reference() =>
         CompareAsync(Study(false, EvalSearchMode.Vector) with { Preset = EmbeddingPresets.NomicEmbedTextV15Int8 });
 
