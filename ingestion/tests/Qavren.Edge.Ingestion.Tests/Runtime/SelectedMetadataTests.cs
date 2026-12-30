@@ -157,6 +157,17 @@ public sealed class SelectedMetadataTests
         });
     }
 
+    [Fact]
+    public async Task A_display_value_that_becomes_malformed_is_cleared_even_when_it_encodes_the_same()
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red", "\uFFFD"));
+
+        await RunAsync(host, Item("a.txt", "alpha", "red", "\uD800"));
+
+        Assert.Equal(("red", null), (await RowsAsync(host))["a.txt"]);
+    }
+
     [Theory]
     [InlineData("NUMERIC", false, false)]
     [InlineData("REAL", false, false)]

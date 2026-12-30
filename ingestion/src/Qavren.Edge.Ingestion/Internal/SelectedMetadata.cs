@@ -62,7 +62,8 @@ internal static class SelectedMetadata
         return values;
     }
 
-    private static object? Parse(IngestionMetadataField field, string? raw)
+    /// <summary>The value stored for <paramref name="raw"/>, or null when it is missing or not valid.</summary>
+    internal static object? Parse(IngestionMetadataField field, string? raw)
     {
         if (string.IsNullOrEmpty(raw))
         {
