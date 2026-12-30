@@ -363,6 +363,46 @@ public sealed class ConformanceTests
         }
     }
 
+    [Theory]
+    [InlineData(7L, true)]
+    [InlineData(8L, false)]
+    public async Task Long_access_preserves_matching_rows_and_revokes_changed_rows_before_producer_resumes(
+        long replacement, bool remains)
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access) { Type = typeof(long) }];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        await writer.WriteAsync(new[] { Chunk(7L) }.ToAsyncEnumerable(), Token);
+        var originalKey = Assert.Single(await ReadRowsAsync(host.Database, "doc")).Key;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => writer.WriteAsync(Interrupted(), Token));
+        var rows = await ReadRowsAsync(host.Database, "doc");
+        if (remains)
+        {
+            Assert.Equal(originalKey, Assert.Single(rows).Key);
+        }
+        else
+        {
+            Assert.Empty(rows);
+        }
+
+        async IAsyncEnumerable<IngestionChunk<string>> Interrupted()
+        {
+            yield return Chunk(replacement);
+            var stored = await ReadRowsAsync(host.Database, "doc").ConfigureAwait(false);
+            Assert.Equal(remains ? 1 : 0, stored.Count);
+            throw new InvalidOperationException("producer failed");
+        }
+
+        static IngestionChunk<string> Chunk(long tenant)
+        {
+            var chunk = TenantChunk("doc", null);
+            chunk.Metadata["tenant"] = tenant;
+            return chunk;
+        }
+    }
+
     [Fact]
     public async Task Selected_metadata_is_snapshotted_before_the_producer_resumes()
     {
