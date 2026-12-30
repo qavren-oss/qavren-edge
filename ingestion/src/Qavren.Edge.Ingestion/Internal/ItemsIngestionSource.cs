@@ -52,11 +52,6 @@ internal sealed class ItemsIngestionSource : IngestionSource
     private static IReadOnlyDictionary<string, string> Copy(
         IReadOnlyDictionary<string, string> values, IEnumerable<string>? fields)
     {
-        if (values is Dictionary<string, string> dictionary)
-        {
-            return new Dictionary<string, string>(dictionary, dictionary.Comparer);
-        }
-
         if (values is UnreadableMetadata)
         {
             return values;
@@ -65,6 +60,11 @@ internal sealed class ItemsIngestionSource : IngestionSource
         var copy = new Dictionary<string, string>(StringComparer.Ordinal);
         try
         {
+            if (values is Dictionary<string, string> dictionary)
+            {
+                return new Dictionary<string, string>(dictionary, dictionary.Comparer);
+            }
+
             try
             {
                 foreach (var (key, value) in values)

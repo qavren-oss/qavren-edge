@@ -165,6 +165,50 @@ public sealed class SelectedMetadataTests
     }
 
     [Theory]
+    [InlineData(false, "filter")]
+    [InlineData(false, "progress")]
+    [InlineData(true, "filter")]
+    public async Task Values_changed_after_the_yield_do_not_reach_the_document(bool strict, string changedBy)
+    {
+        using var host = await IngestionTestHost.StartAsync(o =>
+        {
+            o.StrictRecipe = strict;
+            o.MetadataFields.Add(new("tenant", strict ? IngestionMetadataKind.Display : IngestionMetadataKind.Access));
+            o.MetadataFields.Add(new("title"));
+            o.MetadataMigrationVersion = 3;
+        });
+        await RunAsync(host, Item("seed", "seed", "seed"));
+        var shared = new Dictionary<string, string>(StringComparer.Ordinal) { ["tenant"] = "blue" };
+
+        // The first progress report of an item is the one before its gate, once the clock moves.
+        host.Time.AutoAdvanceAmount = TimeSpan.FromSeconds(1);
+        var run = await host.Pipeline.RunAsync(
+            IngestionSource.Items(_ => StreamAsync(), "memory"),
+            options: new IngestionRunOptions
+            {
+                Filter = _ => changedBy != "filter" || Change(),
+                Progress = changedBy == "progress" ? new Callback(() => Change()) : null,
+            },
+            cancellationToken: Token);
+
+        Assert.Equal(1, run.DocumentsIndexed);
+        Assert.Equal("red", shared["tenant"]);
+        Assert.Equal("blue", (await RowsAsync(host))["a.txt"].Tenant);
+
+        bool Change()
+        {
+            shared["tenant"] = "red";
+            return true;
+        }
+
+        async IAsyncEnumerable<DocumentSourceItem> StreamAsync()
+        {
+            await Task.Yield();
+            yield return Item("a.txt", "alpha", null) with { Metadata = shared };
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Metadata_that_cannot_be_read_is_not_read_for_a_filtered_document_and_fails_the_run_for_any_other(bool materialised)
@@ -648,6 +692,11 @@ public sealed class SelectedMetadataTests
                 Title: reader.IsDBNull(2) ? null : reader.GetString(2)),
             cancellationToken: Token).ConfigureAwait(false);
         return rows.ToDictionary(r => r.Id, r => (r.Tenant, r.Title), StringComparer.Ordinal);
+    }
+
+    private sealed class Callback(Action action) : IProgress<IngestionProgress>
+    {
+        public void Report(IngestionProgress value) => action();
     }
 
     /// <summary>Metadata a host looks up on demand: it answers for a key and cannot list any.</summary>

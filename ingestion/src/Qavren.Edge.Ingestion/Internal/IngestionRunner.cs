@@ -146,6 +146,8 @@ internal sealed class IngestionRunner
             var pending = new List<DocumentSourceItem>();
             await foreach (var item in Enumerate(source, unreadable, cancellationToken).ConfigureAwait(false))
             {
+                // Before anything of the host's runs: it may change the dictionary once it has yielded.
+                var detached = ItemsIngestionSource.Detach(item, _metadataFields.Select(f => f.Name));
                 DocumentIdEncoding.ThrowIfInvalid(item.DocumentId);
                 liveIds.Add(item.DocumentId);
                 if (filter is not null && !filter(item))
@@ -171,7 +173,7 @@ internal sealed class IngestionRunner
                     }
                 }
 
-                pending.Add(ItemsIngestionSource.Detach(item, _metadataFields.Select(f => f.Name)));
+                pending.Add(detached);
             }
 
             source = IngestionSource.Items(pending, source.Id);
@@ -189,6 +191,9 @@ internal sealed class IngestionRunner
         {
             await foreach (var item in Enumerate(source, unreadable, cancellationToken).ConfigureAwait(false))
             {
+                // Before anything of the host's runs - progress, throttle, filter: it may change the
+                // dictionary once it has yielded. A fault waits until the item is known to be wanted.
+                var host = ReadHostMetadata(item);
                 Report(IngestionStage.Enumerating, currentDocumentId: null, force: false);
 
                 var gate = await AwaitGateAsync(scope, documentBoundary: true, cancellationToken)
@@ -243,7 +248,7 @@ internal sealed class IngestionRunner
                 DocumentRun documentRun;
                 try
                 {
-                    documentRun = await ProcessDocumentAsync(source, item, scope, cancellationToken)
+                    documentRun = await ProcessDocumentAsync(source, item, host, scope, cancellationToken)
                         .ConfigureAwait(false);
                 }
                 catch (EdgeIngestionException ex) when (ex.Code is EdgeErrorCode.IngestionRecipeChanged)
@@ -654,6 +659,7 @@ internal sealed class IngestionRunner
     private async Task<DocumentRun> ProcessDocumentAsync(
         IngestionSource source,
         DocumentSourceItem item,
+        HostMetadata read,
         RunScope scope,
         CancellationToken cancellationToken)
     {
@@ -671,17 +677,15 @@ internal sealed class IngestionRunner
         // document embeds. The fingerprint covers what the HOST supplied, which is known before the
         // file is opened, so it is compared ahead of every skip. A row written under another
         // fingerprint takes the host's values now, and so an access restriction holds whatever a
-        // gate, the extractor or the embedder below does with the document. The source is still
-        // paused on this item here, so it has not reused the dictionary for the next one.
-        Dictionary<string, string>? host;
-        ContentHash metadataHash;
+        // gate, the extractor or the embedder below does with the document.
+        var host = read.Values;
+        var metadataHash = MetadataHash(host);
         IngestionDocumentState? stored;
         bool metadataCurrent;
         EdgeIngestionException? invalid;
         try
         {
-            host = HostMetadata(item);
-            metadataHash = MetadataHash(host);
+            read.Fault?.Throw();
             stored = await _state.GetDocumentAsync(
                 collection, source.Id, item.DocumentId, cancellationToken).ConfigureAwait(false);
             (metadataCurrent, invalid) = await ApplyHostMetadataAsync(
@@ -1436,25 +1440,33 @@ internal sealed class IngestionRunner
 
     /// <summary>
     /// The host's values for the declared fields, copied out of the item once per document. Read
-    /// through the host's own dictionary, so whatever key comparison it uses still applies.
+    /// through the host's own dictionary, so whatever key comparison it uses still applies. What
+    /// that throws is returned, for the caller to act on once the item is known to be wanted.
     /// </summary>
-    private Dictionary<string, string>? HostMetadata(DocumentSourceItem item)
+    private HostMetadata ReadHostMetadata(DocumentSourceItem item)
     {
         if (_metadataFields.Length == 0 || item.Metadata is not { } values)
         {
-            return null;
+            return default;
         }
 
         var host = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var field in _metadataFields)
+        try
         {
-            if (values.TryGetValue(field.Name, out var value) && value is not null)
+            foreach (var field in _metadataFields)
             {
-                host[field.Name] = value;
+                if (values.TryGetValue(field.Name, out var value) && value is not null)
+                {
+                    host[field.Name] = value;
+                }
             }
         }
+        catch (Exception ex)
+        {
+            return new HostMetadata(null, ExceptionDispatchInfo.Capture(ex));
+        }
 
-        return host;
+        return new HostMetadata(host, null);
     }
 
     /// <summary>The fingerprint a document's state row is written under. Zero when no field is declared.</summary>
@@ -1834,6 +1846,10 @@ internal sealed class IngestionRunner
     /// </param>
     private readonly record struct GateDecision(
         bool Stop, IngestionRunOutcome Outcome, string? Reason, int BatchSize, TimeSpan Delay, bool Paused = false);
+
+    /// <param name="Values">The declared fields the host supplied, or null when it supplied no metadata.</param>
+    /// <param name="Fault">What reading them threw.</param>
+    private readonly record struct HostMetadata(Dictionary<string, string>? Values, ExceptionDispatchInfo? Fault);
 
     /// <param name="SourceId">The donor's source.</param>
     /// <param name="DocumentId">The donor document.</param>
