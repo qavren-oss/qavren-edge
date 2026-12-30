@@ -584,6 +584,43 @@ public sealed class ConformanceTests
     }
 
     [Fact]
+    public async Task Successful_rewrite_removes_stale_chunks_beyond_sqlites_parameter_limit()
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        await writer.WriteAsync(new[] { TenantChunk("doc", "red") }.ToAsyncEnumerable(), Token);
+
+        var connection = await host.Database.OpenConnectionAsync(Token);
+        await using (connection.ConfigureAwait(false))
+        {
+            var option = await connection.ScalarAsync<string>(
+                "SELECT compile_options FROM pragma_compile_options() WHERE compile_options LIKE 'MAX_VARIABLE_NUMBER=%'",
+                cancellationToken: Token);
+            var limit = option is null ? 32766 : int.Parse(option["MAX_VARIABLE_NUMBER=".Length..], System.Globalization.CultureInfo.InvariantCulture);
+            var columns = await connection.QueryAsync(
+                "SELECT name FROM pragma_table_info('chunks') WHERE name NOT IN ('_rowid', 'key')",
+                reader => reader.GetString(0),
+                cancellationToken: Token);
+            var names = string.Join(", ", columns.Select(c => "\"" + c.Replace("\"", "\"\"", StringComparison.Ordinal) + "\""));
+            await connection.ExecuteAsync(
+                $"""
+                 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < $count)
+                 INSERT INTO chunks ("key", {names})
+                 SELECT 'bulk-' || i, {names} FROM n CROSS JOIN chunks
+                 WHERE source_id = 'medi' AND document_id = 'doc' AND "key" NOT LIKE 'bulk-%'
+                 """,
+                [new SqliteParameter("$count", limit + 1)],
+                Token);
+        }
+
+        await writer.WriteAsync(new[] { TenantChunk("doc", "red") }.ToAsyncEnumerable(), Token);
+        Assert.Single(await ReadRowsAsync(host.Database, "doc"));
+        Assert.Equal("red", await ReadTenantAsync(host.Database));
+    }
+
+    [Fact]
     public async Task Invalid_access_removes_a_document_larger_than_sqlites_parameter_limit()
     {
         IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];

@@ -242,10 +242,10 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
         {
             await FlushAsync(state, createdUtc, cancellationToken).ConfigureAwait(false);
 
-            var stale = state.StoredKeys.Where(k => !state.WrittenKeys.Contains(k)).Cast<object>().ToList();
-            if (stale.Count != 0)
+            var stale = state.StoredKeys.Where(k => !state.WrittenKeys.Contains(k)).Cast<object>();
+            foreach (var window in stale.Chunk(Math.Min(_batchSize, 512)))
             {
-                await _collection.DeleteAsync(stale, cancellationToken).ConfigureAwait(false);
+                await _collection.DeleteAsync(window, cancellationToken).ConfigureAwait(false);
             }
         }
     }
