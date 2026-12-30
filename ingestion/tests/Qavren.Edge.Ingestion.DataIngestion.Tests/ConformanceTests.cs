@@ -534,6 +534,26 @@ public sealed class ConformanceTests
     }
 
     [Fact]
+    public async Task Unreadable_display_only_metadata_preserves_the_document_and_original_error()
+    {
+        IngestionMetadataField[] fields = [new("title")];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        await writer.WriteAsync(new[] { TenantChunk("doc", null) }.ToAsyncEnumerable(), Token);
+        var oldKey = Assert.Single(await ReadRowsAsync(host.Database, "doc")).Key;
+        var chunk = TenantChunk("doc", null);
+        using (var json = JsonDocument.Parse("\"unreadable\""))
+        {
+            chunk.Metadata["title"] = json.RootElement;
+        }
+
+        await Assert.ThrowsAsync<ObjectDisposedException>(() =>
+            writer.WriteAsync(new[] { chunk }.ToAsyncEnumerable(), Token));
+        Assert.Equal(oldKey, Assert.Single(await ReadRowsAsync(host.Database, "doc")).Key);
+    }
+
+    [Fact]
     public async Task Access_key_read_failure_reports_that_stored_chunks_may_be_exposed()
     {
         IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];

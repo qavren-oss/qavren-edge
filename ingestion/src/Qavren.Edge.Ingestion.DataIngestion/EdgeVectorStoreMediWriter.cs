@@ -186,7 +186,7 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                         }
                     }
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (hasAccess)
                 {
                     var invalid = ex as EdgeIngestionException;
                     if (invalid?.Code != EdgeErrorCode.IngestionMetadataInvalid)
