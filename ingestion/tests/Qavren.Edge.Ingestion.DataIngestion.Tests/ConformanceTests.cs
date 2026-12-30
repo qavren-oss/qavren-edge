@@ -186,12 +186,12 @@ public sealed class ConformanceTests
         Assert.Equal(calls, host.Generator.CallCount);
         Assert.Equal(string.Empty, await TenantAndTitleAsync());
 
-        // A new restriction reaches the stored chunk even when the rewrite never gets its vectors.
+        // A changed restriction removes the stored chunk even when the rewrite never gets its vectors.
         await writer.WriteAsync(new[] { Chunk("alpha", "red") }.ToAsyncEnumerable(), Token);
         host.Generator.FailAlways = new InvalidOperationException("the model is gone");
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             writer.WriteAsync(new[] { Chunk("alpha, rewritten", "green") }.ToAsyncEnumerable(), Token));
-        Assert.Equal("green|", await TenantAndTitleAsync());
+        Assert.Equal(string.Empty, await TenantAndTitleAsync());
 
         // An access value is the document's: two chunks that disagree are refused like a missing one.
         host.Generator.FailAlways = null;
@@ -239,7 +239,7 @@ public sealed class ConformanceTests
         {
             var error = await Assert.ThrowsAsync<EdgeIngestionException>(() => writer.WriteAsync(Interrupted(), stop.Token));
             Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, error.Code);
-            Assert.Null(await ReadTenantAsync(host.Database));
+            Assert.Empty(await ReadRowsAsync(host.Database, "doc"));
         }
         else
         {
@@ -252,7 +252,7 @@ public sealed class ConformanceTests
                 await Assert.ThrowsAsync<InvalidOperationException>(() => writer.WriteAsync(Interrupted(), stop.Token));
             }
 
-            Assert.Equal(replacement, await ReadTenantAsync(host.Database));
+            Assert.Empty(await ReadRowsAsync(host.Database, "doc"));
         }
 
         Assert.Equal(1, host.Generator.CallCount);
@@ -286,18 +286,78 @@ public sealed class ConformanceTests
         {
             var error = await Assert.ThrowsAsync<EdgeIngestionException>(() => writer.WriteAsync(Chunks(), stop.Token));
             Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, error.Code);
-            Assert.Null(await ReadTenantAsync(host.Database));
+            Assert.Empty(await ReadRowsAsync(host.Database, "doc"));
         }
         else
         {
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => writer.WriteAsync(Chunks(), stop.Token));
-            Assert.Equal("green", await ReadTenantAsync(host.Database));
+            Assert.Empty(await ReadRowsAsync(host.Database, "doc"));
         }
 
         async IAsyncEnumerable<IngestionChunk<string>> Chunks()
         {
             await stop.CancelAsync().ConfigureAwait(false);
             yield return TenantChunk("doc", replacement);
+        }
+    }
+
+    [Fact]
+    public async Task Changed_access_deletes_only_different_or_null_rows_before_the_producer_resumes()
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        await writer.WriteAsync(new[] { TenantChunk("doc", "red") }.ToAsyncEnumerable(), Token);
+
+        var connection = await host.Database.OpenConnectionAsync(Token);
+        await using (connection.ConfigureAwait(false))
+        {
+            var columns = await connection.QueryAsync(
+                "SELECT name FROM pragma_table_info('chunks') WHERE name NOT IN ('_rowid', 'key', 'tenant')",
+                reader => reader.GetString(0),
+                cancellationToken: Token);
+            var names = string.Join(", ", columns.Select(c => "\"" + c.Replace("\"", "\"\"", StringComparison.Ordinal) + "\""));
+            await connection.ExecuteAsync(
+                $"""
+                 INSERT INTO chunks ("key", tenant, {names})
+                 SELECT 'matching', 'green', {names} FROM chunks WHERE document_id = 'doc';
+                 INSERT INTO chunks ("key", tenant, {names})
+                 SELECT 'null-value', NULL, {names} FROM chunks WHERE document_id = 'doc' AND "key" = 'matching';
+                 """,
+                cancellationToken: Token);
+        }
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => writer.WriteAsync(Interrupted(), Token));
+        Assert.Equal("matching", Assert.Single(await ReadRowsAsync(host.Database, "doc")).Key);
+
+        async IAsyncEnumerable<IngestionChunk<string>> Interrupted()
+        {
+            yield return TenantChunk("doc", "green");
+            Assert.Equal("matching", Assert.Single(await ReadRowsAsync(host.Database, "doc").ConfigureAwait(false)).Key);
+            throw new InvalidOperationException("producer failed");
+        }
+    }
+
+    [Fact]
+    public async Task Unchanged_access_keeps_stored_rows_when_the_producer_fails()
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        await writer.WriteAsync(new[] { TenantChunk("doc", "red") }.ToAsyncEnumerable(), Token);
+        var key = Assert.Single(await ReadRowsAsync(host.Database, "doc")).Key;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => writer.WriteAsync(Interrupted(), Token));
+        Assert.Equal(key, Assert.Single(await ReadRowsAsync(host.Database, "doc")).Key);
+        Assert.Equal("red", await ReadTenantAsync(host.Database));
+
+        static async IAsyncEnumerable<IngestionChunk<string>> Interrupted()
+        {
+            yield return TenantChunk("doc", "red");
+            await Task.Yield();
+            throw new InvalidOperationException("producer failed");
         }
     }
 

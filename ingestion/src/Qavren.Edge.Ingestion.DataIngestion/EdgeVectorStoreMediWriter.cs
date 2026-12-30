@@ -35,8 +35,8 @@ namespace Qavren.Edge.Ingestion.DataIngestion;
 /// and the chunk's <c>Content</c> otherwise — MEDI's own writer embeds <c>Content</c> too.
 /// </para>
 /// <para>
-/// Additions land before deletions, per document, so a failure mid-write leaves the old chunks in
-/// place rather than none. Nothing here opens a transaction around a collection call (spec 9.5's
+/// Additions land before stale-key deletions, per document, except that chunks with changed access
+/// values are deleted first. Nothing here opens a transaction around a collection call (spec 9.5's
 /// invariant): the stored-key read is one connection, each upsert is SP2's own transaction, and the
 /// stale-key delete is SP2's <c>DeleteAsync</c>.
 /// </para>
@@ -105,7 +105,7 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
     /// <see cref="EdgeDocumentConverter.DocumentMetadataPrefix"/> root fact; an access field never
     /// does, and a chunk without a valid one fails the write after the document's stored chunks are
     /// deleted. An access value belongs to the document: every chunk of one document must carry
-    /// the same one, and the chunks an earlier write stored take it before anything is embedded.
+    /// the same one. Earlier chunks with different access values are deleted before embedding.
     /// </summary>
     public IReadOnlyList<IngestionMetadataField> MetadataFields
     {
@@ -202,7 +202,8 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                     state.Access = selected;
                     if (state.StoredKeys.Count != 0)
                     {
-                        await ApplyAccessAsync(state.DocumentId, selected, CancellationToken.None).ConfigureAwait(false);
+                        var deleted = await DeleteChangedAccessAsync(state.DocumentId, selected).ConfigureAwait(false);
+                        state.StoredKeys.ExceptWith(deleted);
                     }
                 }
             }
@@ -421,25 +422,25 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
             CancellationToken.None);
 
     /// <summary>Plain SQL in its own transaction, around no collection call (spec 9.5).</summary>
-    private Task<int> ApplyAccessAsync(
-        string documentId, Dictionary<string, object?> values, CancellationToken cancellationToken)
+    private Task<HashSet<string>> DeleteChangedAccessAsync(
+        string documentId, Dictionary<string, object?> values)
     {
-        // Field names are validated identifiers; the values are bound, and an access value is never null.
-        var assignments = new List<string>();
+        // Field names are validated identifiers; IS NOT also treats NULL as different.
+        var differences = new List<string>();
         var parameters = new List<SqliteParameter> { new("$s", _sourceId), new("$d", documentId) };
         foreach (var field in MetadataFields)
         {
             if (field.Kind == IngestionMetadataKind.Access)
             {
-                var name = "$m" + assignments.Count.ToString(CultureInfo.InvariantCulture);
-                assignments.Add($"\"{field.Name}\"={name}");
+                var name = "$m" + differences.Count.ToString(CultureInfo.InvariantCulture);
+                differences.Add($"\"{field.Name}\" IS NOT {name}");
                 parameters.Add(new SqliteParameter(name, values[field.Name]));
             }
         }
 
-        if (assignments.Count == 0)
+        if (differences.Count == 0)
         {
-            return Task.FromResult(0);
+            return Task.FromResult(new HashSet<string>(StringComparer.Ordinal));
         }
 
         return _database.ExecuteInTransactionAsync(
@@ -451,14 +452,26 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                     command.Transaction = transaction;
                     command.CommandText =
                         $"""
-                         UPDATE "{_dataTable}" SET {string.Join(",", assignments)}
+                         DELETE FROM "{_dataTable}"
                          WHERE "{IngestionColumns.SourceId}" = $s AND "{IngestionColumns.DocumentId}" = $d
+                           AND ({string.Join(" OR ", differences)})
+                         RETURNING "{IngestionColumns.Key}"
                          """;
                     command.Parameters.AddRange(parameters);
-                    return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                    var deleted = new HashSet<string>(StringComparer.Ordinal);
+                    var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+                    await using (reader.ConfigureAwait(false))
+                    {
+                        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+                        {
+                            deleted.Add(reader.GetString(0));
+                        }
+                    }
+
+                    return deleted;
                 }
             },
-            cancellationToken);
+            CancellationToken.None);
     }
 
     private static string EmbedTextOf(IngestionChunk<string> chunk) =>

@@ -38,9 +38,9 @@ without a valid access value fails the write with 6056 before any embedding, and
 the document's stored chunks are deleted in a transaction even if cancellation
 is requested during revocation. An access value belongs to the
 document: two chunks of one document with different values fail the same way.
-Each chunk's selected values are captured when it is received. Chunks an earlier
-write stored take the first access value immediately, before the producer
-continues or anything is embedded.
+Each chunk's selected values are captured when it is received. Earlier chunks
+with different access values (including NULL) are deleted before the producer
+continues or anything is embedded; matching chunks remain.
 
 Why a shim rather than a dependency on MEDI's implementation package is ADR 0011.
 
