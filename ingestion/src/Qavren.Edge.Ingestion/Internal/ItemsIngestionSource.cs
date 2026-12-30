@@ -1,5 +1,7 @@
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 
 namespace Qavren.Edge.Ingestion.Internal;
 
@@ -40,9 +42,9 @@ internal sealed class ItemsIngestionSource : IngestionSource
     }
 
     /// <summary>
-    /// The item with its own copy of the host's values, for an item held past the enumeration that
-    /// yielded it. A source that fills one dictionary per document would otherwise leave every held
-    /// item with the last document's values, access values included.
+    /// The item with its own copy of the host's values, so that everything that looks at it sees the
+    /// ones it was yielded with. A source that fills one dictionary per document would otherwise
+    /// leave a held item with a later document's values, access values included.
     /// </summary>
     /// <param name="item">The item as it was yielded.</param>
     /// <param name="fields">The declared field names, where they are known.</param>
@@ -58,6 +60,7 @@ internal sealed class ItemsIngestionSource : IngestionSource
         }
 
         var copy = new Dictionary<string, string>(StringComparer.Ordinal);
+        Exception? unlisted = null;
         try
         {
             if (values is Dictionary<string, string> dictionary)
@@ -72,10 +75,11 @@ internal sealed class ItemsIngestionSource : IngestionSource
                     copy[key] = value;
                 }
             }
-            catch (Exception) when (fields is not null)
+            catch (Exception ex) when (fields is not null)
             {
                 // Metadata that answers for a key and cannot list any still has the declared fields.
                 copy.Clear();
+                unlisted = ex;
             }
 
             // The host's own answers, because its key comparison cannot be copied. A field name is
@@ -93,11 +97,20 @@ internal sealed class ItemsIngestionSource : IngestionSource
                 }
             }
 
-            return copy;
+            return unlisted is null ? copy : new UnreadableMetadata(
+                new InvalidOperationException(
+                    "DocumentSourceItem.Metadata did not list its keys, so only the declared fields were copied when " +
+                    "its item arrived.",
+                    unlisted),
+                fields!.ToDictionary(name => name, copy.GetValueOrDefault, StringComparer.Ordinal));
         }
         catch (Exception ex)
         {
-            return new UnreadableMetadata(ex);
+            // Declared fields mean a run is reading the item, and the host's own fault says it all.
+            return new UnreadableMetadata(fields is not null ? ex : new InvalidOperationException(
+                "DocumentSourceItem.Metadata could not be copied when its item was buffered. A dictionary that computes " +
+                "its values must list its keys, or be yielded by the streaming overload of IngestionSource.Items.",
+                ex));
         }
     }
 
@@ -127,7 +140,10 @@ internal sealed class ItemsIngestionSource : IngestionSource
     /// Metadata that could not be copied. It throws when it is read, so an item nobody reads it for
     /// costs nothing, and a missing value is never mistaken for one the host did not supply.
     /// </summary>
-    private sealed class UnreadableMetadata(Exception cause) : IReadOnlyDictionary<string, string>
+    /// <param name="cause">What a read throws.</param>
+    /// <param name="answered">The names the host did answer for, with null for a value it does not have.</param>
+    private sealed class UnreadableMetadata(Exception cause, Dictionary<string, string?>? answered = null)
+        : IReadOnlyDictionary<string, string>
     {
         public int Count => throw Fault();
 
@@ -135,19 +151,21 @@ internal sealed class ItemsIngestionSource : IngestionSource
 
         public IEnumerable<string> Values => throw Fault();
 
-        public string this[string key] => throw Fault();
+        public string this[string key] => TryGetValue(key, out var value) ? value : throw new KeyNotFoundException();
 
-        public bool ContainsKey(string key) => throw Fault();
+        public bool ContainsKey(string key) => TryGetValue(key, out _);
 
-        public bool TryGetValue(string key, out string value) => throw Fault();
+        public bool TryGetValue(string key, [MaybeNullWhen(false)] out string value) =>
+            answered is not null && answered.TryGetValue(key, out value) ? value is not null : throw Fault();
 
         public IEnumerator<KeyValuePair<string, string>> GetEnumerator() => throw Fault();
 
         IEnumerator IEnumerable.GetEnumerator() => throw Fault();
 
-        private InvalidOperationException Fault() => new(
-            "DocumentSourceItem.Metadata could not be copied when its item was buffered. A dictionary that computes " +
-            "its values must list its keys, or be yielded by the streaming overload of IngestionSource.Items.",
-            cause);
+        private Exception Fault()
+        {
+            ExceptionDispatchInfo.Throw(cause);
+            return cause;
+        }
     }
 }

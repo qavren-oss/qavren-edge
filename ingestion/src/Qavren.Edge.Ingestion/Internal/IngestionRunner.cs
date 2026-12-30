@@ -144,10 +144,10 @@ internal sealed class IngestionRunner
         {
             // A source can be one-shot. Buffer only handles, never content, before any mutation.
             var pending = new List<DocumentSourceItem>();
-            await foreach (var item in Enumerate(source, unreadable, cancellationToken).ConfigureAwait(false))
+            await foreach (var arrived in Enumerate(source, unreadable, cancellationToken).ConfigureAwait(false))
             {
-                // Before anything of the host's runs: it may change the dictionary once it has yielded.
-                var detached = ItemsIngestionSource.Detach(item, _metadataFields.Select(f => f.Name));
+                // The host may change its dictionary once it has yielded, so nothing below reads it.
+                var item = ItemsIngestionSource.Detach(arrived, _metadataFields.Select(f => f.Name));
                 DocumentIdEncoding.ThrowIfInvalid(item.DocumentId);
                 liveIds.Add(item.DocumentId);
                 if (filter is not null && !filter(item))
@@ -173,7 +173,7 @@ internal sealed class IngestionRunner
                     }
                 }
 
-                pending.Add(detached);
+                pending.Add(item);
             }
 
             source = IngestionSource.Items(pending, source.Id);
@@ -189,11 +189,11 @@ internal sealed class IngestionRunner
 
         try
         {
-            await foreach (var item in Enumerate(source, unreadable, cancellationToken).ConfigureAwait(false))
+            await foreach (var arrived in Enumerate(source, unreadable, cancellationToken).ConfigureAwait(false))
             {
-                // Before anything of the host's runs - progress, throttle, filter: it may change the
-                // dictionary once it has yielded. A fault waits until the item is known to be wanted.
-                var host = ReadHostMetadata(item);
+                // Before anything of the host's runs - progress, throttle, filter: it may change its
+                // dictionary once it has yielded, so nothing below reads it.
+                var item = Freeze(arrived);
                 Report(IngestionStage.Enumerating, currentDocumentId: null, force: false);
 
                 var gate = await AwaitGateAsync(scope, documentBoundary: true, cancellationToken)
@@ -248,7 +248,7 @@ internal sealed class IngestionRunner
                 DocumentRun documentRun;
                 try
                 {
-                    documentRun = await ProcessDocumentAsync(source, item, host, scope, cancellationToken)
+                    documentRun = await ProcessDocumentAsync(source, item, scope, cancellationToken)
                         .ConfigureAwait(false);
                 }
                 catch (EdgeIngestionException ex) when (ex.Code is EdgeErrorCode.IngestionRecipeChanged)
@@ -659,7 +659,6 @@ internal sealed class IngestionRunner
     private async Task<DocumentRun> ProcessDocumentAsync(
         IngestionSource source,
         DocumentSourceItem item,
-        HostMetadata read,
         RunScope scope,
         CancellationToken cancellationToken)
     {
@@ -672,14 +671,15 @@ internal sealed class IngestionRunner
 
         // ---- Selected metadata, ahead of everything a consumer supplies - extractor selection
         // included, because a CanExtract that throws must not leave an old access value standing.
-        // The host's values are read ONCE: the rows written below and the fingerprint that vouches
-        // for them come from the same reading even if the host's dictionary changes while the
-        // document embeds. The fingerprint covers what the HOST supplied, which is known before the
+        // The item was frozen as it arrived, so the rows written below, the fingerprint that vouches
+        // for them and the extractor all see the same values even if the host's dictionary changes
+        // meanwhile. The fingerprint covers what the HOST supplied, which is known before the
         // file is opened, so it is compared ahead of every skip. A row written under another
         // fingerprint takes the host's values now, and so an access restriction holds whatever a
         // gate, the extractor or the embedder below does with the document.
 
         // Values that could not be read are, for an access field, values that are not there.
+        var read = ReadHostMetadata(item);
         if (!_access)
         {
             read.Fault?.Throw();
@@ -1445,9 +1445,16 @@ internal sealed class IngestionRunner
             cancellationToken);
 
     /// <summary>
-    /// The host's values for the declared fields, copied out of the item once per document. Read
-    /// through the host's own dictionary, so whatever key comparison it uses still applies. What
-    /// that throws is returned, for the caller to act on once the item is known to be wanted.
+    /// The item the rest of the run sees. Without a declared field nothing that is stored comes from
+    /// the metadata, and the host's own dictionary passes through.
+    /// </summary>
+    private DocumentSourceItem Freeze(DocumentSourceItem arrived) => _metadataFields.Length == 0
+        ? arrived
+        : ItemsIngestionSource.Detach(arrived, _metadataFields.Select(f => f.Name));
+
+    /// <summary>
+    /// The host's values for the declared fields, out of the frozen item. Why they could not be read
+    /// is returned, because only an access field makes that more than the document's own failure.
     /// </summary>
     private HostMetadata ReadHostMetadata(DocumentSourceItem item)
     {

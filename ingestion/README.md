@@ -306,10 +306,14 @@ serving searches. Host-defined triggers on the collection's table or on the
 ingestion state tables that suppress or rewrite the library's writes are not
 supported.
 
-A run reads an item's declared values as the source yields it, so changing or
-reusing the dictionary afterwards is safe. Changing it from another thread while
-it is being read is not: the source must not yield an item until its values are
-final.
+With declared fields, a run copies an item's `Metadata` as the source yields it,
+so changing or reusing the dictionary afterwards is safe. The filter and the
+extractor see the values as they were when the item arrived. Changing the
+dictionary from another thread while it is being copied is not safe: the source
+must not yield an item until its values are final. The copy of a dictionary that
+is not a `Dictionary<string, string>` holds the declared fields, and other keys
+exactly as it lists them. If it cannot list them, reading an undeclared key
+throws.
 
 `IngestionSource.Items(IEnumerable<DocumentSourceItem>, string)` copies each
 item's `Metadata` when it is called, before the declared fields are known.
