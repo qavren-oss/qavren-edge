@@ -137,7 +137,10 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
             {
                 state = new DocumentState(
                     documentId,
-                    await ReadStoredKeysAsync(documentId, cancellationToken).ConfigureAwait(false));
+                    await ReadStoredKeysAsync(
+                        documentId,
+                        MetadataFields.Any(field => field.Kind == IngestionMetadataKind.Access)
+                            ? CancellationToken.None : cancellationToken).ConfigureAwait(false));
                 documents.Add(documentId, state);
             }
 

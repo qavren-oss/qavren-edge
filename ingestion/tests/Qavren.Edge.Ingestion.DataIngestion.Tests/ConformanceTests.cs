@@ -269,6 +269,37 @@ public sealed class ConformanceTests
         }
     }
 
+    [Theory]
+    [InlineData("green")]
+    [InlineData(null)]
+    public async Task Access_changes_take_effect_when_the_producer_cancels_as_it_yields(string? replacement)
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        await writer.WriteAsync(new[] { TenantChunk("doc", "red") }.ToAsyncEnumerable(), Token);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+
+        if (replacement is null)
+        {
+            var error = await Assert.ThrowsAsync<EdgeIngestionException>(() => writer.WriteAsync(Chunks(), stop.Token));
+            Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, error.Code);
+            Assert.Null(await ReadTenantAsync(host.Database));
+        }
+        else
+        {
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => writer.WriteAsync(Chunks(), stop.Token));
+            Assert.Equal("green", await ReadTenantAsync(host.Database));
+        }
+
+        async IAsyncEnumerable<IngestionChunk<string>> Chunks()
+        {
+            await stop.CancelAsync().ConfigureAwait(false);
+            yield return TenantChunk("doc", replacement);
+        }
+    }
+
     [Fact]
     public async Task Selected_metadata_is_snapshotted_before_the_producer_resumes()
     {
