@@ -220,6 +220,9 @@ cannot donate vectors and retries even if size and timestamp match.
 A failed file with no indexed chunks stays skipped while its bytes and
 recipe remain unchanged. Committed windows of an interrupted document
 can be visible before its checkpoint. Re-run the same source to finish it.
+Until then its checkpoint reads `InProgress` in the state table. It counts as
+stale and not as indexed, no gate skips it, even when the old bytes come
+back, and it cannot donate vectors.
 
 A source id owns its documents. A completed run and `PruneAsync` remove
 everything stored under that id that the source no longer yields. That

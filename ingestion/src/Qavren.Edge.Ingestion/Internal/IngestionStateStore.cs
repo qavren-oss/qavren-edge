@@ -440,12 +440,12 @@ internal sealed class IngestionStateStore
             cancellationToken);
 
     /// <summary>
-    /// Withdraws the selected-metadata fingerprint one document's row was written under, inside a
-    /// transaction the CALLER owns. Both skip gates then decline the document until a pass that
-    /// finishes writes the fingerprint back, so rows a pass changed and then abandoned are never
-    /// vouched for by the row an earlier pass left.
+    /// Marks one document's row <see cref="IngestionDocumentStatus.InProgress"/>, inside a
+    /// transaction the CALLER owns. Every gate then declines the document until a pass that
+    /// finishes writes its own checkpoint, so chunks a pass changed and then abandoned are never
+    /// vouched for by the row an earlier pass left. A document with no row needs no mark.
     /// </summary>
-    public Task<int> ClearMetadataHashAsync(
+    public Task<int> MarkInProgressAsync(
         SqliteConnection connection,
         SqliteTransaction transaction,
         string collection,
@@ -456,10 +456,11 @@ internal sealed class IngestionStateStore
             connection,
             transaction,
             $"""
-             UPDATE "{DocumentTable}" SET "{IngestionMetadataMigration.HashColumn}" = NULL
+             UPDATE "{DocumentTable}" SET "status" = $st
              WHERE "collection" = $c AND "source_id" = $s AND "document_id" = $d
              """,
             [
+                new SqliteParameter("$st", IngestionDocumentStatus.InProgress),
                 new SqliteParameter("$c", collection),
                 new SqliteParameter("$s", sourceId),
                 new SqliteParameter("$d", documentId),

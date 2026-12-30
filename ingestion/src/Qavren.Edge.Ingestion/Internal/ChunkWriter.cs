@@ -394,17 +394,9 @@ internal sealed class ChunkWriter(
         IngestionLog.OrdinalsRepaired(logger, facts.DocumentId, repaired.Count);
     }
 
-    /// <summary>Deletes every chunk of one document, without reading its keys first.</summary>
-    public Task<int> DeleteDocumentChunksAsync(
-        string sourceId, string documentId, CancellationToken cancellationToken) =>
-        database.ExecuteInTransactionAsync(
-            (connection, transaction, ct) =>
-                DeleteDocumentChunksAsync(connection, transaction, sourceId, documentId, ct),
-            cancellationToken);
-
     /// <summary>
-    /// The same delete inside a transaction the CALLER owns, which is how a removal takes a
-    /// document's chunks and its state row together. Plain SQL on the caller's connection: no SP2
+    /// Deletes every chunk of one document, without reading its keys first, inside a transaction
+    /// the CALLER owns, which is how the document's state row changes with them. Plain SQL on the caller's connection: no SP2
     /// collection method, so the transaction invariant holds.
     /// </summary>
     public async Task<int> DeleteDocumentChunksAsync(
@@ -478,8 +470,8 @@ internal sealed class ChunkWriter(
     /// Writes selected metadata onto every stored chunk of one document, touching no vector. An
     /// unchanged chunk gets its new filter and display values here, and it runs before any embed
     /// so an access restriction lands whether or not the rest of the document succeeds. The
-    /// transaction is the CALLER's: the runner withdraws the state row's fingerprint in the same
-    /// one, so the rows and the fingerprint that vouches for them cannot part.
+    /// transaction is the CALLER's: the runner marks the state row in the same one, so changed rows
+    /// and the checkpoint that vouched for them cannot part.
     /// </summary>
     public async Task SetMetadataAsync(
         SqliteConnection connection,

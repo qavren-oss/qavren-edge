@@ -181,6 +181,14 @@ public static class IngestionDocumentStatus
     public const string Failed = nameof(IngestionDocumentOutcome.Failed);
 
     /// <summary>
+    /// A pass has changed the document's chunks and has not finished. The row keeps the hashes of
+    /// the pass before it, which no longer say what is stored, so nothing may act on them: not a
+    /// skip, not the retention of an unsupported document's chunks, not vector reuse. Internal for
+    /// the reason <see cref="IsTerminal"/> is.
+    /// </summary>
+    internal const string InProgress = nameof(InProgress);
+
+    /// <summary>
     /// A failed refresh with retained chunks must retry even if the source metadata matches.
     /// <para>
     /// <b>Internal.</b> Spec 11 declares <see cref="IngestionDocumentStatus"/> as four consts and

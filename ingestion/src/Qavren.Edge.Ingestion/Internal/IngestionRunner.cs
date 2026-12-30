@@ -691,7 +691,8 @@ internal sealed class IngestionRunner
             }
 
             // By the table again, not by the row: chunks without a row take the host's values too.
-            metadataCurrent = stored is not null && stored.MetadataHash == metadataHash;
+            metadataCurrent = stored is { Status: not IngestionDocumentStatus.InProgress }
+                && stored.MetadataHash == metadataHash;
             if (!metadataCurrent
                 && await StoredChunkCountAsync(source.Id, item.DocumentId, cancellationToken).ConfigureAwait(false) != 0)
             {
@@ -832,8 +833,10 @@ internal sealed class IngestionRunner
             // Chunks an earlier run wrote, when an extractor for this type was still registered.
             // If the bytes are the ones those chunks came from they are still true, and keeping
             // them makes re-registering the extractor free. If the bytes have changed they describe
-            // a document that no longer exists, and nothing would ever replace them.
-            var bytesUnchanged = stored is not null && stored.ContentHash == hash;
+            // a document that no longer exists, and nothing would ever replace them. A row a pass
+            // stopped under does not say which bytes its chunks came from.
+            var bytesUnchanged = stored is { Status: not IngestionDocumentStatus.InProgress }
+                && stored.ContentHash == hash;
             var orphaned = bytesUnchanged
                 ? 0
                 : await RemoveIndexedChunksAsync(source.Id, item.DocumentId, counters, cancellationToken)
@@ -990,12 +993,19 @@ internal sealed class IngestionRunner
             metadata = SelectedMetadata.Select(
                 _metadataFields, Lookup(host), Lookup(document.Metadata), source.Id, item.DocumentId);
 
-            // This is also where the pass starts changing the document, so the fingerprint is
-            // withdrawn here even when there is no stored chunk to rewrite.
+            // This is also where the pass starts changing the document, so its row is marked here
+            // even when there is no stored chunk to rewrite.
             if (storedRows.Count != 0 || stored is not null)
             {
                 await ApplyMetadataAsync(source.Id, item.DocumentId, metadata, cancellationToken).ConfigureAwait(false);
             }
+        }
+        else if (stored is not null && diff.Added.Count + diff.Removed.Count + diff.Repaired.Count != 0)
+        {
+            await _database.ExecuteInTransactionAsync(
+                (connection, transaction, ct) => _state.MarkInProgressAsync(
+                    connection, transaction, collection, source.Id, item.DocumentId, ct),
+                cancellationToken).ConfigureAwait(false);
         }
 
         var facts = new DocumentFacts(
@@ -1128,20 +1138,26 @@ internal sealed class IngestionRunner
     /// Deletes whatever earlier runs indexed for a document this run has nothing to index for.
     /// Read first, and by what is actually in the table rather than by the state row's count: a run
     /// suspended mid-document leaves chunks and no row by design, and a document that never had any
-    /// should cost a read here, not a write transaction.
+    /// should cost a read here, not a write transaction. The row is marked in the same transaction,
+    /// so a stop before the next checkpoint cannot leave it vouching for chunks that are gone.
     /// </summary>
     private async Task<int> RemoveIndexedChunksAsync(
         string sourceId, string documentId, RunCounters counters, CancellationToken cancellationToken)
     {
-        var indexed = await ChunkDiff.ReadStoredAsync(
-            _database, _dataTable, sourceId, documentId, compareDisplay: false, cancellationToken).ConfigureAwait(false);
-        if (indexed.Count == 0)
+        if (await StoredChunkCountAsync(sourceId, documentId, cancellationToken).ConfigureAwait(false) == 0)
         {
             return 0;
         }
 
-        var removed = await _writer.DeleteDocumentChunksAsync(sourceId, documentId, cancellationToken)
-            .ConfigureAwait(false);
+        var removed = await _database.ExecuteInTransactionAsync(
+            async (connection, transaction, ct) =>
+            {
+                await _state.MarkInProgressAsync(
+                    connection, transaction, _registration.CollectionName, sourceId, documentId, ct).ConfigureAwait(false);
+                return await _writer.DeleteDocumentChunksAsync(connection, transaction, sourceId, documentId, ct)
+                    .ConfigureAwait(false);
+            },
+            cancellationToken).ConfigureAwait(false);
         counters.ChunksRemoved += removed;
         return removed;
     }
@@ -1311,16 +1327,21 @@ internal sealed class IngestionRunner
 
         // A window can commit before the first checkpoint. Only cache a terminal failure
         // when there are no vectors left to repair.
-        var retained = stored?.ChunkCount ?? 0;
+        // A row a pass stopped under says neither how many chunks are stored nor which bytes they
+        // came from.
+        var stopped = stored?.Status == IngestionDocumentStatus.InProgress;
+        var retained = stopped ? 0 : stored?.ChunkCount ?? 0;
         if (retained == 0)
         {
             retained = await StoredChunkCountAsync(sourceId, item.DocumentId, cancellationToken).ConfigureAwait(false);
         }
 
+        var storedHash = stopped ? null : stored?.ContentHash;
+
         var row = new IngestionDocumentState(
             sourceId,
             item.DocumentId,
-            (retained > 0 ? stored?.ContentHash : contentHash ?? stored?.ContentHash) ?? ContentHash.Zero,
+            (retained > 0 ? storedHash : contentHash ?? storedHash) ?? ContentHash.Zero,
             (retained > 0 ? stored?.RecipeHash : recipe?.HashValue ?? stored?.RecipeHash) ?? ContentHash.Zero,
             retained > 0 ? stored?.SizeBytes : item.SizeBytes,
             retained > 0 ? stored?.ModifiedUtc : item.LastModifiedUtc,
@@ -1401,10 +1422,10 @@ internal sealed class IngestionRunner
         : IngestionMetadataField.Fingerprint(_metadataFields, _registration.Options.MetadataPolicyVersion, host);
 
     /// <summary>
-    /// Writes the values onto the document's stored chunks and withdraws the fingerprint its state
-    /// row carries, in one transaction. Until a pass finishes and writes the fingerprint back, both
-    /// gates decline the document, so values a pass wrote and then did not finish under are never
-    /// vouched for by the row an earlier pass left, whatever the host supplies next.
+    /// Writes the values onto the document's stored chunks and marks its state row, in one
+    /// transaction. Until a pass finishes, both gates decline the document, so values a pass wrote
+    /// and then did not finish under are never vouched for by the row an earlier pass left,
+    /// whatever the host supplies next.
     /// </summary>
     private Task<int> ApplyMetadataAsync(
         string sourceId, string documentId, IReadOnlyDictionary<string, object?> values, CancellationToken cancellationToken) =>
@@ -1413,7 +1434,7 @@ internal sealed class IngestionRunner
             {
                 await _writer.SetMetadataAsync(connection, transaction, sourceId, documentId, values, ct)
                     .ConfigureAwait(false);
-                return await _state.ClearMetadataHashAsync(
+                return await _state.MarkInProgressAsync(
                     connection, transaction, _registration.CollectionName, sourceId, documentId, ct).ConfigureAwait(false);
             },
             cancellationToken);

@@ -15,6 +15,30 @@ public sealed class SelectedMetadataTests
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_stopped_replacement_leaves_no_chunk_under_an_unsupported_verdict(bool initiallyUnsupported)
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        var original = Item("note", "alpha", "red");
+        var unsupported = original with { MediaType = "application/x-unknown" };
+        await RunAsync(host, initiallyUnsupported ? unsupported : original);
+        var replacement = Item("note", string.Concat(Enumerable.Repeat("blue content ", 1000)), "blue");
+        var partial = await host.Pipeline.RunAsync(
+            IngestionSource.Items([replacement], "memory"),
+            options: new IngestionRunOptions { WriteBatchSize = 1, Budget = new IngestionBudget { MaxChunks = 1 } },
+            cancellationToken: Token);
+        Assert.Equal(IngestionRunOutcome.Suspended, partial.Outcome);
+        Assert.Equal(1, partial.ChunksAdded);
+
+        await RunAsync(host, unsupported);
+
+        // The first bytes and the first value again, and nothing to extract them with. The blue
+        // document's chunk must not stay behind, relabelled red.
+        Assert.Equal(0, (await host.Pipeline.GetStatusAsync(ct: Token)).ChunkCount);
+    }
+
     [Fact]
     public async Task Changing_only_the_metadata_rewrites_that_documents_rows_and_embeds_nothing()
     {
