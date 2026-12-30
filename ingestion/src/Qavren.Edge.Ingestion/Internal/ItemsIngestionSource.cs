@@ -28,7 +28,7 @@ internal sealed class ItemsIngestionSource : IngestionSource
     public static ItemsIngestionSource Over(IEnumerable<DocumentSourceItem> items, string sourceId)
     {
         var id = ValidateId(sourceId);
-        return new ItemsIngestionSource(id, items.ToArray(), enumerate: null);
+        return new ItemsIngestionSource(id, items.Select(Detach).ToArray(), enumerate: null);
     }
 
     public static ItemsIngestionSource Over(
@@ -37,6 +37,18 @@ internal sealed class ItemsIngestionSource : IngestionSource
         var id = ValidateId(sourceId);
         return new ItemsIngestionSource(id, items: null, enumerate);
     }
+
+    /// <summary>
+    /// The item with its own copy of the host's values, for an item held past the enumeration that
+    /// yielded it. A source that fills one dictionary per document would otherwise leave every held
+    /// item with the last document's values, access values included.
+    /// </summary>
+    internal static DocumentSourceItem Detach(DocumentSourceItem item) =>
+        // shortcut: only Dictionary, whose key comparison can be copied with it. Widen this when a
+        // host reuses another mutable type.
+        item?.Metadata is Dictionary<string, string> values
+            ? item with { Metadata = new Dictionary<string, string>(values, values.Comparer) }
+            : item!;
 
     public override async IAsyncEnumerable<DocumentSourceItem> EnumerateAsync(
         [EnumeratorCancellation] CancellationToken ct = default)

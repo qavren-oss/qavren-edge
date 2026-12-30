@@ -54,6 +54,13 @@ public static partial class IngestionEdgeBuilderExtensions
             throw Invalid(problem);
         }
 
+        // Strict mode asks every document's extractor before the first write. An access value is
+        // written before any extractor is asked. One of the two would have to give way.
+        if (options.StrictRecipe && options.MetadataFields.Any(f => f.Kind == IngestionMetadataKind.Access))
+        {
+            throw Invalid("IngestionOptions.StrictRecipe cannot be combined with an Access metadata field.");
+        }
+
         if (options.MetadataFields.Count != 0 && !(options.MetadataMigrationVersion > migrationVersion + 1))
         {
             throw new EdgeConfigurationException(EdgeErrorCode.IngestionMigrationVersionConflict,

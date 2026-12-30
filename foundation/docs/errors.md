@@ -559,7 +559,8 @@ startup: an explicitly-set `OverlapTokens >= MaxTokens / 2` or
 `FullTextRemoveDiacritics` outside 0–2; a `StateTablePrefix` that does not match
 `^[A-Za-z_][A-Za-z0-9_]*$`; a `Model` disagreeing with the resolved preset
 (`AddOnnxIngestion`); a query-only ONNX generator bound to document ingestion
-when document and query prefixes differ; or a missing
+when document and query prefixes differ; `StrictRecipe` together with an
+`Access` metadata field; or a missing
 `ChunkModelProfile.EmbeddingRevision` for an external generator.
 
 Remediation: The message names the offending value(s) — adjust

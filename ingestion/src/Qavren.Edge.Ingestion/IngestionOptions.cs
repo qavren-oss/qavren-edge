@@ -120,7 +120,9 @@ public sealed class IngestionOptions
     /// <summary>
     /// Check source item metadata before writing and throw <c>IngestionRecipeChanged</c> (6009)
     /// on recipe drift. This buffers the selected item handles for a single enumeration.
-    /// Off by default. Incompatible embedding spaces are always refused.
+    /// Off by default. Incompatible embedding spaces are always refused. Refused at registration
+    /// together with an <see cref="IngestionMetadataKind.Access"/> field, whose value has to reach
+    /// the stored chunks before any extractor is asked.
     /// </summary>
     public bool StrictRecipe { get; set; }
 

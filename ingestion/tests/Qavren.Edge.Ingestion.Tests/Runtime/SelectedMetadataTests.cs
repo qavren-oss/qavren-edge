@@ -69,6 +69,72 @@ public sealed class SelectedMetadataTests
     }
 
     [Fact]
+    public async Task A_new_access_value_reaches_the_stored_rows_even_when_CanExtract_throws()
+    {
+        var extractor = new RefusingExtractor();
+        using var host = await IngestionTestHost.StartAsync(o =>
+        {
+            Declare(o);
+            o.Extractors.Add(extractor);
+        });
+        await RunAsync(host, Item("a.txt", "alpha", "red"));
+
+        extractor.Fault = new InvalidOperationException("the extractor is broken");
+        var run = await RunAsync(host, Item("a.txt", "alpha", "green"));
+
+        Assert.Single(run.Failures);
+        Assert.Equal(("green", null), (await RowsAsync(host))["a.txt"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_dictionary_the_source_reuses_does_not_move_values_between_documents(bool strict)
+    {
+        using var host = await IngestionTestHost.StartAsync(o =>
+        {
+            if (!strict)
+            {
+                Declare(o);
+                return;
+            }
+
+            // Strict mode buffers the items, and takes display fields only.
+            o.StrictRecipe = true;
+            o.MetadataFields.Add(new("tenant"));
+            o.MetadataFields.Add(new("title"));
+            o.MetadataMigrationVersion = 3;
+        });
+        await RunAsync(host, Item("seed", "seed", "seed"));
+
+        await host.Pipeline.RunAsync(
+            strict ? IngestionSource.Items(_ => ReusedAsync(), "memory") : IngestionSource.Items(Reused(), "memory"),
+            cancellationToken: Token);
+
+        var rows = await RowsAsync(host);
+        Assert.Equal("red", rows["a.txt"].Tenant);
+        Assert.Equal("blue", rows["b.txt"].Tenant);
+
+        // The host's own key comparison still applies to the copy.
+        static IEnumerable<DocumentSourceItem> Reused()
+        {
+            var shared = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Tenant"] = "red" };
+            yield return Item("a.txt", "alpha", null) with { Metadata = shared };
+            shared["Tenant"] = "blue";
+            yield return Item("b.txt", "beta", null) with { Metadata = shared };
+        }
+
+        static async IAsyncEnumerable<DocumentSourceItem> ReusedAsync()
+        {
+            foreach (var item in Reused())
+            {
+                await Task.Yield();
+                yield return item;
+            }
+        }
+    }
+
+    [Fact]
     public async Task Changing_only_the_metadata_rewrites_that_documents_rows_and_embeds_nothing()
     {
         using var host = await IngestionTestHost.StartAsync(Declare);
@@ -313,6 +379,13 @@ public sealed class SelectedMetadataTests
         Assert.Equal(EdgeErrorCode.IngestionOptionsInvalid, Refused(o => Add(o, new("title") { MaxLength = 0 })));
         Assert.Equal(EdgeErrorCode.IngestionOptionsInvalid, Refused(o => Add(o, new("tenant", (IngestionMetadataKind)7))));
 
+        // Strict mode asks the extractors before it writes; an access value is written before it asks them.
+        Assert.Equal(EdgeErrorCode.IngestionOptionsInvalid, Refused(o =>
+        {
+            Add(o, new("tenant", IngestionMetadataKind.Access));
+            o.StrictRecipe = true;
+        }));
+
         // The columns arrive through a migration the host numbers, above ingestion's own two.
         Assert.Equal(EdgeErrorCode.IngestionMigrationVersionConflict, Refused(o => o.MetadataFields.Add(new("tenant"))));
         Assert.Equal(EdgeErrorCode.IngestionMigrationVersionConflict, Refused(o =>
@@ -396,5 +469,25 @@ public sealed class SelectedMetadataTests
                 Title: reader.IsDBNull(2) ? null : reader.GetString(2)),
             cancellationToken: Token).ConfigureAwait(false);
         return rows.ToDictionary(r => r.Id, r => (r.Tenant, r.Title), StringComparer.Ordinal);
+    }
+
+    /// <summary>Accepts nothing, and throws instead once it is given a fault.</summary>
+    private sealed class RefusingExtractor : IDocumentExtractor
+    {
+        public Exception? Fault { get; set; }
+
+        public string Id => "refusing";
+
+        public int Version => 1;
+
+        public IReadOnlyList<string> Extensions => [".txt"];
+
+        public IReadOnlyList<string> MediaTypes => [IngestionMediaTypes.PlainText];
+
+        public bool CanExtract(DocumentSourceItem item) => Fault is null ? false : throw Fault;
+
+        public ValueTask<ExtractedDocument> ExtractAsync(
+            DocumentSourceItem item, ExtractionContext context, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 }

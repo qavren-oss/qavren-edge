@@ -283,7 +283,10 @@ var item = new DocumentSourceItem("warranty.md", IngestionMediaTypes.Markdown, o
 Limits: filtering is equality in the host filter (see
 [Qavren.Edge.Ingestion.Rag](src/Qavren.Edge.Ingestion.Rag/README.md)), with no
 per-request metadata scope. Declared fields cannot be combined with
-`AddIndexMigrations`. Rows change only when a run reaches their document, so
+`AddIndexMigrations`. An `Access` field cannot be combined with `StrictRecipe`
+([6005](../foundation/docs/errors.md)): strict mode asks every extractor
+before its first write, and an access value is written before any extractor is
+asked. Rows change only when a run reaches their document, so
 after changing an item's values or the policy version, run ingestion before
 serving searches.
 
