@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DataIngestion;
+using Microsoft.Extensions.VectorData.ProviderServices;
 using Qavren.Edge.Ingestion.Internal;
 using Qavren.Edge.Sqlite;
 using Qavren.Edge.VectorData;
@@ -236,6 +237,17 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
         {
             throw new EdgeConfigurationException(EdgeErrorCode.IngestionOptionsInvalid, ex.Message, ex);
         }
+
+#pragma warning disable MEVD9001 // CollectionModel is the provider's experimental model service.
+        if (_collection.GetService(typeof(CollectionModel)) is not CollectionModel model
+            || MetadataFields.Any(field => !model.DataProperties.Any(property =>
+                string.Equals(property.ModelName, field.Name, StringComparison.Ordinal)
+                && string.Equals(property.StorageName, field.Name, StringComparison.Ordinal)
+                && property.Type == field.Type)))
+        {
+            throw MetadataMismatch();
+        }
+#pragma warning restore MEVD9001
 
         var reserved = IngestionSchema.BuildDefinition(
             1, MEVD.DistanceFunction.CosineDistance, fullTextIndexed: false)

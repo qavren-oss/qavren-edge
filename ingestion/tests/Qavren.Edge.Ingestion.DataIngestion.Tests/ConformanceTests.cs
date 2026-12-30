@@ -329,6 +329,26 @@ public sealed class ConformanceTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Collection_model_must_include_metadata_with_the_declared_type(bool wrongType)
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];
+        using var host = await StartMetadataHostAsync(fields);
+        IngestionMetadataField[] modelFields = wrongType
+            ? [new("tenant", IngestionMetadataKind.Access) { Type = typeof(long) }]
+            : [];
+        using var collection = OpenMetadataCollection(host, modelFields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+
+        var error = await Assert.ThrowsAsync<EdgeConfigurationException>(() =>
+            writer.WriteAsync(new[] { TenantChunk("doc", "red") }.ToAsyncEnumerable(), Token));
+        Assert.Equal(EdgeErrorCode.IngestionCollectionSchemaMismatch, error.Code);
+        Assert.Empty(await ReadRowsAsync(host.Database, "doc"));
+        Assert.Equal(0, host.Generator.CallCount);
+    }
+
+    [Theory]
     [InlineData("missing")]
     [InlineData("invalid-kind")]
     [InlineData("extra")]
