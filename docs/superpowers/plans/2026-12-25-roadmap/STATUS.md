@@ -47,9 +47,10 @@ Two read-only reviews of `2b96c0d`, both by OpenAI models (GPT-6.3 Astra on the 
 ## Android consumer guard · 2026-12-29
 
 - Decision: the packages protect consumers. The target that keeps ONNX Runtime's glibc natives out of an APK moved from the device head into `Qavren.Edge.Onnx`, packed as `buildTransitive/net10.0-android36.0/Qavren.Edge.Onnx.targets`. `Qavren.Edge.Chat.Onnx` depends on that package, so GenAI consumers get it too. The device head and the samples import the same file, because `buildTransitive` does not cross a `ProjectReference`.
-- The target now touches only `Microsoft.ML.OnnxRuntime*` packages. The device-head copy matched any package. The six files it dropped in CI were all from those two packages.
+- The target touches only `Microsoft.ML.OnnxRuntime` and `Microsoft.ML.OnnxRuntimeGenAI`, matched by exact id. The device-head copy matched any package. The six files it dropped in CI were all from those two packages.
 - Evidence, Windows x64, SDK 10.0.401. A consumer outside the repository referenced the packed `Qavren.Edge.Onnx` `1.0.2-alpha.0.21`. NuGet's generated targets imported the file. With five injected publish items the target removed the ONNX Runtime and GenAI `runtimes/linux-*` entries and kept another package's `.so`, a `linux-bionic` entry and the `.aar`. The items were injected because this host does not reproduce the bad restore. The device head and the sample both evaluate and run the target for `net10.0-android`.
 - `assert-packages.ps1` now fails if the package lacks the file.
+- Confirmed on the device lane, 2026-12-30. CI run 52796871686 put `device-tests-android` on an Azure-hosted runner. The log shows `Kept a glibc native out of the APK` six times: `libonnxruntime.so`, `libonnxruntime_providers_shared.so` and `libonnxruntime-genai.so` for `android-arm64` and for `android-x64`. No `XA4301`, and the lane passed. An AWS-hosted run of the same target logged none, as expected on that host.
 - Not measured: an APK built from the packed packages on an Azure-hosted runner. `Qavren.Edge.Tier0Smoke.Device` does not import the file.
 
 ## Cross-session review · 2026-12-29
@@ -430,6 +431,6 @@ Windows x64, private SDK 10.0.401 under ignored `artifacts/sdk401`. Use a local 
 
 ## Next action
 
-1. Confirm the [Android consumer guard](#android-consumer-guard--2026-12-29) on an Azure-hosted `device-tests-android` run. The log must show `Kept a glibc native out of the APK` for six files and the lane must pass. No APK has been built from the packed packages on an affected host, so that consumer path is still unmeasured there.
-2. Squash #116 into `main` once its checks pass. Then confirm `main`'s tree equals `51e6267`'s, merge `main` into this branch keeping this branch's tree, retarget #117 to `main` and squash it. No merge or release action was taken in this review.
+1. Build an APK from the packed packages on an Azure-hosted runner and run the first ORT and GenAI calls. The [Android consumer guard](#android-consumer-guard--2026-12-29) is confirmed on the device lane only.
+2. Bring the chat fix released as `v1.0.2` (`165c4fc`, tagged from `v1.0.1`) onto `main`. It is not on the default branch, and a plain merge conflicts in `EdgeChatClient.cs`.
 3. Use the Mac mini simulator for iOS functional verification. Do not schedule physical iPhone checks. Keep device-only claims, OS transfer adapters and extra cache entries deferred. Review the open [Plan 12](12-docs-release.md) checks before any release.
