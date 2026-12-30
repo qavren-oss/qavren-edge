@@ -195,10 +195,12 @@ public sealed class ConformanceTests
 
         // An access value is the document's: two chunks that disagree are refused like a missing one.
         host.Generator.FailAlways = null;
+        await writer.WriteAsync(new[] { Chunk("alpha", "red") }.ToAsyncEnumerable(), Token);
+        Assert.Single(await ReadRowsAsync(host.Database, "doc"));
         var mixed = await Assert.ThrowsAsync<EdgeIngestionException>(() =>
             writer.WriteAsync(new[] { Chunk("alpha", "red"), Chunk("beta", "blue") }.ToAsyncEnumerable(), Token));
         Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, mixed.Code);
-        Assert.Equal(string.Empty, await TenantAndTitleAsync());
+        Assert.Empty(await ReadRowsAsync(host.Database, "doc"));
 
         IngestionChunk<string> Chunk(string text, string tenant)
         {
@@ -461,7 +463,7 @@ public sealed class ConformanceTests
         var error = await Assert.ThrowsAsync<EdgeIngestionException>(() =>
             writer.WriteAsync(new[] { TenantChunk("doc", null) }.ToAsyncEnumerable(), Token));
         Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, error.Code);
-        Assert.Null(await ReadTenantAsync(host.Database));
+        Assert.Empty(await ReadRowsAsync(host.Database, "doc"));
     }
 
     [Fact]
