@@ -189,11 +189,11 @@ internal static class TokenIndexSearch
     /// <para>
     /// The certificate is a prefix that is over budget and is FOLLOWED BY A WORD BREAK, one of
     /// <paramref name="wordBreaks"/>: whitespace, or a character that is always a token of its own.
-    /// The tokenizer counts what is on either side of one independently, so text added after such a prefix can only add tokens, and the whole range is
-    /// over budget too. That is not true of a prefix that stops mid-word — the first hundred
-    /// characters of a long unbroken token can cost a hundred sub-words where the whole of it costs
-    /// one <c>[UNK]</c> — which is why the failed probe is not taken at its word and the search
-    /// moves on to the next break instead.
+    /// The tokenizer counts what is on either side of one independently, so text added after such a
+    /// prefix can only add tokens, and the whole range is over budget too. That is not true of a
+    /// prefix that stops mid-word — the first hundred characters of a long unbroken token can cost a
+    /// hundred sub-words where the whole of it costs one <c>[UNK]</c> — which is why the failed
+    /// probe is not taken at its word and the search moves on to the next break instead.
     /// </para>
     /// <para>
     /// Close to the end of the range the question is answered the way it always was, by counting
@@ -201,9 +201,9 @@ internal static class TokenIndexSearch
     /// it keeps the answer exact for a tokenizer whose pieces straddle a space by a token or two.
     /// A range with no word break in it at all is counted whole for the same reason, so a long
     /// text without one still costs a pass per window. Under the library's own tokenizers that is
-    /// text with neither whitespace nor ASCII punctuation, such as unspaced Chinese or Japanese.
-    /// Under a tokenizer the host supplies, or special tokens it spells its own way, it is any text
-    /// with no space: short lines, or minified JSON.
+    /// text with neither whitespace nor ASCII punctuation other than square brackets, such as
+    /// unspaced Chinese or Japanese. Under a tokenizer the host supplies, or special tokens it
+    /// spells its own way, it is any text with no space: short lines, or minified JSON.
     /// </para>
     /// </remarks>
     private static bool RestExceeds(

@@ -97,6 +97,7 @@ public sealed class EdgeChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
 
         return TokenIndexSearch.Find(CountTokens, text, start, end, maxTokens, out tokenCount, _wordBreaks);
     }
+
     /// <summary>
     /// Whether <see cref="TokenIndexSearch.WordPieceBreaks"/> holds for <paramref name="tokenizer"/>:
     /// it is this library's own, and it has the default special tokens.

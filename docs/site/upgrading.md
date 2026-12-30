@@ -151,9 +151,10 @@ produce the ids of the Hugging Face tokenizer at each preset's pinned revision.
   which are not stripped, such as musical stems, because their order is kept as
   written. No shipped vocabulary contains one.
 - Chunking one very long paragraph that has neither whitespace nor ASCII
-  punctuation, such as unspaced Chinese, takes time that grows with the square
-  of its length. With a tokenizer you supply, or with special tokens you spell
-  your own way, that is true of any paragraph without a space.
+  punctuation other than square brackets, such as unspaced Chinese, takes time
+  that grows with the square of its length. With a tokenizer you supply, or with
+  special tokens you spell your own way, that is true of any paragraph without a
+  space.
 
 ## Optional staged migration
 
