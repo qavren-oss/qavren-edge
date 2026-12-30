@@ -2,6 +2,18 @@
 
 Phase 4 feasibility review · [Plan 10](10-background-transfers.md) section 1. Foreground measurements complete on the Pixel and Mac mini simulator. OS adapters and Plan 11 expansion stay deferred. Review follow-up on [Plan 03](03-scoped-retrieval.md) covers identifier isolation.
 
+## Plan 12 Pixel sample walkthrough · 2026-12-30
+
+- Pixel 10 Pro XL, Android 17, arm64. Debug sample built from `feat/selected-metadata` at `d6f9d21` with the Android-only filter (zero errors, `XA0141` on `libmat.so` only) and installed with `-t:Install`. Every step went through the real UI. Nothing was approved by script.
+- **Compatibility dialog.** Android shows "This app isn't 16 KB compatible" at each launch of the debuggable build and again on return from the file picker. It names `libmat.so` as not aligned. OK dismisses it and the app runs. The [sample README](../../../../foundation/samples/Qavren.Edge.Sample/README.md) now says so.
+- **Diagnostics.** SQLite `3.53.4`, sqlite-vec `v0.1.9`, models under `no_backup` and excluded from backup. Health: `user_version` 4, `quick_check` ok, WAL.
+- **Consent.** The dialog listed `all-minilm-l6-v2-int8` (Apache-2.0), 23,257,561 bytes, free space and the 33,554,432-byte margin. Decline left the models folder empty. Approve finished with 384 dimensions in 366.1 ms on XNNPACK. The graph on the phone is 23,026,053 bytes, SHA-256 `4278337fd0ff3c68bfb6291042cad8ab363e1d9fbc43dcb499fe91c871902474`.
+- **Ingest, search, ask.** One Markdown file through the system picker. The second run skipped it: one seen, one skipped, zero embed calls. Search for "water damage" returned five notes across the three lanes plus the ingested chunk at distance 0.6788. All titles and score columns fit at 1080×2404 portrait with the default text size. The extractive answer resolved one citation of one.
+- **Offline restart.** Networking was blocked for the sample's UID only (its ping lost every packet, the shell's did not). A cold relaunch embedded in 412.3 ms without a download prompt.
+- **Not captured.** The first ingest run's result text and the nearest-10 note list.
+- **Untested on a physical device.** TalkBack, larger text sizes, the 1.241 GB chat model and model-generated answers, airplane mode, approving a download while offline, the insufficient-space outcome, and any iPhone (not scheduled).
+- Restored the network setting, uninstalled the sample and removed the test file. Screenshots and logs are in ignored `artifacts/p12/pixel`.
+
 ## Plan 03 section 4 · selected metadata · 2026-12-29
 
 - Branch `feat/selected-metadata`, based on #117's head `8f63394`. Opt-in `IngestionOptions.MetadataFields`: up to 16 `string` or `long` columns per collection, each `Access` (read from `DocumentSourceItem.Metadata` only, required) or `Display` (the item's value, otherwise the extractor's). Names are checked against the schema's own columns. Oversized or malformed values are rejected, never truncated.
@@ -333,7 +345,7 @@ The shared mapping captures extra query settings (40 B/op on both ordinary hybri
 - Built `Qavren.Edge.Sample` for `net10.0-android` (`0` errors, only upstream `XA0141` on `libmat.so`) and `net10.0-windows10.0.19041.0` (`0` warnings, `0` errors).
 - Rehearsed a clean consumer install (`dotnet add package --prerelease` across all 10 top-level packages from `artifacts/packages`) and a two-feed SQLCipher upgrade (`1.0.1` from `nuget.org` → SHA-256-verified backup of `app.db` and 32-byte `app.key` → candidate `1.0.2-alpha.0.9` from `artifacts/packages` with strict `<packageSourceMapping>`): verified `notes` (v1) search continuity, `6009` refusal with unchanged state on legacy `chunks` (v10/11), explicit `chunks_v2` rebuild (v12/13, `user_version=13`), and clean `1.0.1` rollback restore from the retained backup (including `4001` wrong-key rejection).
 - Reruns of `Qavren.Edge.Core.Tests` (`134/134`) and `Qavren.Edge.Ingestion.Tests` (`443` total, `64` skipped, `0` failed) passed.
-- **Open release checks.** See the Apple checks above for simulator and Mac Catalyst coverage. See the Windows sample follow-up for desktop results. Physical Android and iOS checks remain open before tagging a release.
+- **Open release checks.** See the Apple checks above for simulator and Mac Catalyst coverage. See the Windows sample follow-up for desktop results. The [Pixel walkthrough](#plan-12-pixel-sample-walkthrough--2026-12-30) covers physical Android and lists what it left untested. No iPhone check is scheduled.
 
 ## Plan 02A — index compatibility and checkpoint safety
 
@@ -386,7 +398,7 @@ Windows x64, private SDK 10.0.401 under ignored `artifacts/sdk401`. Use a local 
 
 ## Remaining and risks
 
-- Pixel 10 Pro XL tested. Only Mac mini simulators are available for iOS. The stock Xcode 26.2 Intel lane remains unverified. LLVM-enabled iOS Release passed on the Apple Silicon simulator with Xcode 27.3. The Mac mini simulator covers approval and restart with networking enabled. Physical sample UI consent, offline app restart, accessibility, layout and full-sized model inference remain open. The Pixel transfer study used scripted approvals. The GenAI 0.15.2 libmat.so dependency triggered XA0141 for 4 KB page alignment.
+- Pixel 10 Pro XL tested. Only Mac mini simulators are available for iOS. The stock Xcode 26.2 Intel lane remains unverified. LLVM-enabled iOS Release passed on the Apple Silicon simulator with Xcode 27.3. The Mac mini simulator covers approval and restart with networking enabled. The [Pixel sample walkthrough](#plan-12-pixel-sample-walkthrough--2026-12-30) covers UI consent, an app-scoped offline restart and layout at the default text size. TalkBack, larger text and full-sized model inference on a phone remain untested. The Pixel transfer study used scripted approvals. The GenAI 0.15.2 libmat.so dependency triggered XA0141 for 4 KB page alignment.
 - Trimmed Apple consumers are covered by one simulator link under `MtouchLink=SdkOnly`. `MtouchLink=Full`, a launched trimmed app and a physical device are unmeasured, and no CI lane links a non-MAUI Apple consumer. The two upstream `IL2104` warnings remain.
 - Android apps that take ONNX Runtime through these packages can get the same glibc libraries when built on an affected host. The drop target lives only in the device test head. Nothing ships it to consumers, and the sample and Tier 0 smoke heads do not have it.
 - Selected metadata cannot be combined with managed index generations, and rows written under an older policy version stay searchable until a run reaches their document. See [Plan 03 section 4](#plan-03-section-4--selected-metadata--2026-12-29).
