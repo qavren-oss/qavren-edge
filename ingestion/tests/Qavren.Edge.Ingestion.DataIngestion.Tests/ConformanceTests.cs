@@ -489,6 +489,80 @@ public sealed class ConformanceTests
     }
 
     [Fact]
+    public async Task Access_key_read_failure_reports_that_stored_chunks_may_be_exposed()
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        await writer.WriteAsync(new[] { TenantChunk("doc", "red") }.ToAsyncEnumerable(), Token);
+
+        var error = await Assert.ThrowsAsync<EdgeIngestionException>(() => writer.WriteAsync(Chunks(), Token));
+        Assert.Equal(EdgeErrorCode.IngestionCheckpointWriteFailed, error.Code);
+        Assert.Equal("medi", error.SourceId);
+        Assert.Equal("doc", error.DocumentId);
+        Assert.Contains("old value", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.IsType<SqliteException>(error.InnerException);
+
+        async IAsyncEnumerable<IngestionChunk<string>> Chunks()
+        {
+            var connection = await host.Database.OpenConnectionAsync(Token).ConfigureAwait(false);
+            await using (connection.ConfigureAwait(false))
+            {
+                await connection.ExecuteAsync("ALTER TABLE chunks RENAME TO unavailable", cancellationToken: Token)
+                    .ConfigureAwait(false);
+                try
+                {
+                    yield return TenantChunk("doc", "green");
+                }
+                finally
+                {
+                    await connection.ExecuteAsync("ALTER TABLE unavailable RENAME TO chunks", cancellationToken: Token)
+                        .ConfigureAwait(false);
+                }
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("green")]
+    public async Task Access_enforcement_failure_reports_the_document_may_remain_exposed(string? replacement)
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        await writer.WriteAsync(new[] { TenantChunk("doc", "red") }.ToAsyncEnumerable(), Token);
+        var connection = await host.Database.OpenConnectionAsync(Token);
+        await using (connection.ConfigureAwait(false))
+        {
+            await connection.ExecuteAsync(
+                "CREATE TRIGGER refuse_delete BEFORE DELETE ON chunks BEGIN SELECT RAISE(ABORT, 'refused'); END",
+                cancellationToken: Token);
+        }
+
+        var error = await Assert.ThrowsAsync<EdgeIngestionException>(() =>
+            writer.WriteAsync(new[] { TenantChunk("doc", replacement) }.ToAsyncEnumerable(), Token));
+        Assert.Equal(EdgeErrorCode.IngestionCheckpointWriteFailed, error.Code);
+        Assert.Equal("medi", error.SourceId);
+        Assert.Equal("doc", error.DocumentId);
+        Assert.Contains("old value", error.Message, StringComparison.OrdinalIgnoreCase);
+        if (replacement is null)
+        {
+            var causes = Assert.IsType<AggregateException>(error.InnerException).InnerExceptions;
+            Assert.Contains(causes, ex => ex is SqliteException);
+            Assert.Contains(causes, ex => ex is EdgeIngestionException { Code: EdgeErrorCode.IngestionMetadataInvalid });
+        }
+        else
+        {
+            Assert.IsType<SqliteException>(error.InnerException);
+        }
+
+        Assert.Equal("red", await ReadTenantAsync(host.Database));
+    }
+
+    [Fact]
     public async Task Invalid_access_removes_the_document_even_if_cancellation_starts_during_validation()
     {
         IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];

@@ -129,6 +129,7 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
 
         var documents = new Dictionary<string, DocumentState>(StringComparer.Ordinal);
         var createdUtc = _time.GetUtcNow();
+        var hasAccess = MetadataFields.Any(field => field.Kind == IngestionMetadataKind.Access);
 
         await foreach (var chunk in chunks.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
@@ -136,12 +137,18 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
             DocumentIdEncoding.ThrowIfInvalid(documentId);
             if (!documents.TryGetValue(documentId, out var state))
             {
-                state = new DocumentState(
-                    documentId,
-                    await ReadStoredKeysAsync(
-                        documentId,
-                        MetadataFields.Any(field => field.Kind == IngestionMetadataKind.Access)
-                            ? CancellationToken.None : cancellationToken).ConfigureAwait(false));
+                HashSet<string> keys;
+                try
+                {
+                    keys = await ReadStoredKeysAsync(
+                        documentId, hasAccess ? CancellationToken.None : cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (hasAccess)
+                {
+                    throw AccessEnforcementFailed(documentId, ex);
+                }
+
+                state = new DocumentState(documentId, keys);
                 documents.Add(documentId, state);
             }
 
@@ -181,20 +188,29 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                 }
                 catch (Exception ex)
                 {
-                    await DeleteDocumentAsync(state.DocumentId).ConfigureAwait(false);
-                    if (ex is EdgeIngestionException { Code: EdgeErrorCode.IngestionMetadataInvalid })
+                    var invalid = ex as EdgeIngestionException;
+                    if (invalid?.Code != EdgeErrorCode.IngestionMetadataInvalid)
                     {
-                        throw;
+                        invalid = new EdgeIngestionException(
+                            EdgeErrorCode.IngestionMetadataInvalid,
+                            $"Selected metadata could not be read for source '{_sourceId}', document '{state.DocumentId}'.",
+                            ex)
+                        {
+                            SourceId = _sourceId,
+                            DocumentId = state.DocumentId,
+                        };
                     }
 
-                    throw new EdgeIngestionException(
-                        EdgeErrorCode.IngestionMetadataInvalid,
-                        $"Selected metadata could not be read for source '{_sourceId}', document '{state.DocumentId}'.",
-                        ex)
+                    try
                     {
-                        SourceId = _sourceId,
-                        DocumentId = state.DocumentId,
-                    };
+                        await DeleteDocumentAsync(state.DocumentId).ConfigureAwait(false);
+                    }
+                    catch (Exception enforcementFailure)
+                    {
+                        throw AccessEnforcementFailed(state.DocumentId, enforcementFailure, invalid);
+                    }
+
+                    throw invalid;
                 }
 
                 if (state.Access is null)
@@ -202,8 +218,15 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                     state.Access = selected;
                     if (state.StoredKeys.Count != 0)
                     {
-                        var deleted = await DeleteChangedAccessAsync(state.DocumentId, selected).ConfigureAwait(false);
-                        state.StoredKeys.ExceptWith(deleted);
+                        try
+                        {
+                            var deleted = await DeleteChangedAccessAsync(state.DocumentId, selected).ConfigureAwait(false);
+                            state.StoredKeys.ExceptWith(deleted);
+                        }
+                        catch (Exception ex)
+                        {
+                            throw AccessEnforcementFailed(state.DocumentId, ex);
+                        }
                     }
                 }
             }
@@ -400,6 +423,19 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
             return new HashSet<string>(keys, StringComparer.Ordinal);
         }
     }
+
+    private EdgeIngestionException AccessEnforcementFailed(
+        string documentId, Exception failure, EdgeIngestionException? invalid = null) =>
+        new(
+            EdgeErrorCode.IngestionCheckpointWriteFailed,
+            $"Access could not be enforced for source '{_sourceId}', document '{documentId}'; " +
+            "stored chunks may still carry the old value.",
+            invalid is null ? failure : new AggregateException(failure, invalid))
+        {
+            SourceId = _sourceId,
+            DocumentId = documentId,
+            Remediation = "Do not serve searches relying on the new access value until enforcement succeeds.",
+        };
 
     private Task<int> DeleteDocumentAsync(string documentId) =>
         _database.ExecuteInTransactionAsync(
