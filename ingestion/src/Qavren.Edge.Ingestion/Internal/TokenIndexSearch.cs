@@ -60,14 +60,17 @@ internal static class TokenIndexSearch
     private static readonly SearchValues<char> Space = SearchValues.Create(" ");
 
     /// <summary>
-    /// Every character <c>BertTextNormalizer</c> turns into a space, which makes it a word break of
-    /// the library's own <c>wordpiece-v2</c> tokenizers with the default special tokens, and of no
-    /// other. It normalises one character at a time, so the text before such a character and the
-    /// text after it cost the same apart as together. A special token is the exception, so a
-    /// character that is part of one is no word break.
+    /// The word breaks of the library's own <c>wordpiece-v2</c> tokenizers with the default special
+    /// tokens, and of no other: every character <c>BertTextNormalizer</c> turns into a space, and
+    /// the ASCII punctuation and symbols its pre-tokenizer makes words of their own. It normalises
+    /// one character at a time, so the text before such a character, the character and the text
+    /// after it cost the same apart as together. A special token is the exception, so a character
+    /// that is part of one is no word break: <c>[</c> and <c>]</c> are left out, because
+    /// <c>[SEP</c> costs more than <c>[SEP]</c>.
     /// </summary>
     internal static readonly SearchValues<char> WordPieceBreaks = SearchValues.Create(
-        " \t\n\r\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000");
+        " \t\n\r\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000" +
+        "!\"#$%&'()*+,-./:;<=>?@\\^_`{|}~");
 
     /// <summary>A span-taking counter, so no normalised string can leak back through the seam.</summary>
     internal delegate int CountTokens(ReadOnlySpan<char> text);
@@ -182,8 +185,8 @@ internal static class TokenIndexSearch
     /// <remarks>
     /// <para>
     /// The certificate is a prefix that is over budget and is FOLLOWED BY A WORD BREAK, one of
-    /// <paramref name="wordBreaks"/>. The tokenizer counts what is on either side of one
-    /// independently, so text added after such a prefix can only add tokens, and the whole range is
+    /// <paramref name="wordBreaks"/>: whitespace, or a character that is always a token of its own.
+    /// The tokenizer counts what is on either side of one independently, so text added after such a prefix can only add tokens, and the whole range is
     /// over budget too. That is not true of a prefix that stops mid-word — the first hundred
     /// characters of a long unbroken token can cost a hundred sub-words where the whole of it costs
     /// one <c>[UNK]</c> — which is why the failed probe is not taken at its word and the search
@@ -193,9 +196,11 @@ internal static class TokenIndexSearch
     /// Close to the end of the range the question is answered the way it always was, by counting
     /// all of it: once what is left is no longer than what has been read the count is cheap, and
     /// it keeps the answer exact for a tokenizer whose pieces straddle a space by a token or two.
-    /// A range with no word break in it at all is counted whole for the same reason, so megabytes
-    /// of text without one still cost a pass per window: minified JSON on one line, Chinese or
-    /// Japanese with no space, or, under a tokenizer the host supplies, short lines with no space.
+    /// A range with no word break in it at all is counted whole for the same reason, so a long
+    /// text without one still costs a pass per window. Under the library's own tokenizers that is
+    /// text with neither whitespace nor ASCII punctuation, such as unspaced Chinese or Japanese.
+    /// Under a tokenizer the host supplies, or special tokens it spells its own way, it is any text
+    /// with no space: short lines, or minified JSON.
     /// </para>
     /// </remarks>
     private static bool RestExceeds(

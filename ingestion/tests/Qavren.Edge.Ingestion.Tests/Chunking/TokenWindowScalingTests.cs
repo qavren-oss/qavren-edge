@@ -135,6 +135,12 @@ public sealed class TokenWindowScalingTests
             ((char)0x3000).ToString(),
             ((char)0x200D).ToString(),
             " " + ((char)0x0301).ToString(),
+            "_",
+            "##",
+            "<",
+            ((char)0x226E).ToString(),
+            "." + ((char)0x0301).ToString(),
+            "[SEP]",
         ];
         string[] tails = [string.Empty, " the quick brown fox", "\nthe quick brown fox\n" + run, " " + run + "\t" + run];
         int[] budgets = [4, 10, 30, 48, 59, 60, 61, 64, 96, 130];
@@ -211,18 +217,27 @@ public sealed class TokenWindowScalingTests
     }
 
     /// <summary>
-    /// One short item per line and no space anywhere: a word list, an id column, numeric CSV. Since
-    /// <c>wordpiece-v2</c> each line costs tokens of its own, so the text is cut into many windows.
+    /// Short items and no space anywhere: a word list, an id column, numeric CSV, a run of
+    /// underscores. Since <c>wordpiece-v2</c> each item costs tokens of its own, so the text is cut
+    /// into many windows.
     /// </summary>
     [Theory]
-    [InlineData(2_000, "\n")]
-    [InlineData(8_000, "\n")]
-    [InlineData(32_000, "\n")]
-    [InlineData(32_000, "\r\n")]
-    [InlineData(32_000, "\t")]
-    public void Items_with_no_space_between_them_are_chunked_in_work_proportional_to_their_length(int lines, string separator)
+    [InlineData(2_000, "a\n")]
+    [InlineData(8_000, "a\n")]
+    [InlineData(32_000, "a\n")]
+    [InlineData(32_000, "a\r\n")]
+    [InlineData(32_000, "a\t")]
+    [InlineData(2_000, "a_")]
+    [InlineData(8_000, "a_")]
+    [InlineData(32_000, "a_")]
+    [InlineData(2_000, "0,")]
+    [InlineData(8_000, "0,")]
+    [InlineData(32_000, "0,")]
+    public void Items_with_no_space_between_them_are_chunked_in_work_proportional_to_their_length(int items, string item)
     {
-        var text = string.Concat(Enumerable.Repeat("a" + separator, lines));
+        // A zero stands for the item's number: 1,2,3,...
+        var text = string.Concat(Enumerable.Range(1, items)
+            .Select(i => item.Replace("0", i.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)));
         var tokenizer = new CountingTokenizer(CreateWordPiece());
 
         var windows = TokenWindow
@@ -238,39 +253,58 @@ public sealed class TokenWindowScalingTests
             tokenizer.CharactersCounted,
             (double)tokenizer.CharactersCounted / text.Length);
         TestContext.Current.TestOutputHelper?.WriteLine(measured);
-        Assert.True(windows.Count >= lines / 96, measured);
+        Assert.True(windows.Count >= items / 96, measured);
         Assert.True(tokenizer.CharactersCounted <= 32L * text.Length, measured);
     }
 
     /// <summary>
-    /// The list is every character the normalizer turns into a space, no more and no fewer. A form
-    /// feed, a next line (U+0085) and a zero width space are dropped, so they are not on it.
+    /// The list is every character the normalizer turns into a space, and every ASCII character the
+    /// pre-tokenizer makes a word of its own unless a special token is spelled with it. No more and
+    /// no fewer: a form feed, a next line (U+0085) and a zero width space are dropped.
     /// </summary>
-    [Fact]
-    public void The_wordpiece_breaks_are_exactly_what_the_normalizer_turns_into_a_space()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_wordpiece_breaks_are_exactly_what_the_tokenizer_splits_on(bool lowerCase)
     {
-        var normalizer = BertTextNormalizer.Configure(new(), lowerCase: true, stripAccents: true).Normalizer!;
+        var options = BertTextNormalizer.Configure(new(), lowerCase, stripAccents: lowerCase);
+        var special = string.Concat(
+            options.UnknownToken, options.SeparatorToken, options.PaddingToken, options.ClassificationToken, options.MaskingToken);
         for (var c = 0; c <= char.MaxValue; c++)
         {
-            Assert.True(
-                TokenIndexSearch.WordPieceBreaks.Contains((char)c) == (normalizer.Normalize(((char)c).ToString()) == " "),
-                $"U+{c:X4}");
+            var character = ((char)c).ToString();
+            var splits = options.Normalizer!.Normalize(character) == " "
+                || (c < 0x80
+                    && !special.Contains((char)c, StringComparison.Ordinal)
+                    && options.PreTokenizer!.PreTokenize(options.Normalizer.Normalize("a" + character + "a")).Count() == 3);
+            Assert.True(TokenIndexSearch.WordPieceBreaks.Contains((char)c) == splits, $"U+{c:X4}");
         }
     }
 
     /// <summary>
-    /// What the search rests on: a prefix that ends at a break costs no more than the text it is a
-    /// prefix of. It holds because both sides cost the same apart as together, which is asserted.
+    /// What the search rests on: a prefix that ends just before or just after a break costs no more
+    /// than the text it is a prefix of. It holds because the text before a break, the break and the
+    /// text after it cost the same apart as together, which is asserted.
     /// </summary>
     [Fact]
     public void Text_on_either_side_of_a_wordpiece_break_costs_the_same_apart_as_together()
     {
-        var tokenizer = CreateWordPiece();
+        var tokenizers = new List<IChunkTokenizer>
+        {
+            CreateWordPiece(),
+            EdgeTokenCounter.CreateWordPiece(SyntheticVocabulary(), maxSequenceLength: 256, lowerCase: false),
+        };
+        if (ChunkingHarness.VocabPath is not null)
+        {
+            tokenizers.Add(ChunkingHarness.Tokenizer);
+        }
+
         var run = new string('q', 60);
         string[] sides =
         [
-            string.Empty, run, "cafe", "[SEP", "]", "[SEP]", ",", "\r", "\n", "\u0301", "e\u0301", "\u0301" + run,
-            "\u6F22", "\u5B57" + run, run + "\u6F22", "\uD55C", "\U00020000", "\uD840", "\uDC00", "\u200D", "\u000C",
+            string.Empty, run, run + run, "cafe", "Cafe", "[SEP", "SEP]", "]", "[", "[SEP]", "[UNK]", "[MASK]", "[sep]", ",", "#", "##",
+            "##ing", "\r", "\n", "\u0301", "e\u0301", "\u0301" + run, "\u20DD", "\u226E", "\u226E" + run, "\u6F22", "\u5B57" + run,
+            run + "\u6F22", "\uD55C", "\u3002", "\U00020000", "\U00010100", "\uD840", "\uDC00", "\u200D", "\u000C",
         ];
 
         var breaks = 0;
@@ -282,19 +316,23 @@ public sealed class TokenWindowScalingTests
             }
 
             breaks++;
-            foreach (var before in sides)
+            foreach (var tokenizer in tokenizers)
             {
-                foreach (var after in sides)
+                var own = tokenizer.CountTokens(((char)c).ToString());
+                foreach (var before in sides)
                 {
-                    Assert.True(
-                        tokenizer.CountTokens(before + (char)c + after)
-                            == tokenizer.CountTokens(before) + tokenizer.CountTokens(after),
-                        $"U+{c:X4} between [{Codes(before)}] and [{Codes(after)}]");
+                    foreach (var after in sides)
+                    {
+                        Assert.True(
+                            tokenizer.CountTokens(before + (char)c + after)
+                                == tokenizer.CountTokens(before) + own + tokenizer.CountTokens(after),
+                            $"{tokenizer.Id}: U+{c:X4} between [{Codes(before)}] and [{Codes(after)}]");
+                    }
                 }
             }
         }
 
-        Assert.Equal(22, breaks);
+        Assert.Equal(52, breaks);
     }
 
     /// <summary>
@@ -399,6 +437,7 @@ public sealed class TokenWindowScalingTests
             ((char)0x00A0).ToString(),
             ((char)0x3000).ToString(),
             ((char)0x000C).ToString(),
+            "_", "a_b", "##", "<", "[SEP]", "[SEP",
         ];
     }
 
