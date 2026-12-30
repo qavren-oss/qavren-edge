@@ -690,11 +690,12 @@ internal sealed class IngestionRunner
         IngestionDocumentState? stored;
         bool metadataCurrent;
         EdgeIngestionException? invalid;
+        int removed;
         try
         {
             stored = await _state.GetDocumentAsync(
                 collection, source.Id, item.DocumentId, cancellationToken).ConfigureAwait(false);
-            (metadataCurrent, invalid) = await ApplyHostMetadataAsync(
+            (metadataCurrent, invalid, removed) = await ApplyHostMetadataAsync(
                 source.Id, item.DocumentId, stored, read, metadataHash, counters, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (_access && (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
@@ -710,7 +711,7 @@ internal sealed class IngestionRunner
         {
             return await RecordFailureAsync(
                 item, source.Id, runId, stored: null, Failure(invalid), started, cancellationToken, invalid,
-                metadataHash: metadataHash)
+                metadataHash: metadataHash, removed: removed)
                 .ConfigureAwait(false);
         }
 
@@ -1372,7 +1373,8 @@ internal sealed class IngestionRunner
         Exception? thrown = null,
         ContentHash? contentHash = null,
         IngestionRecipe? recipe = null,
-        ContentHash metadataHash = default)
+        ContentHash metadataHash = default,
+        int removed = 0)
     {
         IngestionLog.DocumentFailed(_logger, item.DocumentId, failure.Code, failure.Message, thrown);
 
@@ -1408,7 +1410,7 @@ internal sealed class IngestionRunner
 
         return new DocumentRun(
             new IngestionDocumentResult(
-                item.DocumentId, IngestionDocumentOutcome.Failed, failure.ExtractorId, 0, 0, 0, 0, 0,
+                item.DocumentId, IngestionDocumentOutcome.Failed, failure.ExtractorId, 0, removed, 0, 0, 0,
                 _time.GetElapsedTime(started), failure),
             Abandoned: false,
             SuspendReason: null,
@@ -1493,8 +1495,11 @@ internal sealed class IngestionRunner
     /// from the table, not from the row: a run that stopped inside a new document left chunks and
     /// no row, and they take the host's values too.
     /// </summary>
-    /// <returns>Whether the row was already written under these values, and why they are unusable, or null.</returns>
-    private async Task<(bool Current, EdgeIngestionException? Invalid)> ApplyHostMetadataAsync(
+    /// <returns>
+    /// Whether the row was already written under these values, why they are unusable, or null, and
+    /// how many chunks that removed.
+    /// </returns>
+    private async Task<(bool Current, EdgeIngestionException? Invalid, int Removed)> ApplyHostMetadataAsync(
         string sourceId,
         string documentId,
         IngestionDocumentState? stored,
@@ -1505,7 +1510,7 @@ internal sealed class IngestionRunner
     {
         if (_metadataFields.Length == 0)
         {
-            return (true, null);
+            return (true, null, 0);
         }
 
         Dictionary<string, object?> supplied;
@@ -1532,13 +1537,14 @@ internal sealed class IngestionRunner
         }
         catch (EdgeIngestionException ex) when (ex.Code is EdgeErrorCode.IngestionMetadataInvalid)
         {
-            await RemoveIndexedChunksAsync(sourceId, documentId, counters, cancellationToken).ConfigureAwait(false);
-            return (false, ex);
+            var removed = await RemoveIndexedChunksAsync(sourceId, documentId, counters, cancellationToken)
+                .ConfigureAwait(false);
+            return (false, ex, removed);
         }
 
         if (stored is { Status: not IngestionDocumentStatus.InProgress } && stored.MetadataHash == metadataHash)
         {
-            return (true, null);
+            return (true, null, 0);
         }
 
         if (await StoredChunkCountAsync(sourceId, documentId, cancellationToken).ConfigureAwait(false) != 0)
@@ -1546,7 +1552,7 @@ internal sealed class IngestionRunner
             await ApplyMetadataAsync(sourceId, documentId, supplied, cancellationToken, enforce: _access).ConfigureAwait(false);
         }
 
-        return (false, null);
+        return (false, null, 0);
     }
 
     /// <summary>

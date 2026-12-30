@@ -316,6 +316,7 @@ public sealed class SelectedMetadataTests
         Assert.Equal("a.txt", failed.DocumentId);
         Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, failed.Failure!.Code);
         Assert.Equal(1, run.ChunksRemoved);
+        Assert.Equal(1, failed.ChunksRemoved);
         Assert.Equal("b.txt", Assert.Single(await RowsAsync(host)).Key);
 
         // The host's own fault is the cause: from the copy where the items are materialised, else from the lookup.
