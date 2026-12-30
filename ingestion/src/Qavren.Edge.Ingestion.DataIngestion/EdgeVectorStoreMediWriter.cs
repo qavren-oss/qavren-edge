@@ -275,13 +275,23 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
         }
 
 #pragma warning disable MEVD9001 // CollectionModel is the provider's experimental model service.
-        if (_collection.GetService(typeof(CollectionModel)) is not CollectionModel model
-            || MetadataFields.Any(field => !model.DataProperties.Any(property =>
-                string.Equals(property.ModelName, field.Name, StringComparison.Ordinal)
-                && string.Equals(property.StorageName, field.Name, StringComparison.Ordinal)
-                && property.Type == field.Type)))
+        if (MetadataFields.Count != 0)
         {
-            throw MetadataMismatch();
+            var model = _collection.GetService(typeof(CollectionModel)) as CollectionModel;
+            foreach (var field in MetadataFields)
+            {
+                if (model is null || !model.DataProperties.Any(property =>
+                    string.Equals(property.ModelName, field.Name, StringComparison.Ordinal)
+                    && string.Equals(property.StorageName, field.Name, StringComparison.Ordinal)
+                    && property.Type == field.Type))
+                {
+                    throw new EdgeConfigurationException(
+                        EdgeErrorCode.IngestionCollectionSchemaMismatch,
+                        $"Collection '{_dataTable}' does not expose a matching data property for metadata field '{field.Name}'. " +
+                        "Open the collection with a definition including the metadata fields using the four-argument " +
+                        "IngestionSchema.BuildDefinition.");
+                }
+            }
         }
 #pragma warning restore MEVD9001
 

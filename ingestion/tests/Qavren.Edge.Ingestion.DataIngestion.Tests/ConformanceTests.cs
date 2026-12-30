@@ -407,8 +407,36 @@ public sealed class ConformanceTests
         var error = await Assert.ThrowsAsync<EdgeConfigurationException>(() =>
             writer.WriteAsync(new[] { TenantChunk("doc", "red") }.ToAsyncEnumerable(), Token));
         Assert.Equal(EdgeErrorCode.IngestionCollectionSchemaMismatch, error.Code);
+        Assert.Contains("tenant", error.Message, StringComparison.Ordinal);
+        Assert.Contains("BuildDefinition", error.Message, StringComparison.Ordinal);
+        Assert.Contains("four-argument", error.Message, StringComparison.Ordinal);
         Assert.Empty(await ReadRowsAsync(host.Database, "doc"));
         Assert.Equal(0, host.Generator.CallCount);
+    }
+
+    [Fact]
+    public async Task Collection_wrapper_without_model_service_accepts_no_metadata_but_rejects_undeclared_columns()
+    {
+        using var host = await MediTestHost.StartAsync();
+        using var collection = host.Collection;
+        using var seed = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi");
+        await seed.WriteAsync(AsyncEnumerable.Empty<IngestionChunk<string>>(), Token);
+        using var wrapper = new ModelHidingCollection(collection);
+        using var writer = new EdgeVectorStoreMediWriter(wrapper, host.Generator, "medi");
+        await writer.WriteAsync(new[] { TenantChunk("doc", null) }.ToAsyncEnumerable(), Token);
+        Assert.Single(await ReadRowsAsync(host.Database, "doc"));
+
+        var connection = await host.Database.OpenConnectionAsync(Token);
+        await using (connection.ConfigureAwait(false))
+        {
+            await connection.ExecuteAsync("ALTER TABLE chunks ADD COLUMN tenant TEXT", cancellationToken: Token);
+        }
+
+        var error = await Assert.ThrowsAsync<EdgeConfigurationException>(() =>
+            writer.WriteAsync(new[] { TenantChunk("other", null) }.ToAsyncEnumerable(), Token));
+        Assert.Equal(EdgeErrorCode.IngestionCollectionSchemaMismatch, error.Code);
+        Assert.Contains("tenant", error.Message, StringComparison.Ordinal);
+        Assert.Empty(await ReadRowsAsync(host.Database, "other"));
     }
 
     [Theory]
@@ -842,7 +870,7 @@ public sealed class ConformanceTests
     }
 
     /// <summary>A collection that answers no GetService request - i.e. not one of SP2's.</summary>
-    private sealed class ForeignCollection : Microsoft.Extensions.VectorData.VectorStoreCollection<object, Dictionary<string, object?>>
+    private class ForeignCollection : Microsoft.Extensions.VectorData.VectorStoreCollection<object, Dictionary<string, object?>>
     {
         public override string Name => "foreign";
 
@@ -876,5 +904,19 @@ public sealed class ConformanceTests
             AsyncEnumerable.Empty<Microsoft.Extensions.VectorData.VectorSearchResult<Dictionary<string, object?>>>();
 
         public override object? GetService(Type serviceType, object? serviceKey = null) => null;
+    }
+
+    private sealed class ModelHidingCollection(
+        Microsoft.Extensions.VectorData.VectorStoreCollection<object, Dictionary<string, object?>> inner)
+        : ForeignCollection
+    {
+        public override string Name => inner.Name;
+
+        public override Task UpsertAsync(IEnumerable<Dictionary<string, object?>> records, CancellationToken cancellationToken = default) =>
+            inner.UpsertAsync(records, cancellationToken);
+
+        public override object? GetService(Type serviceType, object? serviceKey = null) =>
+            serviceType.FullName == "Microsoft.Extensions.VectorData.ProviderServices.CollectionModel"
+                ? null : inner.GetService(serviceType, serviceKey);
     }
 }
