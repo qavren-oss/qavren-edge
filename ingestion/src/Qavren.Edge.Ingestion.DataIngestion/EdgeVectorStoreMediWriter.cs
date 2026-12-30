@@ -179,10 +179,22 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                         }
                     }
                 }
-                catch (EdgeIngestionException)
+                catch (Exception ex)
                 {
                     await DeleteDocumentAsync(state.DocumentId).ConfigureAwait(false);
-                    throw;
+                    if (ex is EdgeIngestionException { Code: EdgeErrorCode.IngestionMetadataInvalid })
+                    {
+                        throw;
+                    }
+
+                    throw new EdgeIngestionException(
+                        EdgeErrorCode.IngestionMetadataInvalid,
+                        $"Selected metadata could not be read for source '{_sourceId}', document '{state.DocumentId}'.",
+                        ex)
+                    {
+                        SourceId = _sourceId,
+                        DocumentId = state.DocumentId,
+                    };
                 }
 
                 if (state.Access is null)

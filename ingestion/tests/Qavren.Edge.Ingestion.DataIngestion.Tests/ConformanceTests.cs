@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DataIngestion;
 using Qavren.Edge.Sqlite;
+using System.Text.Json;
 using Xunit;
 
 namespace Qavren.Edge.Ingestion.DataIngestion.Tests;
@@ -401,6 +402,30 @@ public sealed class ConformanceTests
             writer.WriteAsync(new[] { TenantChunk("doc", null) }.ToAsyncEnumerable(), Token));
         Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, error.Code);
         Assert.Null(await ReadTenantAsync(host.Database));
+    }
+
+    [Theory]
+    [InlineData("tenant")]
+    [InlineData("title")]
+    public async Task Unreadable_selected_metadata_revokes_the_document(string field)
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access), new("title")];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+
+        await writer.WriteAsync(new[] { TenantChunk("doc", "red") }.ToAsyncEnumerable(), Token);
+        var chunk = TenantChunk("doc", "red");
+        using (var json = JsonDocument.Parse("\"unreadable\""))
+        {
+            chunk.Metadata[field] = json.RootElement;
+        }
+
+        var error = await Assert.ThrowsAsync<EdgeIngestionException>(() =>
+            writer.WriteAsync(new[] { chunk }.ToAsyncEnumerable(), Token));
+        Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, error.Code);
+        Assert.IsType<ObjectDisposedException>(error.InnerException);
+        Assert.Empty(await ReadRowsAsync(host.Database, "doc"));
     }
 
     [Fact]
