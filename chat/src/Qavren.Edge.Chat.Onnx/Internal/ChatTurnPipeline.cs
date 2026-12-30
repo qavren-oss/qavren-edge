@@ -42,14 +42,18 @@ internal static class ChatTurnPipeline
     /// <summary>
     /// The inverse: clears <c>terminate_session</c> before a turn starts. GenAI 0.15.2 accepts
     /// <c>"0"</c> and resets the flag (<c>State::SetRunOption</c>), and
-    /// <c>TerminationLatchedGenerator</c> unlatches on the same value. Called for every turn, so a
+    /// <c>TerminationLatchedGenerator</c> unlatches on the same value. Called on a hit, so a
     /// generator reused from the conversation cache can never carry a terminate that raced the end
     /// of its previous turn into the next one - where it would answer "done" before the first token.
     /// </summary>
-    public static void Resume(IChatGenerator generator)
+    /// <param name="generator">The cached generator.</param>
+    /// <param name="delta">New tokens in the rendered prompt.</param>
+    /// <returns>The prefill batch, or null to rebuild.</returns>
+    public static int[]? Resume(IChatGenerator generator, int[] delta)
     {
         ArgumentNullException.ThrowIfNull(generator);
         generator.SetRuntimeOption(TerminateSessionKey, "0");
+        return generator.PrepareContinuation(delta);
     }
 
     // ---- (a) Refuse early, by name ---------------------------------------------------------------------

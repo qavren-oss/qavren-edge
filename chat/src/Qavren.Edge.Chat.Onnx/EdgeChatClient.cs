@@ -580,18 +580,19 @@ public sealed class EdgeChatClient : IChatClient
                 var deltaTokens = delta.Length == 0 ? [] : session.Encode(delta);
                 var held = candidate.Generator.TokenCount();
 
-                if (held + (ulong)deltaTokens.Length + (ulong)maxOutput <= (ulong)candidate.MaxLength)
+                cancellationToken.ThrowIfCancellationRequested();
+                if (held + (ulong)deltaTokens.Length + (ulong)maxOutput <= (ulong)candidate.MaxLength
+                    && ChatTurnPipeline.Resume(candidate.Generator, deltaTokens) is { } prefill)
                 {
                     // A caller's cancel cannot interrupt the prefill; it is bracketed instead. A
                     // terminate can, once the generator is registered - so it is resumed (a cached
                     // generator whose last turn's terminate lost a race with FinishTurn would
                     // refuse the append) and registered first.
                     cancellationToken.ThrowIfCancellationRequested();
-                    ChatTurnPipeline.Resume(candidate.Generator);
                     _host.SetActiveGeneration(candidate.Generator.SetRuntimeOption);
-                    if (deltaTokens.Length > 0)
+                    if (prefill.Length > 0)
                     {
-                        Prefill(candidate.Generator, deltaTokens);
+                        Prefill(candidate.Generator, prefill);
                     }
 
                     cancellationToken.ThrowIfCancellationRequested();
