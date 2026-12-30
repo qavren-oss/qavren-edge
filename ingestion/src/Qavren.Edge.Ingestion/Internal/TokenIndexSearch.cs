@@ -34,7 +34,10 @@ namespace Qavren.Edge.Ingestion.Internal;
 /// The search is exponential-then-binary over grapheme-cluster boundaries, roughly
 /// <c>2 log n</c> <c>CountTokens</c> calls per cut. It accepts a candidate ONLY when that prefix's
 /// measured cost is within budget, so the returned index is always safe even though WordPiece
-/// prefix cost is not strictly monotone — a longer prefix can tokenize into FEWER sub-words.
+/// prefix cost is not strictly monotone — a longer prefix can tokenize into FEWER sub-words. It is
+/// not always the largest index that fits: where a special token spelled out in the text straddles
+/// the cut, the probes inside it are over budget and the search never looks past it, so
+/// <c>[SEP] a</c> at one token gives 1, although <c>[SEP] </c> costs one and ends at 6.
 /// </para>
 /// <para>
 /// <b>It reads only as far as the cut it is looking for.</b> It used to open by counting the whole
