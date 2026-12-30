@@ -9,8 +9,9 @@
        them in lib/<abi>/, the .aar's bionic copy loses with XA4301, and the first ORT call throws
        DllNotFoundException because bionic has no libdl.so.2 or libpthread.so.0.
        The .aar still arrives through each package's own AndroidLibrary item, so removing the loose
-       files loses nothing. linux-bionic-* is Android's libc and is left alone. Only the ONNX
-       Runtime packages are touched. The message says when this fired.
+       files loses nothing. linux-bionic-* is Android's libc and is left alone. Only those two
+       packages are touched, by exact id: Microsoft.ML.OnnxRuntime.Extensions and any other
+       package keep whatever they ship. The message says when this fired.
        BeforeTargets names a private Android SDK target; there is no public hook before the APK's
        native library list is built. -->
   <Target Name="_QedgeDropGlibcNativeFromAndroidApk"
@@ -18,7 +19,7 @@
           BeforeTargets="_IncludeNativeSystemLibraries">
     <ItemGroup>
       <_QedgeGlibcNative Include="@(ResolvedFileToPublish)"
-                         Condition="'%(ResolvedFileToPublish.Extension)' == '.so' And $([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.NuGetPackageId)|%(ResolvedFileToPublish.PathInPackage)', '^Microsoft\.ML\.OnnxRuntime[^|]*\|runtimes[/\\]linux-(?!bionic)'))" />
+                         Condition="'%(ResolvedFileToPublish.Extension)' == '.so' And $([System.Text.RegularExpressions.Regex]::IsMatch('%(ResolvedFileToPublish.NuGetPackageId)|%(ResolvedFileToPublish.PathInPackage)', '^Microsoft\.ML\.OnnxRuntime(GenAI)?\|runtimes[/\\]linux-(?!bionic)'))" />
       <ResolvedFileToPublish Remove="@(_QedgeGlibcNative)" />
     </ItemGroup>
     <Message Importance="high"
