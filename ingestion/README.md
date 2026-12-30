@@ -89,7 +89,7 @@ instance registered for writes and search, or expose its query sibling using
 A populated index from an earlier release has no verified identity. Managed
 search and ingestion refuse it with `IngestionRecipeChanged` (6009), even when
 the dimensions match. The same rule applies to a model change, and to the
-change of [tokenization](../docs/site/upgrading.md#5-token-ids-now-match-the-reference-tokenizer)
+change of [tokenization](https://github.com/qavren-oss/qavren-edge/blob/main/docs/site/upgrading.md#5-token-ids-now-match-the-reference-tokenizer)
 after `1.0.x`, which needs a rebuild with the same model. Neither
 `Force` nor disabling `StrictRecipe` overrides it.
 

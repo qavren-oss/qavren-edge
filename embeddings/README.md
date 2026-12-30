@@ -109,7 +109,7 @@ Accents are stripped from a built-in table, not `string.Normalize`, which does
 nothing for non-ASCII text under `InvariantGlobalization`. Regenerate the table
 with `embeddings/tools/bert-decompositions/generate.py`. A change to any id
 changes stored vectors, so it needs a new embedding revision. See
-[upgrading](../docs/site/upgrading.md#5-token-ids-now-match-the-reference-tokenizer).
+[upgrading](https://github.com/qavren-oss/qavren-edge/blob/main/docs/site/upgrading.md#5-token-ids-now-match-the-reference-tokenizer).
 
 ## Packaging
 
