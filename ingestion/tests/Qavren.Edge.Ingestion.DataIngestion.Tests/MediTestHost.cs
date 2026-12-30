@@ -54,7 +54,8 @@ internal sealed class MediTestHost : IDisposable
         return options.Resolve(ChunkModelProfile.MiniLmL6V2Int8, Tokenizer);
     }
 
-    public static async Task<MediTestHost> StartAsync(Action<IngestionOptions>? configure = null)
+    public static async Task<MediTestHost> StartAsync(
+        Action<IngestionOptions>? configure = null, Action<SqliteOptions>? configureSqlite = null)
     {
         var root = Path.Combine(Path.GetTempPath(), "qedge-medi-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -71,6 +72,7 @@ internal sealed class MediTestHost : IDisposable
             {
                 o.DatabaseName = "test.db";
                 o.Directory = root;
+                configureSqlite?.Invoke(o);
             });
             edge.AddVectorStore();
             edge.Services.AddSingleton<IChunkTokenizer>(tokenizer);

@@ -421,7 +421,7 @@ public sealed class ConformanceTests
         using var collection = host.Collection;
         using var seed = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi");
         await seed.WriteAsync(AsyncEnumerable.Empty<IngestionChunk<string>>(), Token);
-        using var wrapper = new ModelHidingCollection(collection);
+        using var wrapper = new ServiceOverrideCollection(collection) { HideModel = true };
         using var writer = new EdgeVectorStoreMediWriter(wrapper, host.Generator, "medi");
         await writer.WriteAsync(new[] { TenantChunk("doc", null) }.ToAsyncEnumerable(), Token);
         Assert.Single(await ReadRowsAsync(host.Database, "doc"));
@@ -661,10 +661,12 @@ public sealed class ConformanceTests
     public async Task Locked_database_reports_failed_revocation_and_retains_the_original_error()
     {
         IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];
-        using var host = await StartMetadataHostAsync(fields);
+        using var host = await StartMetadataHostAsync(fields, o => o.BusyTimeout = TimeSpan.FromMilliseconds(100));
         using var collection = OpenMetadataCollection(host, fields);
-        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
-        await writer.WriteAsync(new[] { TenantChunk("doc", "red") }.ToAsyncEnumerable(), Token);
+        using var seed = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        await seed.WriteAsync(new[] { TenantChunk("doc", "red") }.ToAsyncEnumerable(), Token);
+        using var wrapper = new ServiceOverrideCollection(collection) { Database = new ShortTimeoutDatabase(host.Database) };
+        using var writer = new EdgeVectorStoreMediWriter(wrapper, host.Generator, "medi") { MetadataFields = fields };
         var locker = await host.Database.OpenConnectionAsync(Token);
         await using (locker.ConfigureAwait(false))
         {
@@ -792,7 +794,8 @@ public sealed class ConformanceTests
         }
     }
 
-    private static Task<MediTestHost> StartMetadataHostAsync(IReadOnlyList<IngestionMetadataField> fields) =>
+    private static Task<MediTestHost> StartMetadataHostAsync(
+        IReadOnlyList<IngestionMetadataField> fields, Action<SqliteOptions>? configureSqlite = null) =>
         MediTestHost.StartAsync(o =>
         {
             foreach (var field in fields)
@@ -801,7 +804,7 @@ public sealed class ConformanceTests
             }
 
             o.MetadataMigrationVersion = 3;
-        });
+        }, configureSqlite);
 
     private static Microsoft.Extensions.VectorData.VectorStoreCollection<object, Dictionary<string, object?>>
         OpenMetadataCollection(MediTestHost host, IReadOnlyList<IngestionMetadataField> fields) =>
@@ -906,17 +909,64 @@ public sealed class ConformanceTests
         public override object? GetService(Type serviceType, object? serviceKey = null) => null;
     }
 
-    private sealed class ModelHidingCollection(
+    private sealed class ServiceOverrideCollection(
         Microsoft.Extensions.VectorData.VectorStoreCollection<object, Dictionary<string, object?>> inner)
         : ForeignCollection
     {
+        public bool HideModel { get; init; }
+
+        public IEdgeDatabase? Database { get; init; }
+
         public override string Name => inner.Name;
 
         public override Task UpsertAsync(IEnumerable<Dictionary<string, object?>> records, CancellationToken cancellationToken = default) =>
             inner.UpsertAsync(records, cancellationToken);
 
         public override object? GetService(Type serviceType, object? serviceKey = null) =>
-            serviceType.FullName == "Microsoft.Extensions.VectorData.ProviderServices.CollectionModel"
+            serviceType == typeof(IEdgeDatabase) && Database is not null ? Database
+            : HideModel && serviceType.FullName == "Microsoft.Extensions.VectorData.ProviderServices.CollectionModel"
                 ? null : inner.GetService(serviceType, serviceKey);
+    }
+
+    private sealed class ShortTimeoutDatabase(IEdgeDatabase inner) : IEdgeDatabase
+    {
+        public string Name => inner.Name;
+
+        public string Path => inner.Path;
+
+        public bool IsEncrypted => inner.IsEncrypted;
+
+        public ValueTask<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken = default) =>
+            inner.OpenConnectionAsync(cancellationToken);
+
+        public async Task<T> ExecuteInTransactionAsync<T>(
+            Func<SqliteConnection, SqliteTransaction, CancellationToken, Task<T>> work,
+            CancellationToken cancellationToken = default)
+        {
+            var connection = await inner.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using (connection.ConfigureAwait(false))
+            {
+                connection.DefaultTimeout = 1;
+                var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+                await using (transaction.ConfigureAwait(false))
+                {
+                    var result = await work(connection, transaction, cancellationToken).ConfigureAwait(false);
+                    await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                    return result;
+                }
+            }
+        }
+
+        public Task<SqliteDatabaseInfo> GetInfoAsync(CancellationToken cancellationToken = default) =>
+            inner.GetInfoAsync(cancellationToken);
+
+        public Task<SqliteCheckResult> CheckAsync(CancellationToken cancellationToken = default) =>
+            inner.CheckAsync(cancellationToken);
+
+        public Task RekeyAsync(SqliteKey newKey, CancellationToken cancellationToken = default) =>
+            inner.RekeyAsync(newKey, cancellationToken);
+
+        public Task CheckpointAsync(CancellationToken cancellationToken = default) =>
+            inner.CheckpointAsync(cancellationToken);
     }
 }
