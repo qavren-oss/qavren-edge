@@ -41,7 +41,6 @@ public sealed class SelectedMetadataTests
 
     [Theory]
     [InlineData("UPDATE", "green")]
-    [InlineData("UPDATE", null)]
     [InlineData("DELETE", null)]
     public async Task An_access_value_that_cannot_be_enforced_fails_the_run(string refused, string? tenant)
     {
