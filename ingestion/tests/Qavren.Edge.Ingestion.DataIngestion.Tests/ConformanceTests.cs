@@ -219,6 +219,120 @@ public sealed class ConformanceTests
         }
     }
 
+    [Theory]
+    [InlineData("green", false)]
+    [InlineData("green", true)]
+    [InlineData(null, false)]
+    [InlineData(null, true)]
+    public async Task Access_changes_take_effect_before_the_producer_can_interrupt_the_batch(
+        string? replacement, bool cancelProducer)
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access)];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        await writer.WriteAsync(new[] { TenantChunk("doc", "red") }.ToAsyncEnumerable(), Token);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+
+        if (replacement is null)
+        {
+            var error = await Assert.ThrowsAsync<EdgeIngestionException>(() => writer.WriteAsync(Interrupted(), stop.Token));
+            Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, error.Code);
+            Assert.Null(await ReadTenantAsync(host.Database));
+        }
+        else
+        {
+            if (cancelProducer)
+            {
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => writer.WriteAsync(Interrupted(), stop.Token));
+            }
+            else
+            {
+                await Assert.ThrowsAsync<InvalidOperationException>(() => writer.WriteAsync(Interrupted(), stop.Token));
+            }
+
+            Assert.Equal(replacement, await ReadTenantAsync(host.Database));
+        }
+
+        Assert.Equal(1, host.Generator.CallCount);
+
+        async IAsyncEnumerable<IngestionChunk<string>> Interrupted()
+        {
+            yield return TenantChunk("doc", replacement);
+            if (cancelProducer)
+            {
+                await stop.CancelAsync().ConfigureAwait(false);
+                stop.Token.ThrowIfCancellationRequested();
+            }
+
+            throw new InvalidOperationException("the producer failed");
+        }
+    }
+
+    [Fact]
+    public async Task Selected_metadata_is_snapshotted_before_the_producer_resumes()
+    {
+        IngestionMetadataField[] fields = [new("tenant", IngestionMetadataKind.Access), new("title")];
+        using var host = await StartMetadataHostAsync(fields);
+        using var collection = OpenMetadataCollection(host, fields);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+
+        await writer.WriteAsync(Chunks(), Token);
+
+        var connection = await host.Database.OpenConnectionAsync(Token);
+        await using (connection.ConfigureAwait(false))
+        {
+            Assert.Equal("green|Original", await connection.ScalarAsync<string>(
+                "SELECT tenant || '|' || title FROM chunks", cancellationToken: Token));
+        }
+
+        static async IAsyncEnumerable<IngestionChunk<string>> Chunks()
+        {
+            var chunk = TenantChunk("doc", "green");
+            chunk.Metadata["title"] = "Original";
+            yield return chunk;
+            await Task.Yield();
+            chunk.Metadata["tenant"] = "red";
+            chunk.Metadata["title"] = "Changed";
+        }
+    }
+
+    private static Task<MediTestHost> StartMetadataHostAsync(IReadOnlyList<IngestionMetadataField> fields) =>
+        MediTestHost.StartAsync(o =>
+        {
+            foreach (var field in fields)
+            {
+                o.MetadataFields.Add(field);
+            }
+
+            o.MetadataMigrationVersion = 3;
+        });
+
+    private static Microsoft.Extensions.VectorData.VectorStoreCollection<object, Dictionary<string, object?>>
+        OpenMetadataCollection(MediTestHost host, IReadOnlyList<IngestionMetadataField> fields) =>
+        host.Store.GetDynamicCollection("chunks", IngestionSchema.BuildDefinition(
+            384, Microsoft.Extensions.VectorData.DistanceFunction.CosineDistance, fullTextIndexed: true, fields));
+
+    private static IngestionChunk<string> TenantChunk(string documentId, string? tenant)
+    {
+        var chunk = new IngestionChunk<string>("text", new IngestionDocument(documentId), null);
+        if (tenant is not null)
+        {
+            chunk.Metadata["tenant"] = tenant;
+        }
+
+        return chunk;
+    }
+
+    private static async Task<string?> ReadTenantAsync(IEdgeDatabase database)
+    {
+        var connection = await database.OpenConnectionAsync(Token).ConfigureAwait(false);
+        await using (connection.ConfigureAwait(false))
+        {
+            return await connection.ScalarAsync<string>("SELECT tenant FROM chunks", cancellationToken: Token).ConfigureAwait(false);
+        }
+    }
+
     private static async Task<FileInfo> WriteFileAsync(MediTestHost host, string name, string content)
     {
         var directory = Path.Combine(host.Root, "docs");
