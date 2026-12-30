@@ -3,8 +3,10 @@ using System.Globalization;
 using System.Text;
 using CsCheck;
 using Microsoft.ML.Tokenizers;
+using Qavren.Edge.Embeddings.Onnx;
 using Qavren.Edge.Embeddings.Onnx.Internal;
 using Qavren.Edge.Ingestion.Internal;
+using Qavren.Edge.Ingestion.Onnx;
 using Qavren.Edge.Ingestion.Tests.Runtime;
 using Xunit;
 
@@ -333,6 +335,32 @@ public sealed class TokenWindowScalingTests
         }
 
         Assert.Equal(52, breaks);
+    }
+
+    /// <summary>
+    /// The window engine asks the tokenizers through this overload, so it has to supply the breaks
+    /// too. The tally above cannot see that: it supplies them itself.
+    /// </summary>
+    [Theory]
+    [InlineData(false, "a\n", 16)]
+    [InlineData(true, "a\n", 16)]
+    [InlineData(false, "a_", 8)]
+    [InlineData(true, "a_", 8)]
+    public void One_cut_through_the_range_overload_does_not_read_the_whole_range(bool bridge, string item, int expected)
+    {
+        using var edge = EdgeTokenizer.CreateWordPiece(SyntheticVocabulary());
+        var tokenizer = (IRangeTokenIndex)(bridge ? new EdgeChunkTokenizer(edge) : CreateWordPiece());
+        var text = string.Concat(Enumerable.Repeat(item, 100_000));
+        tokenizer.IndexByTokenCount(text, 0, 6, 1, out _);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var index = tokenizer.IndexByTokenCount(text, 2, text.Length, 8, out var count);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal((expected, 8), (index, count));
+
+        // Reading a character normalizes it, which allocates two bytes at least.
+        Assert.InRange(allocated, 0, text.Length);
     }
 
     /// <summary>
