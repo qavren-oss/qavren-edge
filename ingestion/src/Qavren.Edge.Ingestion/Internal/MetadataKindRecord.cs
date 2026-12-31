@@ -21,35 +21,36 @@ internal static class MetadataKindRecord
     /// Asserts every declared field was recorded under its declared kind, and that no recorded access
     /// field whose column is still there is left out: nothing would keep its values current.
     /// </summary>
+    /// <returns>Whether the collection has a record at all, of a column that is still there or not.</returns>
     /// <exception cref="EdgeConfigurationException">6011, naming the field.</exception>
-    internal static async Task VerifyAsync(
+    internal static async Task<bool> VerifyAsync(
         IEdgeDatabase database,
         string dataTable,
         IReadOnlyList<IngestionMetadataField> fields,
         CancellationToken cancellationToken)
     {
-        IReadOnlyList<(string Field, string Kind)> rows = [];
+        IReadOnlyList<(string Field, string Kind, bool Stored)> rows = [];
         var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using (connection.ConfigureAwait(false))
         {
             if (await connection.ScalarAsync<long>(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = $n",
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = $n COLLATE NOCASE",
                 [new SqliteParameter("$n", Table)],
                 cancellationToken).ConfigureAwait(false) != 0)
             {
                 rows = await connection.QueryAsync(
                     $"""
-                     SELECT k."field", k."kind" FROM "{Table}" k
-                     JOIN pragma_table_info($t) c ON c.name = k."field" COLLATE NOCASE
+                     SELECT k."field", k."kind", c.name IS NOT NULL FROM "{Table}" k
+                     LEFT JOIN pragma_table_info($t) c ON c.name = k."field" COLLATE NOCASE
                      WHERE k."collection" = $t
                      """,
-                    reader => (reader.GetString(0), reader.GetString(1)),
+                    reader => (reader.GetString(0), reader.GetString(1), reader.GetBoolean(2)),
                     [new SqliteParameter("$t", dataTable)],
                     cancellationToken).ConfigureAwait(false);
             }
         }
 
-        var recorded = rows.ToDictionary(r => r.Field, r => r.Kind, StringComparer.Ordinal);
+        var recorded = rows.Where(r => r.Stored).ToDictionary(r => r.Field, r => r.Kind, StringComparer.Ordinal);
         foreach (var field in fields)
         {
             if (!recorded.Remove(field.Name, out var kind))
@@ -77,6 +78,8 @@ internal static class MetadataKindRecord
                     "declare it, or drop its index and column once no search filters on it.");
             }
         }
+
+        return rows.Count != 0;
 
         static EdgeConfigurationException Mismatch(string message, string remediation) =>
             new(EdgeErrorCode.IngestionCollectionSchemaMismatch, message + " Remediation: " + remediation);

@@ -174,6 +174,24 @@ internal sealed class IngestionStateStore
         }
     }
 
+    /// <summary>
+    /// Whether a run that declared metadata fields left a row of this collection. The column alone
+    /// does not say so, because collections share it with their prefix.
+    /// </summary>
+    public async Task<bool> HasMetadataAsync(string collection, CancellationToken cancellationToken)
+    {
+        var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using (connection.ConfigureAwait(false))
+        {
+            return await connection.ScalarAsync<long>(
+                $"""
+                 SELECT EXISTS(SELECT 1 FROM "{DocumentTable}" WHERE "collection" = $c AND {_metadataHash} IS NOT NULL)
+                 """,
+                [new SqliteParameter("$c", collection)],
+                cancellationToken).ConfigureAwait(false) != 0;
+        }
+    }
+
     /// <summary>Reads one document row, or null.</summary>
     public async Task<IngestionDocumentState?> GetDocumentAsync(
         string collection, string sourceId, string documentId, CancellationToken cancellationToken)

@@ -1042,6 +1042,77 @@ public sealed class SelectedMetadataTests
     }
 
     [Theory]
+    [InlineData("DROP TABLE \"" + KindTable + "\"", false)]
+    [InlineData("DROP TABLE \"" + KindTable + "\"", true)]
+    [InlineData("DELETE FROM \"" + KindTable + "\"", false)]
+    public async Task Unrecorded_columns_nobody_declares_are_refused_until_they_are_declared_or_dropped(string lose, bool drop)
+    {
+        await OverOneDatabaseAsync(async root =>
+        {
+            // Both collections keep their state under one prefix, and "notes" has a column of the host's own.
+            using (var before = await StartAsync(Declare).ConfigureAwait(true))
+            {
+                await RunAsync(before, "chunks", "red").ConfigureAwait(true);
+                await RunAsync(before, "notes", null).ConfigureAwait(true);
+                await ExecuteAsync(before, """ALTER TABLE "notes" ADD COLUMN "remark" TEXT""").ConfigureAwait(true);
+                await ExecuteAsync(before, lose).ConfigureAwait(true);
+            }
+
+            using (var undeclared = await StartAsync(null).ConfigureAwait(true))
+            {
+                var error = await RefusedAsync(undeclared, "chunks").ConfigureAwait(true);
+                Assert.Contains("'tenant', 'title'", error, StringComparison.Ordinal);
+                Assert.Contains("MetadataMigrationVersion", error, StringComparison.Ordinal);
+                Assert.Equal(1, (await RunAsync(undeclared, "notes", null).ConfigureAwait(true)).DocumentsSkipped);
+
+                if (drop)
+                {
+                    await ExecuteAsync(
+                        undeclared,
+                        """
+                        DROP INDEX "chunks_tenant_index";
+                        ALTER TABLE "chunks" DROP COLUMN "tenant";
+                        ALTER TABLE "chunks" DROP COLUMN "title";
+                        """).ConfigureAwait(true);
+                    Assert.Equal(1, (await RunAsync(undeclared, "chunks", null).ConfigureAwait(true)).DocumentsSkipped);
+                    return;
+                }
+            }
+
+            using var declared = await StartAsync(o =>
+            {
+                Declare(o);
+                o.MetadataMigrationVersion = 6;
+            }).ConfigureAwait(true);
+            Assert.Equal(1, (await RunAsync(declared, "chunks", "red").ConfigureAwait(true)).DocumentsSkipped);
+
+            Task<IngestionTestHost> StartAsync(Action<IngestionOptions>? configure) => IngestionTestHost.StartAsync(
+                configure,
+                configure: edge => edge.AddIngestion(4, o =>
+                {
+                    o.CollectionName = "notes";
+                    o.Model = o.Model with { EmbeddingRevision = "recording-v1" };
+                }),
+                root: root);
+
+            static Task<IngestionRunResult> RunAsync(IngestionTestHost host, string collection, string? tenant) =>
+                host.Pipeline.RunAsync(
+                    IngestionSource.Items([Item("a.txt", "alpha", tenant)], "memory"), collection, cancellationToken: Token);
+        });
+    }
+
+    [Fact]
+    public async Task The_record_is_found_whatever_the_case_of_its_table_name()
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await ExecuteAsync(
+            host,
+            $"""ALTER TABLE "{KindTable}" RENAME TO "x"; ALTER TABLE "x" RENAME TO "{KindTable.ToUpperInvariant()}" """);
+
+        Assert.Equal(1, (await RunAsync(host, Item("a.txt", "alpha", "red"))).DocumentsIndexed);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task A_recorded_access_field_nobody_declares_is_refused_while_its_column_is_there(bool declareAnother)

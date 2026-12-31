@@ -90,11 +90,13 @@ internal sealed class IngestionMetadataMigration(
     /// compared exactly, every declared index is this table's and the kinds are the recorded ones.
     /// <see cref="UpAsync"/> adds only what is missing, so it can neither change a column's type or
     /// kind nor tell that the index name it found belongs to another collection, and it does not run
-    /// at all when a declaration changes without a new version.
+    /// at all when a declaration changes without a new version. Without a record, a collection that
+    /// had fields and declares none is refused too: one of its columns may be an access field.
     /// </summary>
     /// <exception cref="EdgeConfigurationException">6011, naming the field.</exception>
     internal static async Task VerifyAsync(
         IEdgeDatabase database,
+        IngestionStateStore state,
         string dataTable,
         IReadOnlyList<IngestionMetadataField> fields,
         CancellationToken cancellationToken)
@@ -131,11 +133,7 @@ internal sealed class IngestionMetadataMigration(
                     "raise IngestionOptions.MetadataMigrationVersion so the migration adds it.");
             }
 
-            // SQLite's affinity rules, in their order: INT makes an integer column, then CHAR, CLOB
-            // or TEXT a text one. Every other column but a BLOB one stores the text '001' as the
-            // number 1.
-            var affinity = Has("INT") ? typeof(long) : Has("CHAR") || Has("CLOB") || Has("TEXT") ? typeof(string) : null;
-            if (affinity != field.Type)
+            if (Affinity(stored) != field.Type)
             {
                 throw Mismatch(
                     $"Metadata field '{field.Name}' is declared {field.Type.Name}; collection '{dataTable}' stores it as {stored}.",
@@ -150,8 +148,6 @@ internal sealed class IngestionMetadataMigration(
                     "a column's collation cannot change in place. Declare the field under a new name and drop this column.");
             }
 
-            bool Has(string token) => stored.Contains(token, StringComparison.OrdinalIgnoreCase);
-
             var index = $"{dataTable}_{field.Name}_index";
             if (field.IsIndexed && indexes.FirstOrDefault(i => i.Name == index).Table != dataTable)
             {
@@ -162,7 +158,35 @@ internal sealed class IngestionMetadataMigration(
             }
         }
 
-        await MetadataKindRecord.VerifyAsync(database, dataTable, fields, cancellationToken).ConfigureAwait(false);
+        // A declared field with no record was refused in the first call, so nothing is declared below.
+        if (await MetadataKindRecord.VerifyAsync(database, dataTable, fields, cancellationToken).ConfigureAwait(false)
+            || !await state.HasMetadataAsync(dataTable, cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var unrecorded = columns
+            .Where(c => Affinity(c.Type) is not null && IngestionMetadataField.Validate([new(c.Name)]) is null)
+            .Select(c => $"'{c.Name}'")
+            .ToArray();
+        if (unrecorded.Length != 0)
+        {
+            throw Mismatch(
+                $"Collection '{dataTable}' had metadata fields and has no record of their kinds, and none is declared. " +
+                $"Columns that can be one: {string.Join(", ", unrecorded)}.",
+                "declare the ones that were fields, each with the kind it had, and raise " +
+                "IngestionOptions.MetadataMigrationVersion, or drop their indexes and columns.");
+        }
+
+        // SQLite's affinity rules, in their order: INT makes an integer column, then CHAR, CLOB
+        // or TEXT a text one. Every other column but a BLOB one stores the text '001' as the
+        // number 1.
+        static Type? Affinity(string stored)
+        {
+            return Has("INT") ? typeof(long) : Has("CHAR") || Has("CLOB") || Has("TEXT") ? typeof(string) : null;
+
+            bool Has(string token) => stored.Contains(token, StringComparison.OrdinalIgnoreCase);
+        }
 
         static EdgeConfigurationException Mismatch(string message, string remediation) =>
             new(EdgeErrorCode.IngestionCollectionSchemaMismatch, message + " Remediation: " + remediation);

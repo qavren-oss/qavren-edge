@@ -136,7 +136,7 @@ internal sealed class IngestionRunner
         await _state.VerifyAsync(cancellationToken).ConfigureAwait(false);
 
         // Also without a declared field: the collection may have an access field on record.
-        await IngestionMetadataMigration.VerifyAsync(_database, _dataTable, _metadataFields, cancellationToken)
+        await IngestionMetadataMigration.VerifyAsync(_database, _state, _dataTable, _metadataFields, cancellationToken)
             .ConfigureAwait(false);
 
         if (opts.StrictRecipe && await _state.CanSearchAsync(_registration, cancellationToken).ConfigureAwait(false))
