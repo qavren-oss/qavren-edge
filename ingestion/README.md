@@ -307,10 +307,12 @@ ingestion state tables that suppress or rewrite the library's writes are not
 supported.
 
 With declared fields, a run copies an item's `Metadata` as the source yields it,
-so changing or reusing the dictionary afterwards is safe. The filter and the
-extractor see the values as they were when the item arrived. Changing the
-dictionary from another thread while it is being copied is not safe: the source
-must not yield an item until its values are final.
+so changing or reusing the dictionary afterwards does not change the item's
+metadata. The filter and the extractor see the values as they were when the item
+arrived. `OpenAsync` is called later, and more than once: each item's delegate
+must capture what it needs to choose its content, not read it from a dictionary
+the source reuses. Changing the dictionary from another thread while it is being
+copied is not safe: the source must not yield an item until its values are final.
 
 The copy is read-only. A `Dictionary<string, string>` keeps its key comparison
 for undeclared keys, so a comparer whose answers change can still change those,
