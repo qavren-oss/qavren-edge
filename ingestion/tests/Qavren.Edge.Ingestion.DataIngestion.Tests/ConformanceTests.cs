@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DataIngestion;
+using Qavren.Edge.Hosting;
 using Qavren.Edge.Sqlite;
 using Xunit;
 
@@ -519,6 +520,98 @@ public sealed class ConformanceTests
         }
     }
 
+    [Theory]
+    [InlineData(IngestionMetadataKind.Access, IngestionMetadataKind.Display, "chunks")]
+    [InlineData(IngestionMetadataKind.Access, IngestionMetadataKind.Display, "CHUNKS")]
+    [InlineData(IngestionMetadataKind.Display, IngestionMetadataKind.Access, "chunks")]
+    public async Task A_kind_other_than_the_registered_one_is_refused_before_reading_chunks(
+        IngestionMetadataKind registered, IngestionMetadataKind declared, string name)
+    {
+        IngestionMetadataField[] fields = [new("tenant", registered)];
+        using var host = await StartMetadataHostAsync(fields);
+        using var seeded = OpenMetadataCollection(host, fields);
+        using var seed = new EdgeVectorStoreMediWriter(seeded, host.Generator, "medi") { MetadataFields = fields };
+        await seed.WriteAsync(new[] { TenantChunk("doc", "red") }.ToAsyncEnumerable(), Token);
+
+        IngestionMetadataField[] other = [new("tenant", declared)];
+        using var collection = OpenMetadataCollection(host, other, name);
+        var error = await RefusedKindAsync(host, collection, other);
+
+        Assert.Contains("'tenant'", error, StringComparison.Ordinal);
+        Assert.Contains(registered.ToString(), error, StringComparison.Ordinal);
+        Assert.Contains(declared.ToString(), error, StringComparison.Ordinal);
+        Assert.Equal("red", await ReadTenantAsync(host.Database));
+    }
+
+    [Fact]
+    public async Task A_document_cannot_supply_its_own_access_value_through_a_display_declaration()
+    {
+        using var host = await StartMetadataHostAsync([new("tenant", IngestionMetadataKind.Access)]);
+        IngestionMetadataField[] display = [new("tenant")];
+        using var collection = OpenMetadataCollection(host, display);
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = display };
+
+        // The host supplies nothing; the document says it belongs to "red".
+        var document = EdgeDocumentConverter.ToMedi(new ExtractedDocument(
+            "doc", "plain", 1, IngestionMediaTypes.PlainText, "text", [],
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["tenant"] = "red" }));
+        var chunk = new IngestionChunk<string>("text", document, null);
+
+        await Assert.ThrowsAsync<EdgeConfigurationException>(() =>
+            writer.WriteAsync(new[] { chunk }.ToAsyncEnumerable(), Token));
+        Assert.Empty(await ReadRowsAsync(host.Database, "doc"));
+    }
+
+    [Theory]
+    [InlineData(IngestionMetadataKind.Access, false)]
+    [InlineData(IngestionMetadataKind.Access, true)]
+    [InlineData(IngestionMetadataKind.Display, false)]
+    [InlineData(IngestionMetadataKind.Display, true)]
+    public async Task A_collection_no_registration_recorded_kinds_for_is_refused(
+        IngestionMetadataKind kind, bool anotherCollectionHasThem)
+    {
+        IngestionMetadataField[] fields = [new("tenant", kind)];
+        using var host = await StartMetadataHostAsync(anotherCollectionHasThem ? fields : []);
+        using var collection = OpenMetadataCollection(host, fields, "notes");
+        await collection.EnsureCollectionExistsAsync(Token);
+
+        var error = await RefusedKindAsync(host, collection, fields);
+
+        Assert.Contains("'tenant'", error, StringComparison.Ordinal);
+        Assert.Contains("no record", error, StringComparison.Ordinal);
+        Assert.Contains("AddIngestion", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Two_collections_with_their_own_prefixes_are_each_checked_against_their_own_kind()
+    {
+        IngestionMetadataField[] access = [new("tenant", IngestionMetadataKind.Access)];
+        IngestionMetadataField[] display = [new("tenant")];
+        using var host = await StartMetadataHostAsync(access, configureEdge: edge => edge.AddIngestion(4, o =>
+        {
+            o.CollectionName = "notes";
+            o.StateTablePrefix = "notes_state";
+            o.Model = o.Model with { EmbeddingRevision = "recording-v1" };
+            o.MetadataFields.Add(display[0]);
+            o.MetadataMigrationVersion = 6;
+        }));
+        using var chunks = OpenMetadataCollection(host, access);
+        using var notes = OpenMetadataCollection(host, display, "notes");
+
+        using (var writer = new EdgeVectorStoreMediWriter(chunks, host.Generator, "medi") { MetadataFields = access })
+        {
+            await writer.WriteAsync(new[] { TenantChunk("doc", "red") }.ToAsyncEnumerable(), Token);
+        }
+
+        using (var writer = new EdgeVectorStoreMediWriter(notes, host.Generator, "medi") { MetadataFields = display })
+        {
+            await writer.WriteAsync(new[] { TenantChunk("doc", null) }.ToAsyncEnumerable(), Token);
+        }
+
+        await RefusedKindAsync(host, chunks, display);
+        await RefusedKindAsync(host, notes, access);
+    }
+
     [Fact]
     public async Task Writer_freezes_the_callers_metadata_declarations()
     {
@@ -606,7 +699,7 @@ public sealed class ConformanceTests
         Assert.Contains("tenant", error.Message, StringComparison.Ordinal);
         Assert.Contains("BINARY", error.Message, StringComparison.Ordinal);
         Assert.Contains("not known to compare as BINARY", error.Message, StringComparison.Ordinal);
-        Assert.Contains("Display", error.Message, StringComparison.Ordinal);
+        Assert.Contains("new name", error.Message, StringComparison.Ordinal);
         Assert.Contains("drop", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.False(read);
         Assert.Equal(0, host.Generator.CallCount);
@@ -929,7 +1022,9 @@ public sealed class ConformanceTests
     }
 
     private static Task<MediTestHost> StartMetadataHostAsync(
-        IReadOnlyList<IngestionMetadataField> fields, Action<SqliteOptions>? configureSqlite = null) =>
+        IReadOnlyList<IngestionMetadataField> fields,
+        Action<SqliteOptions>? configureSqlite = null,
+        Action<EdgeBuilder>? configureEdge = null) =>
         MediTestHost.StartAsync(o =>
         {
             foreach (var field in fields)
@@ -938,12 +1033,37 @@ public sealed class ConformanceTests
             }
 
             o.MetadataMigrationVersion = 3;
-        }, configureSqlite);
+        }, configureSqlite, configureEdge);
 
     private static Microsoft.Extensions.VectorData.VectorStoreCollection<object, Dictionary<string, object?>>
-        OpenMetadataCollection(MediTestHost host, IReadOnlyList<IngestionMetadataField> fields) =>
-        host.Store.GetDynamicCollection("chunks", IngestionSchema.BuildDefinition(
+        OpenMetadataCollection(
+            MediTestHost host, IReadOnlyList<IngestionMetadataField> fields, string name = "chunks") =>
+        host.Store.GetDynamicCollection(name, IngestionSchema.BuildDefinition(
             384, Microsoft.Extensions.VectorData.DistanceFunction.CosineDistance, fullTextIndexed: true, fields));
+
+    /// <summary>The message of a write refused with 6011 before it read a chunk.</summary>
+    private static async Task<string> RefusedKindAsync(
+        MediTestHost host,
+        Microsoft.Extensions.VectorData.VectorStoreCollection<object, Dictionary<string, object?>> collection,
+        IReadOnlyList<IngestionMetadataField> fields)
+    {
+        using var writer = new EdgeVectorStoreMediWriter(collection, host.Generator, "medi") { MetadataFields = fields };
+        var calls = host.Generator.CallCount;
+        var read = false;
+        var error = await Assert.ThrowsAsync<EdgeConfigurationException>(() => writer.WriteAsync(Chunks(), Token))
+            .ConfigureAwait(false);
+        Assert.Equal(EdgeErrorCode.IngestionCollectionSchemaMismatch, error.Code);
+        Assert.False(read);
+        Assert.Equal(calls, host.Generator.CallCount);
+        return error.Message;
+
+        async IAsyncEnumerable<IngestionChunk<string>> Chunks()
+        {
+            read = true;
+            yield return TenantChunk("doc", "green");
+            await Task.Yield();
+        }
+    }
 
     private static IngestionChunk<string> TenantChunk(string documentId, string? tenant)
     {

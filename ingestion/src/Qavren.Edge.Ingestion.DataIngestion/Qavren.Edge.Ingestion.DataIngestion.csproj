@@ -33,6 +33,7 @@
     <!-- The same reason, for selected metadata: one definition of precedence and of what is rejected. -->
     <Compile Include="..\Qavren.Edge.Ingestion\Internal\SelectedMetadata.cs" Link="Internal\Shared\SelectedMetadata.cs" />
     <Compile Include="..\Qavren.Edge.Ingestion\Internal\ColumnCollation.cs" Link="Internal\Shared\ColumnCollation.cs" />
+    <Compile Include="..\Qavren.Edge.Ingestion\Internal\MetadataKindRecord.cs" Link="Internal\Shared\MetadataKindRecord.cs" />
   </ItemGroup>
 
   <!-- Proven 2026-09-23: `dotnet pack -p:MinVerVersionOverride=1.0.0` fails NU5104 (warning as
