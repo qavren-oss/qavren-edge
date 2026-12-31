@@ -175,7 +175,8 @@ internal sealed class IngestionMetadataMigration(
                 $"Collection '{dataTable}' had metadata fields and has no record of their kinds, and none is declared. " +
                 $"Columns that can be one: {string.Join(", ", unrecorded)}.",
                 "declare the ones that were fields, each with the kind it had, and raise " +
-                "IngestionOptions.MetadataMigrationVersion, or drop their indexes and columns.");
+                "IngestionOptions.MetadataMigrationVersion, or drop their indexes and columns. If none of these was a field, " +
+                $"set {HashColumn} to NULL in the collection's rows of '{state.DocumentTable}'.");
         }
 
         // SQLite's affinity rules, in their order: INT makes an integer column, then CHAR, CLOB

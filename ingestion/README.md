@@ -301,8 +301,10 @@ var item = new DocumentSourceItem("warranty.md", IngestionMediaTypes.Markdown, o
   So is a run that declares no field, when an earlier run wrote the collection's
   rows under declared fields and their columns are still there. Declare every field
   the database had, each with the kind it had, and raise
-  `MetadataMigrationVersion`, or drop the fields' indexes and columns. A run does
-  not notice a field you leave out while you declare others.
+  `MetadataMigrationVersion`, or drop the fields' indexes and columns. If the
+  message then still names columns, and they are your own and never were fields, set
+  `metadata_hash` to `NULL` in the collection's rows of `<prefix>_document`. A run
+  does not notice a field you leave out while you declare others.
 - That migration records the kinds as you declare them. It trusts that the stored
   values were written under those kinds and cannot check it. If an earlier build or
   a writer declared a field `Display` that is `Access` now, declare it under a new

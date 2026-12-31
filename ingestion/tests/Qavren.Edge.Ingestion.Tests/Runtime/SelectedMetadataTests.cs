@@ -956,6 +956,10 @@ public sealed class SelectedMetadataTests
             Assert.Contains("'tenant'", error, StringComparison.Ordinal);
             Assert.Contains(recorded.ToString(), error, StringComparison.Ordinal);
             Assert.Contains(declared.ToString(), error, StringComparison.Ordinal);
+            Assert.Contains($"For {declared}, declare a field under a new name", error, StringComparison.Ordinal);
+            Assert.Equal(
+                declared == IngestionMetadataKind.Access,
+                error.Contains("do not filter for access on it", StringComparison.Ordinal));
             Assert.Equal(["red"], await ColumnAsync(after, """SELECT "tenant" FROM "chunks" """).ConfigureAwait(true));
         });
     }
@@ -1099,6 +1103,45 @@ public sealed class SelectedMetadataTests
                 host.Pipeline.RunAsync(
                     IngestionSource.Items([Item("a.txt", "alpha", tenant)], "memory"), collection, cancellationToken: Token);
         });
+    }
+
+    [Fact]
+    public async Task A_host_whose_own_column_outlives_the_dropped_fields_can_clear_the_fingerprints()
+    {
+        await OverOneDatabaseAsync(async root =>
+        {
+            using (var before = await IngestionTestHost.StartAsync(Declare, root: root).ConfigureAwait(true))
+            {
+                await RunAsync(before, Item("a.txt", "alpha", "red")).ConfigureAwait(true);
+                await ExecuteAsync(
+                    before,
+                    $"""
+                     DROP TABLE "{KindTable}";
+                     DROP INDEX "chunks_tenant_index";
+                     ALTER TABLE "chunks" DROP COLUMN "tenant";
+                     ALTER TABLE "chunks" DROP COLUMN "title";
+                     ALTER TABLE "chunks" ADD COLUMN "remark" TEXT;
+                     """).ConfigureAwait(true);
+            }
+
+            using var after = await IngestionTestHost.StartAsync(root: root).ConfigureAwait(true);
+            var error = await RefusedAsync(after).ConfigureAwait(true);
+            Assert.Contains("'remark'", error, StringComparison.Ordinal);
+            Assert.Contains("set metadata_hash to NULL in the collection's rows of 'qedge_ingest_document'", error, StringComparison.Ordinal);
+
+            await ExecuteAsync(
+                after, """UPDATE "qedge_ingest_document" SET "metadata_hash" = NULL WHERE "collection" = 'chunks'""").ConfigureAwait(true);
+            Assert.Equal(1, (await RunAsync(after, Item("a.txt", "alpha", null)).ConfigureAwait(true)).DocumentsSkipped);
+        });
+    }
+
+    [Fact]
+    public async Task A_hosts_own_table_under_the_records_name_does_not_stop_a_run_without_fields()
+    {
+        using var host = await IngestionTestHost.StartAsync();
+        await ExecuteAsync(host, $"""CREATE TABLE "{KindTable}" ("id" INTEGER PRIMARY KEY, "kind" TEXT)""");
+
+        Assert.Equal(1, (await RunAsync(host, Item("a.txt", "alpha", null))).DocumentsIndexed);
     }
 
     [Fact]

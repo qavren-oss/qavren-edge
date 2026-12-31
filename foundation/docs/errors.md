@@ -664,7 +664,9 @@ type, collation or recorded kind cannot change in place and an index name
 cannot be shared: declare the field under a new name. An `Access` column left
 behind has to stay declared or be dropped, with its index. Columns with no
 recorded kind have to be declared with the kinds they had, under a raised
-`MetadataMigrationVersion`, or be dropped, with their indexes.
+`MetadataMigrationVersion`, or be dropped, with their indexes. If the columns the
+message names are your own and never were fields, set `metadata_hash` to `NULL` in
+the collection's rows of `<prefix>_document`.
 For the MEDI writer, declare undeclared columns in both the writer's and
 collection's lists, or drop them.
 

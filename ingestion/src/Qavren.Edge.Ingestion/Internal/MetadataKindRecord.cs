@@ -33,10 +33,11 @@ internal static class MetadataKindRecord
         var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using (connection.ConfigureAwait(false))
         {
+            // By its columns: a host may have a table of its own under this name.
             if (await connection.ScalarAsync<long>(
-                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = $n COLLATE NOCASE",
+                "SELECT COUNT(*) FROM pragma_table_info($n) WHERE name IN ('collection', 'field', 'kind')",
                 [new SqliteParameter("$n", Table)],
-                cancellationToken).ConfigureAwait(false) != 0)
+                cancellationToken).ConfigureAwait(false) == 3)
             {
                 rows = await connection.QueryAsync(
                     $"""
@@ -65,7 +66,8 @@ internal static class MetadataKindRecord
             {
                 throw Mismatch(
                     $"Metadata field '{field.Name}' is declared {field.Kind}; collection '{dataTable}' records it as {kind}.",
-                    $"declare it {kind}. A recorded kind does not change: for the other kind, declare a field under a new name.");
+                    $"a recorded kind does not change. For {field.Kind}, declare a field under a new name. Declare this one " +
+                    $"{kind} again{(field.Kind == IngestionMetadataKind.Access ? ", and do not filter for access on it" : "")}.");
             }
         }
 
