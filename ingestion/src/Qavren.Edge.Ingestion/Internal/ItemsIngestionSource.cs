@@ -1,7 +1,4 @@
-using System.Collections;
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
-using System.Runtime.ExceptionServices;
 
 namespace Qavren.Edge.Ingestion.Internal;
 
@@ -49,70 +46,7 @@ internal sealed class ItemsIngestionSource : IngestionSource
     /// <param name="item">The item as it was yielded.</param>
     /// <param name="fields">The declared field names, where they are known.</param>
     internal static DocumentSourceItem Detach(DocumentSourceItem item, IEnumerable<string>? fields = null) =>
-        item?.Metadata is { } values ? item with { Metadata = Copy(values, fields) } : item!;
-
-    private static IReadOnlyDictionary<string, string> Copy(
-        IReadOnlyDictionary<string, string> values, IEnumerable<string>? fields)
-    {
-        if (values is UnreadableMetadata)
-        {
-            return values;
-        }
-
-        var copy = new Dictionary<string, string>(StringComparer.Ordinal);
-        Exception? unlisted = null;
-        try
-        {
-            if (values is Dictionary<string, string> dictionary)
-            {
-                return new Dictionary<string, string>(dictionary, dictionary.Comparer);
-            }
-
-            try
-            {
-                foreach (var (key, value) in values)
-                {
-                    copy[key] = value;
-                }
-            }
-            catch (Exception ex) when (fields is not null)
-            {
-                // Metadata that answers for a key and cannot list any still has the declared fields.
-                copy.Clear();
-                unlisted = ex;
-            }
-
-            // The host's own answers, because its key comparison cannot be copied. A field name is
-            // lower-case, so where the names are not known a key's lower-case form is the only one
-            // that can be asked for.
-            foreach (var name in fields ?? [.. copy.Keys.Select(key => key.ToLowerInvariant())])
-            {
-                if (values.TryGetValue(name, out var value))
-                {
-                    copy[name] = value;
-                }
-                else
-                {
-                    copy.Remove(name);
-                }
-            }
-
-            return unlisted is null ? copy : new UnreadableMetadata(
-                new InvalidOperationException(
-                    "DocumentSourceItem.Metadata did not list its keys, so only the declared fields were copied when " +
-                    "its item arrived.",
-                    unlisted),
-                fields!.ToDictionary(name => name, copy.GetValueOrDefault, StringComparer.Ordinal));
-        }
-        catch (Exception ex)
-        {
-            // Declared fields mean a run is reading the item, and the host's own fault says it all.
-            return new UnreadableMetadata(fields is not null ? ex : new InvalidOperationException(
-                "DocumentSourceItem.Metadata could not be copied when its item was buffered. A dictionary that computes " +
-                "its values must list its keys, or be yielded by the streaming overload of IngestionSource.Items.",
-                ex));
-        }
-    }
+        item?.Metadata is { } values ? item with { Metadata = MetadataSnapshot.Take(values, fields) } : item!;
 
     public override async IAsyncEnumerable<DocumentSourceItem> EnumerateAsync(
         [EnumeratorCancellation] CancellationToken ct = default)
@@ -133,39 +67,6 @@ internal sealed class ItemsIngestionSource : IngestionSource
         await foreach (var item in _enumerate!(ct).WithCancellation(ct).ConfigureAwait(false))
         {
             yield return item;
-        }
-    }
-
-    /// <summary>
-    /// Metadata that could not be copied. It throws when it is read, so an item nobody reads it for
-    /// costs nothing, and a missing value is never mistaken for one the host did not supply.
-    /// </summary>
-    /// <param name="cause">What a read throws.</param>
-    /// <param name="answered">The names the host did answer for, with null for a value it does not have.</param>
-    private sealed class UnreadableMetadata(Exception cause, Dictionary<string, string?>? answered = null)
-        : IReadOnlyDictionary<string, string>
-    {
-        public int Count => throw Fault();
-
-        public IEnumerable<string> Keys => throw Fault();
-
-        public IEnumerable<string> Values => throw Fault();
-
-        public string this[string key] => TryGetValue(key, out var value) ? value : throw new KeyNotFoundException();
-
-        public bool ContainsKey(string key) => TryGetValue(key, out _);
-
-        public bool TryGetValue(string key, [MaybeNullWhen(false)] out string value) =>
-            answered is not null && answered.TryGetValue(key, out value) ? value is not null : throw Fault();
-
-        public IEnumerator<KeyValuePair<string, string>> GetEnumerator() => throw Fault();
-
-        IEnumerator IEnumerable.GetEnumerator() => throw Fault();
-
-        private Exception Fault()
-        {
-            ExceptionDispatchInfo.Throw(cause);
-            return cause;
         }
     }
 }

@@ -310,10 +310,15 @@ With declared fields, a run copies an item's `Metadata` as the source yields it,
 so changing or reusing the dictionary afterwards is safe. The filter and the
 extractor see the values as they were when the item arrived. Changing the
 dictionary from another thread while it is being copied is not safe: the source
-must not yield an item until its values are final. The copy of a dictionary that
-is not a `Dictionary<string, string>` holds the declared fields, and other keys
-exactly as it lists them. If it cannot list them, reading an undeclared key
-throws.
+must not yield an item until its values are final.
+
+The copy is read-only. A `Dictionary<string, string>` keeps its key comparison
+for undeclared keys, so a comparer whose answers change can still change those,
+never a declared field. Any other dictionary answers for the declared fields, and
+for other keys exactly as it lists them. A key whose value threw when it was read
+throws again and leaves the other keys readable. Listing the metadata then throws
+too, because the list would not be complete. If the dictionary cannot list its
+keys, so does reading an undeclared key.
 
 `IngestionSource.Items(IEnumerable<DocumentSourceItem>, string)` copies each
 item's `Metadata` when it is called, before the declared fields are known.
