@@ -28,7 +28,7 @@ internal sealed class ItemsIngestionSource : IngestionSource
     public static ItemsIngestionSource Over(IEnumerable<DocumentSourceItem> items, string sourceId)
     {
         var id = ValidateId(sourceId);
-        return new ItemsIngestionSource(id, items.ToArray(), enumerate: null);
+        return new ItemsIngestionSource(id, items.Select(i => Detach(i)).ToArray(), enumerate: null);
     }
 
     public static ItemsIngestionSource Over(
@@ -37,6 +37,16 @@ internal sealed class ItemsIngestionSource : IngestionSource
         var id = ValidateId(sourceId);
         return new ItemsIngestionSource(id, items: null, enumerate);
     }
+
+    /// <summary>
+    /// The item with its own copy of the host's values, so that everything that looks at it sees the
+    /// ones it was yielded with. A source that fills one dictionary per document would otherwise
+    /// leave a held item with a later document's values, access values included.
+    /// </summary>
+    /// <param name="item">The item as it was yielded.</param>
+    /// <param name="fields">The declared field names, where they are known.</param>
+    internal static DocumentSourceItem Detach(DocumentSourceItem item, IEnumerable<string>? fields = null) =>
+        item?.Metadata is { } values ? item with { Metadata = MetadataSnapshot.Take(values, fields) } : item!;
 
     public override async IAsyncEnumerable<DocumentSourceItem> EnumerateAsync(
         [EnumeratorCancellation] CancellationToken ct = default)

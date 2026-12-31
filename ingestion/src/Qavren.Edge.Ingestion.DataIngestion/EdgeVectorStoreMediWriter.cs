@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DataIngestion;
+using Microsoft.Extensions.VectorData.ProviderServices;
 using Qavren.Edge.Ingestion.Internal;
 using Qavren.Edge.Sqlite;
 using Qavren.Edge.VectorData;
@@ -34,8 +35,8 @@ namespace Qavren.Edge.Ingestion.DataIngestion;
 /// and the chunk's <c>Content</c> otherwise — MEDI's own writer embeds <c>Content</c> too.
 /// </para>
 /// <para>
-/// Additions land before deletions, per document, so a failure mid-write leaves the old chunks in
-/// place rather than none. Nothing here opens a transaction around a collection call (spec 9.5's
+/// Additions land before stale-key deletions, per document, except that chunks with changed access
+/// values are deleted first. Nothing here opens a transaction around a collection call (spec 9.5's
 /// invariant): the stored-key read is one connection, each upsert is SP2's own transaction, and the
 /// stale-key delete is SP2's <c>DeleteAsync</c>.
 /// </para>
@@ -104,15 +105,22 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
     /// <see cref="EdgeDocumentConverter.DocumentMetadataPrefix"/> root fact; an access field never
     /// does, and a chunk without a valid one fails the write after the document's stored chunks are
     /// deleted. An access value belongs to the document: every chunk of one document must carry
-    /// the same one, and the chunks an earlier write stored take it before anything is embedded.
+    /// the same one. Earlier chunks with different access values are deleted before embedding.
     /// </summary>
-    public IReadOnlyList<IngestionMetadataField> MetadataFields { get; init; } = [];
+    public IReadOnlyList<IngestionMetadataField> MetadataFields
+    {
+        get;
+        init => field = Array.AsReadOnly((value ?? throw new EdgeConfigurationException(
+            EdgeErrorCode.IngestionOptionsInvalid, "MetadataFields cannot be null.")).ToArray());
+    } = [];
 
     /// <inheritdoc />
     public override async Task WriteAsync(
         IAsyncEnumerable<IngestionChunk<string>> chunks, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(chunks);
+
+        await ValidateMetadataAsync(cancellationToken).ConfigureAwait(false);
 
         if (_collection is EdgeDynamicVectorStoreCollection managed)
         {
@@ -121,6 +129,7 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
 
         var documents = new Dictionary<string, DocumentState>(StringComparer.Ordinal);
         var createdUtc = _time.GetUtcNow();
+        var hasAccess = MetadataFields.Any(field => field.Kind == IngestionMetadataKind.Access);
 
         await foreach (var chunk in chunks.WithCancellation(cancellationToken).ConfigureAwait(false))
         {
@@ -128,64 +137,27 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
             DocumentIdEncoding.ThrowIfInvalid(documentId);
             if (!documents.TryGetValue(documentId, out var state))
             {
-                state = new DocumentState(
-                    documentId,
-                    await ReadStoredKeysAsync(documentId, cancellationToken).ConfigureAwait(false));
+                HashSet<string> keys;
+                try
+                {
+                    keys = await ReadStoredKeysAsync(
+                        documentId, hasAccess ? CancellationToken.None : cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (hasAccess)
+                {
+                    throw AccessEnforcementFailed(documentId, ex);
+                }
+
+                state = new DocumentState(documentId, keys);
                 documents.Add(documentId, state);
             }
 
-            state.Pending.Add(chunk);
-            if (state.Pending.Count >= _batchSize)
+            Dictionary<string, object?>? selected = null;
+            if (MetadataFields.Count != 0)
             {
-                await FlushAsync(state, createdUtc, cancellationToken).ConfigureAwait(false);
-            }
-        }
-
-        foreach (var state in documents.Values)
-        {
-            await FlushAsync(state, createdUtc, cancellationToken).ConfigureAwait(false);
-
-            var stale = state.StoredKeys.Where(k => !state.WrittenKeys.Contains(k)).Cast<object>().ToList();
-            if (stale.Count != 0)
-            {
-                await _collection.DeleteAsync(stale, cancellationToken).ConfigureAwait(false);
-            }
-        }
-    }
-
-    /// <inheritdoc />
-    protected override void Dispose(bool disposing)
-    {
-        // The collection and the generator are the caller's; this writer owns nothing disposable.
-        base.Dispose(disposing);
-    }
-
-    private async Task FlushAsync(DocumentState state, DateTimeOffset createdUtc, CancellationToken cancellationToken)
-    {
-        if (state.Pending.Count == 0)
-        {
-            return;
-        }
-
-        var window = state.Pending.ToList();
-        state.Pending.Clear();
-
-        var embedTexts = new string[window.Count];
-        for (var i = 0; i < window.Count; i++)
-        {
-            embedTexts[i] = EmbedTextOf(window[i]);
-        }
-
-        // Before the embed: a rejected chunk costs no inference, and its document leaves the index.
-        var metadata = new Dictionary<string, object?>?[window.Count];
-        if (MetadataFields.Count != 0)
-        {
-            try
-            {
-                for (var i = 0; i < window.Count; i++)
+                try
                 {
-                    var chunk = window[i];
-                    var selected = SelectedMetadata.Select(
+                    selected = SelectedMetadata.Select(
                         MetadataFields,
                         key => chunk.HasMetadata && chunk.Metadata.TryGetValue(key, out var value)
                             ? Convert.ToString(value, CultureInfo.InvariantCulture)
@@ -193,14 +165,10 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                         key => RootFact(chunk.Document, EdgeDocumentConverter.DocumentMetadataPrefix + key),
                         _sourceId,
                         state.DocumentId);
-                    metadata[i] = selected;
 
-                    // An access value is the document's, as it is on IIngestionPipeline: the first
-                    // chunk sets it and a chunk that disagrees is refused like a missing one.
-                    state.Access ??= selected;
                     foreach (var field in MetadataFields)
                     {
-                        if (field.Kind == IngestionMetadataKind.Access
+                        if (field.Kind == IngestionMetadataKind.Access && state.Access is not null
                             && !Equals(selected[field.Name], state.Access[field.Name]))
                         {
                             throw new EdgeIngestionException(
@@ -218,26 +186,193 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                         }
                     }
                 }
-            }
-            catch (EdgeIngestionException)
-            {
-                var indexed = state.StoredKeys.Union(state.WrittenKeys).Cast<object>().ToList();
-                if (indexed.Count != 0)
+                catch (Exception ex) when (hasAccess)
                 {
-                    await _collection.DeleteAsync(indexed, cancellationToken).ConfigureAwait(false);
+                    var invalid = ex as EdgeIngestionException;
+                    if (invalid?.Code != EdgeErrorCode.IngestionMetadataInvalid)
+                    {
+                        invalid = new EdgeIngestionException(
+                            EdgeErrorCode.IngestionMetadataInvalid,
+                            $"Selected metadata could not be read for source '{_sourceId}', document '{state.DocumentId}'.",
+                            ex)
+                        {
+                            SourceId = _sourceId,
+                            DocumentId = state.DocumentId,
+                        };
+                    }
+
+                    try
+                    {
+                        await DeleteDocumentAsync(state.DocumentId).ConfigureAwait(false);
+                    }
+                    catch (Exception enforcementFailure)
+                    {
+                        throw AccessEnforcementFailed(state.DocumentId, enforcementFailure, invalid);
+                    }
+
+                    throw invalid;
                 }
 
-                throw;
+                if (state.Access is null)
+                {
+                    state.Access = selected;
+                    if (state.StoredKeys.Count != 0)
+                    {
+                        try
+                        {
+                            var deleted = await DeleteChangedAccessAsync(state.DocumentId, selected).ConfigureAwait(false);
+                            state.StoredKeys.ExceptWith(deleted);
+                        }
+                        catch (Exception ex)
+                        {
+                            throw AccessEnforcementFailed(state.DocumentId, ex);
+                        }
+                    }
+                }
             }
 
-            // Before the first embed: the chunks an earlier write stored take the new restriction
-            // even if the generator fails and they are all that is left of the document.
-            if (!state.AccessApplied && state.StoredKeys.Count != 0)
+            state.Pending.Add((chunk, selected));
+            if (state.Pending.Count >= _batchSize)
             {
-                await ApplyAccessAsync(state.DocumentId, state.Access!, cancellationToken).ConfigureAwait(false);
+                await FlushAsync(state, createdUtc, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
+        foreach (var state in documents.Values)
+        {
+            await FlushAsync(state, createdUtc, cancellationToken).ConfigureAwait(false);
+
+            var stale = state.StoredKeys.Where(k => !state.WrittenKeys.Contains(k)).Cast<object>();
+            foreach (var window in stale.Chunk(Math.Min(_batchSize, 512)))
+            {
+                await _collection.DeleteAsync(window, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void Dispose(bool disposing)
+    {
+        // The collection and the generator are the caller's; this writer owns nothing disposable.
+        base.Dispose(disposing);
+    }
+
+    private async Task ValidateMetadataAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (MetadataFields.Any(field => field is not null && field.Type is null))
+            {
+                throw new ArgumentException("A metadata field has no type.");
             }
 
-            state.AccessApplied = true;
+            _ = IngestionSchema.BuildDefinition(
+                1, MEVD.DistanceFunction.CosineDistance, fullTextIndexed: false, MetadataFields);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new EdgeConfigurationException(EdgeErrorCode.IngestionOptionsInvalid, ex.Message, ex);
+        }
+
+#pragma warning disable MEVD9001 // CollectionModel is the provider's experimental model service.
+        if (MetadataFields.Count != 0)
+        {
+            var model = _collection.GetService(typeof(CollectionModel)) as CollectionModel;
+            foreach (var field in MetadataFields)
+            {
+                if (model is null || !model.DataProperties.Any(property =>
+                    string.Equals(property.ModelName, field.Name, StringComparison.Ordinal)
+                    && string.Equals(property.StorageName, field.Name, StringComparison.Ordinal)
+                    && property.Type == field.Type))
+                {
+                    throw new EdgeConfigurationException(
+                        EdgeErrorCode.IngestionCollectionSchemaMismatch,
+                        $"Collection '{_dataTable}' does not expose a matching data property for metadata field '{field.Name}'. " +
+                        "Open the collection with a definition including the metadata fields using the four-argument " +
+                        "IngestionSchema.BuildDefinition.");
+                }
+            }
+        }
+#pragma warning restore MEVD9001
+
+        var reserved = IngestionSchema.BuildDefinition(
+            1, MEVD.DistanceFunction.CosineDistance, fullTextIndexed: false)
+            .Properties.Select(property => property.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        reserved.Add("_rowid");
+        var connection = await _database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using (connection.ConfigureAwait(false))
+        {
+            var columns = await connection.QueryAsync(
+                "SELECT name, type FROM pragma_table_info($t)",
+                reader => (Name: reader.GetString(0), Type: reader.GetString(1)),
+                [new SqliteParameter("$t", _dataTable)],
+                cancellationToken).ConfigureAwait(false);
+            var metadata = columns.Where(column => !reserved.Contains(column.Name)
+                    && (MatchesAffinity(column.Type, typeof(string)) || MatchesAffinity(column.Type, typeof(long))))
+                .ToDictionary(column => column.Name, column => column.Type, StringComparer.OrdinalIgnoreCase);
+            var undeclared = metadata
+                .Where(column => !MetadataFields.Any(field =>
+                    string.Equals(field.Name, column.Key, StringComparison.OrdinalIgnoreCase)))
+                .Select(column => $"{column.Key} ({column.Value})")
+                .ToArray();
+            if (undeclared.Length != 0)
+            {
+                throw new EdgeConfigurationException(
+                    EdgeErrorCode.IngestionCollectionSchemaMismatch,
+                    $"Writer metadata declarations do not match collection '{_dataTable}': " +
+                    $"undeclared columns: {string.Join(", ", undeclared)}.");
+            }
+
+            foreach (var field in MetadataFields)
+            {
+                if (!metadata.TryGetValue(field.Name, out var type) || !MatchesAffinity(type, field.Type))
+                {
+                    throw new EdgeConfigurationException(
+                        EdgeErrorCode.IngestionCollectionSchemaMismatch,
+                        $"Metadata field '{field.Name}' has no matching column type in collection '{_dataTable}'.");
+                }
+
+                if (field.Kind == IngestionMetadataKind.Access && field.Type == typeof(string)
+                    && !ColumnCollation.IsBinary(connection, _dataTable, field.Name))
+                {
+                    throw new EdgeConfigurationException(
+                        EdgeErrorCode.IngestionCollectionSchemaMismatch,
+                        $"Access field '{field.Name}' in collection '{_dataTable}' is not known to compare as BINARY; " +
+                        "a filter for one value could match others. " +
+                        "Remediation: drop the old column, or declare it as Display in both lists and stop filtering on it; " +
+                        "use a new BINARY column for access.");
+                }
+            }
+        }
+
+        static bool MatchesAffinity(string type, Type expected)
+        {
+            if (type.Contains("INT", StringComparison.OrdinalIgnoreCase))
+            {
+                return expected == typeof(long);
+            }
+
+            return expected == typeof(string)
+                && (type.Contains("CHAR", StringComparison.OrdinalIgnoreCase)
+                    || type.Contains("CLOB", StringComparison.OrdinalIgnoreCase)
+                    || type.Contains("TEXT", StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    private async Task FlushAsync(DocumentState state, DateTimeOffset createdUtc, CancellationToken cancellationToken)
+    {
+        if (state.Pending.Count == 0)
+        {
+            return;
+        }
+
+        var window = state.Pending.ToList();
+        state.Pending.Clear();
+
+        var embedTexts = new string[window.Count];
+        for (var i = 0; i < window.Count; i++)
+        {
+            embedTexts[i] = EmbedTextOf(window[i].Chunk);
         }
 
         var embeddings = await _generator.GenerateAsync(embedTexts, options: null, cancellationToken)
@@ -255,7 +390,7 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
         var records = new List<Dictionary<string, object?>>(window.Count);
         for (var i = 0; i < window.Count; i++)
         {
-            var chunk = window[i];
+            var chunk = window[i].Chunk;
             var contentHash = ContentHash.OfText(embedTexts[i]);
             state.DuplicateOrdinals.TryGetValue(contentHash, out var duplicateOrdinal);
             state.DuplicateOrdinals[contentHash] = duplicateOrdinal + 1;
@@ -286,7 +421,7 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                 RootFact(chunk.Document, EdgeDocumentConverter.MediaTypeKey) ?? EdgeDocumentConverter.DefaultMediaType,
                 contentHash,
                 createdUtc);
-            if (metadata[i] is { } selected)
+            if (window[i].Metadata is { } selected)
             {
                 ingested = ingested with { Metadata = selected };
             }
@@ -317,26 +452,59 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
         }
     }
 
+    private EdgeIngestionException AccessEnforcementFailed(
+        string documentId, Exception failure, EdgeIngestionException? invalid = null) =>
+        new(
+            EdgeErrorCode.IngestionCheckpointWriteFailed,
+            $"Access could not be enforced for source '{_sourceId}', document '{documentId}'; " +
+            "stored chunks may still carry the old value.",
+            invalid is null ? failure : new AggregateException(failure, invalid))
+        {
+            SourceId = _sourceId,
+            DocumentId = documentId,
+            Remediation = "Do not serve searches relying on the new access value until enforcement succeeds.",
+        };
+
+    private Task<int> DeleteDocumentAsync(string documentId) =>
+        _database.ExecuteInTransactionAsync(
+            async (connection, transaction, ct) =>
+            {
+                var command = connection.CreateCommand();
+                await using (command.ConfigureAwait(false))
+                {
+                    command.Transaction = transaction;
+                    command.CommandText =
+                        $"""
+                         DELETE FROM "{_dataTable}"
+                         WHERE "{IngestionColumns.SourceId}" = $s AND "{IngestionColumns.DocumentId}" = $d
+                         """;
+                    command.Parameters.Add(new SqliteParameter("$s", _sourceId));
+                    command.Parameters.Add(new SqliteParameter("$d", documentId));
+                    return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                }
+            },
+            CancellationToken.None);
+
     /// <summary>Plain SQL in its own transaction, around no collection call (spec 9.5).</summary>
-    private Task<int> ApplyAccessAsync(
-        string documentId, Dictionary<string, object?> values, CancellationToken cancellationToken)
+    private Task<HashSet<string>> DeleteChangedAccessAsync(
+        string documentId, Dictionary<string, object?> values)
     {
-        // Field names are validated identifiers; the values are bound, and an access value is never null.
-        var assignments = new List<string>();
+        // Field names are validated identifiers; IS NOT also treats NULL as different.
+        var differences = new List<string>();
         var parameters = new List<SqliteParameter> { new("$s", _sourceId), new("$d", documentId) };
         foreach (var field in MetadataFields)
         {
             if (field.Kind == IngestionMetadataKind.Access)
             {
-                var name = "$m" + assignments.Count.ToString(CultureInfo.InvariantCulture);
-                assignments.Add($"\"{field.Name}\"={name}");
+                var name = "$m" + differences.Count.ToString(CultureInfo.InvariantCulture);
+                differences.Add($"\"{field.Name}\" IS NOT {name}");
                 parameters.Add(new SqliteParameter(name, values[field.Name]));
             }
         }
 
-        if (assignments.Count == 0)
+        if (differences.Count == 0)
         {
-            return Task.FromResult(0);
+            return Task.FromResult(new HashSet<string>(StringComparer.Ordinal));
         }
 
         return _database.ExecuteInTransactionAsync(
@@ -348,14 +516,26 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                     command.Transaction = transaction;
                     command.CommandText =
                         $"""
-                         UPDATE "{_dataTable}" SET {string.Join(",", assignments)}
+                         DELETE FROM "{_dataTable}"
                          WHERE "{IngestionColumns.SourceId}" = $s AND "{IngestionColumns.DocumentId}" = $d
+                           AND ({string.Join(" OR ", differences)})
+                         RETURNING "{IngestionColumns.Key}"
                          """;
                     command.Parameters.AddRange(parameters);
-                    return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                    var deleted = new HashSet<string>(StringComparer.Ordinal);
+                    var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+                    await using (reader.ConfigureAwait(false))
+                    {
+                        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+                        {
+                            deleted.Add(reader.GetString(0));
+                        }
+                    }
+
+                    return deleted;
                 }
             },
-            cancellationToken);
+            CancellationToken.None);
     }
 
     private static string EmbedTextOf(IngestionChunk<string> chunk) =>
@@ -385,15 +565,12 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
 
         public HashSet<string> WrittenKeys { get; } = new(StringComparer.Ordinal);
 
-        public List<IngestionChunk<string>> Pending { get; } = [];
+        public List<(IngestionChunk<string> Chunk, Dictionary<string, object?>? Metadata)> Pending { get; } = [];
 
         public Dictionary<ContentHash, int> DuplicateOrdinals { get; } = [];
 
         /// <summary>The first chunk's selection, which every later chunk's access values must equal.</summary>
         public Dictionary<string, object?>? Access { get; set; }
-
-        /// <summary>True once the stored chunks carry <see cref="Access"/>.</summary>
-        public bool AccessApplied { get; set; }
 
         public int NextOrdinal { get; set; }
     }

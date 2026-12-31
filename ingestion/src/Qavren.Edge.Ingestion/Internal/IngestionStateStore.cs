@@ -62,19 +62,20 @@ internal sealed class IngestionStateStore
 {
     private readonly IEdgeDatabase _database;
     private readonly string _prefix;
-    private readonly string _metadataHash;
 
-    public IngestionStateStore(IEdgeDatabase database, string tablePrefix, bool metadata = false)
+    // The column exists only where a collection of this prefix has declared selected metadata, so
+    // it is looked up by VerifyAsync, which every run calls first. A run that declares no field
+    // still writes it: the zero fingerprint it writes withdraws the one an earlier declaration
+    // left. Every other reader gets a zero fingerprint.
+    private string _metadataHash = "NULL";
+
+    public IngestionStateStore(IEdgeDatabase database, string tablePrefix)
     {
         ArgumentNullException.ThrowIfNull(database);
         ArgumentException.ThrowIfNullOrWhiteSpace(tablePrefix);
 
         _database = database;
         _prefix = tablePrefix;
-
-        // The column exists only where the collection declares selected metadata. Only the runner's
-        // store names it: every other reader gets a zero fingerprint and writes none.
-        _metadataHash = metadata ? "\"" + IngestionMetadataMigration.HashColumn + "\"" : "NULL";
         DocumentTable = tablePrefix + "_document";
         RunTable = tablePrefix + "_run";
         MetaTable = tablePrefix + "_meta";
@@ -120,6 +121,14 @@ internal sealed class IngestionStateStore
                         "Call AddIngestion(version) on the builder so its migration runs, and make sure the host " +
                         "has started before the first RunAsync.",
                 };
+            }
+
+            if (await connection.ScalarAsync<long>(
+                "SELECT COUNT(*) FROM pragma_table_info($t) WHERE name = $c",
+                [new SqliteParameter("$t", DocumentTable), new SqliteParameter("$c", IngestionMetadataMigration.HashColumn)],
+                cancellationToken).ConfigureAwait(false) != 0)
+            {
+                _metadataHash = $"\"{IngestionMetadataMigration.HashColumn}\"";
             }
 
             var storedVersion = await MetaAsync(
@@ -440,31 +449,42 @@ internal sealed class IngestionStateStore
             cancellationToken);
 
     /// <summary>
-    /// Withdraws the selected-metadata fingerprint one document's row was written under, inside a
-    /// transaction the CALLER owns. Both skip gates then decline the document until a pass that
-    /// finishes writes the fingerprint back, so rows a pass changed and then abandoned are never
-    /// vouched for by the row an earlier pass left.
+    /// Marks one document's row <see cref="IngestionDocumentStatus.InProgress"/>, inside a
+    /// transaction the CALLER owns. Every gate then declines the document until a pass that
+    /// finishes writes its own checkpoint, so chunks a pass changed and then abandoned are never
+    /// vouched for by the row an earlier pass left. A document with no row needs no mark.
     /// </summary>
-    public Task<int> ClearMetadataHashAsync(
+    /// <exception cref="InvalidOperationException">There is a row and the update left it as it was.</exception>
+    public async Task MarkInProgressAsync(
         SqliteConnection connection,
         SqliteTransaction transaction,
         string collection,
         string sourceId,
         string documentId,
-        CancellationToken cancellationToken) =>
-        ExecuteAsync(
+        CancellationToken cancellationToken)
+    {
+        const string Where = """WHERE "collection" = $c AND "source_id" = $s AND "document_id" = $d""";
+        var marked = await ExecuteAsync(
             connection,
             transaction,
-            $"""
-             UPDATE "{DocumentTable}" SET "{IngestionMetadataMigration.HashColumn}" = NULL
-             WHERE "collection" = $c AND "source_id" = $s AND "document_id" = $d
-             """,
-            [
-                new SqliteParameter("$c", collection),
-                new SqliteParameter("$s", sourceId),
-                new SqliteParameter("$d", documentId),
-            ],
-            cancellationToken);
+            $"""UPDATE "{DocumentTable}" SET "status" = $st {Where}""",
+            [new SqliteParameter("$st", IngestionDocumentStatus.InProgress), .. Key()],
+            cancellationToken).ConfigureAwait(false);
+
+        // Zero is a document with no row, or a row a trigger would not let change.
+        if (marked == 0
+            && await ScalarAsync<long>(
+                connection,
+                transaction,
+                $"""SELECT COUNT(*) FROM "{DocumentTable}" {Where}""",
+                Key(),
+                cancellationToken).ConfigureAwait(false) != 0)
+        {
+            throw new InvalidOperationException("The state row is there and the update did not change it.");
+        }
+
+        SqliteParameter[] Key() => [new("$c", collection), new("$s", sourceId), new("$d", documentId)];
+    }
 
     /// <summary>
     /// Documents of one source that have chunks in <paramref name="dataTable"/> and no state row.
@@ -515,6 +535,29 @@ internal sealed class IngestionStateStore
 
     internal static string IdentityKey(string collection) => "active_embedding:" + collection;
 
+    /// <summary>
+    /// Refuses a collection another spelling of its name has claimed. SQLite resolves both to one
+    /// table and the state rows tell them apart, so to one spelling every chunk the other indexed
+    /// looks like a leftover.
+    /// </summary>
+    public async Task ThrowIfOtherSpellingAsync(
+        SqliteConnection connection, SqliteTransaction transaction, string collection, CancellationToken cancellationToken)
+    {
+        var key = IdentityKey(collection);
+        if (await ScalarAsync(connection, transaction,
+            $"""SELECT "key" FROM "{MetaTable}" WHERE "key"=$k COLLATE NOCASE AND "key"<>$k LIMIT 1""",
+            [new SqliteParameter("$k", key)], cancellationToken).ConfigureAwait(false) is string other)
+        {
+            throw new EdgeIngestionException(
+                EdgeErrorCode.IngestionRecipeChanged,
+                $"Collection '{collection}' is stored as '{other[IdentityKey(string.Empty).Length..]}'. " +
+                "SQLite keeps both names in one table.")
+            {
+                Remediation = "Set IngestionOptions.CollectionName to the stored spelling.",
+            };
+        }
+    }
+
     // Read the marker and the legacy-data check in one SQLite snapshot.
     public async Task<bool> CanSearchAsync(IngestionRegistration registration, CancellationToken ct)
     {
@@ -548,6 +591,7 @@ internal sealed class IngestionStateStore
         SqliteTransaction transaction, CancellationToken ct)
     {
         var collection = registration.CollectionName;
+        await ThrowIfOtherSpellingAsync(connection, transaction, collection, ct).ConfigureAwait(false);
         var key = IdentityKey(collection);
         var identity = registration.EmbeddingIdentity ?? throw new EdgeConfigurationException(
             EdgeErrorCode.IngestionOptionsInvalid, "Set ChunkModelProfile.EmbeddingRevision for an external generator.");

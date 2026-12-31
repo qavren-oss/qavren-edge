@@ -559,7 +559,8 @@ startup: an explicitly-set `OverlapTokens >= MaxTokens / 2` or
 `FullTextRemoveDiacritics` outside 0–2; a `StateTablePrefix` that does not match
 `^[A-Za-z_][A-Za-z0-9_]*$`; a `Model` disagreeing with the resolved preset
 (`AddOnnxIngestion`); a query-only ONNX generator bound to document ingestion
-when document and query prefixes differ; or a missing
+when document and query prefixes differ; `StrictRecipe` together with an
+`Access` metadata field; or a missing
 `ChunkModelProfile.EmbeddingRevision` for an external generator.
 
 Remediation: The message names the offending value(s) — adjust
@@ -606,7 +607,10 @@ the same pipeline, or use a separate pipeline/collection.
 
 A managed collection has an incompatible or unknown embedding identity, the
 query generator differs from the registered generator or its query sibling,
-or strict mode detected a changed document recipe.
+or strict mode detected a changed document recipe. `PruneAsync` makes the
+same identity check before it deletes. Also raised when `CollectionName`
+differs from the stored name only by case: SQLite resolves both to one table,
+but the checkpoints belong to the stored spelling. Set that spelling.
 
 Use the original generator or rebuild from source into a new collection with
 two unused migration versions. Neither `Force` nor disabling `StrictRecipe`
@@ -636,8 +640,13 @@ Meaning: The migration's collection DDL differs from the runtime store's
 emitted SQL. Naming the first differing statement.
 
 Also raised when a run starts, for a selected metadata field: its column is
-missing, its column was created under the other type, or another table owns
-its index name. The message names the field.
+missing, its column does not have the affinity of the declared type (`TEXT`
+for `string`, `INTEGER` for `long`), an `Access` field of type `string` has a
+column whose collation is not `BINARY`, or another table owns its index name.
+The message names the field.
+`EdgeVectorStoreMediWriter` also refuses non-`BINARY` string `Access` columns,
+undeclared metadata-affinity columns, and collection models that do not expose
+the declared fields with matching types.
 
 Remediation: Pass the same shaping values to `AddIngestion`'s
 `ConfigureCollection` that you passed to `AddVectorStore` — including
@@ -645,8 +654,12 @@ Remediation: Pass the same shaping values to `AddIngestion`'s
 `EdgeVectorStoreCollectionOptions.RemoveDiacritics` is `internal` and cannot
 otherwise be set to match from outside `Qavren.Edge.VectorData`. For a
 metadata field, raise `MetadataMigrationVersion` to add a missing column or
-index. A column's type cannot change in place and an index name cannot be
-shared: declare the field under a new name.
+index. A column's type or collation cannot change in place and an index name
+cannot be shared: declare the field under a new name.
+For the MEDI writer, declare undeclared columns in both the writer's and
+collection's lists, or drop them. To replace a non-`BINARY` access column,
+drop it or declare it as `Display` in both lists and stop filtering on it,
+then use a new `BINARY` column for access.
 
 ### Sub-project 3 — `Qavren.Edge.Ingestion` (6051–6056): source
 
@@ -719,14 +732,21 @@ Use a stable, non-blank Unicode `sourceId`. State rows are keyed on
 
 Meaning: A document has no valid value for a selected metadata field of kind
 `Access`: the source item did not supply it, or the value is malformed
-Unicode, not a number for a `long` field, or over the field's `MaxLength`.
+Unicode, not a number for a `long` field, or over the field's `MaxLength`, or
+reading the item's metadata threw.
 The document is recorded `Failed` and every chunk it had is removed, so it
 cannot be retrieved under access data it no longer has. It is judged again
 on every run. `EdgeVectorStoreMediWriter` also raises it when two chunks of
 one document carry different values for an access field.
+When an access field is declared, the writer also raises it if a selected value
+cannot be read.
 
 Remediation: Supply the field in `DocumentSourceItem.Metadata`, within its
-declared type and `MaxLength`.
+declared type and `MaxLength`. When reading the metadata threw, a completed
+run's `IngestionFailure` does not carry that exception: it is the inner
+exception of the one that is logged, or that `FailFast` throws. For items passed
+to `IngestionSource.Items(IEnumerable<DocumentSourceItem>, string)` it can be one
+level further in.
 
 ### Sub-project 3 — `Qavren.Edge.Ingestion` / `.Pdf` / `.OpenXml` (6101–6107): extraction
 
@@ -925,7 +945,17 @@ Meaning: `ChunkWriter`'s state-write step failed — disk full, or
 `SQLITE_BUSY` past `BusyTimeout`. The transaction rolled back, so the
 document stays at its previous recorded state, and the run aborts: an
 unwritten checkpoint would make the next run believe finished work is still
-owed.
+owed. The same holds for the mark a document's row takes before its stored
+chunks change: when it cannot be written, no chunk changes and the run aborts.
+
+Also raised when a document's `Access` metadata could not be applied to the
+chunks it already has: the update to a new value, or the removal of the chunks
+when the value is missing or unreadable, failed or was suppressed by a trigger.
+Those chunks still carry the old value, so
+the run ends `Failed` and later documents are not reached. Do not serve
+searches that rely on the new values until a run completes.
+When an `Access` field is declared, `EdgeVectorStoreMediWriter` also raises 6205
+when it cannot read stored keys or enforce access by removing affected chunks.
 
 Remediation: Free disk space, raise `BusyTimeout`, or reduce write
 concurrency against the database, then re-run.
@@ -951,8 +981,14 @@ Meaning: SP2's `UpsertAsync` or `DeleteAsync` threw. Reported, not retried;
 the original `EdgeVectorStoreException` is preserved as inner. Distinguished
 from `IngestionEmbeddingFailed` (6206) by call site, not by exception type.
 
+Also raised, with no inner exception, when a document's stored chunks are read
+back after an update or a removal that reported no error and did not take it.
+When that write enforced `Access` metadata, this is the inner exception of the
+6205 that fails the run.
+
 Remediation: Inspect the inner `EdgeVectorStoreException` for the
-underlying store failure.
+underlying store failure. Without one, remove the trigger that suppresses or
+rewrites writes to the collection's table.
 
 ## 6208
 

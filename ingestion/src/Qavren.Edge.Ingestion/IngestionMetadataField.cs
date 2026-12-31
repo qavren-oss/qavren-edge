@@ -1,4 +1,5 @@
 using System.Globalization;
+using Qavren.Edge.Ingestion.Internal;
 
 namespace Qavren.Edge.Ingestion;
 
@@ -117,8 +118,8 @@ public sealed record IngestionMetadataField
     }
 
     /// <summary>
-    /// What the skip gates compare: the policy version, the declared fields and the values the host
-    /// supplied. Extractor-derived values are not in it because they are a function of the bytes and
+    /// What the skip gates compare: the policy version, the declared fields and the values stored
+    /// for what the host supplied. Extractor-derived values are not in it because they are a function of the bytes and
     /// the recipe, which the gates already compare.
     /// </summary>
     internal static ContentHash Fingerprint(
@@ -132,9 +133,10 @@ public sealed record IngestionMetadataField
             parts[1 + (i * 2)] = ContentHash.OfText(string.Format(
                 CultureInfo.InvariantCulture, "{0}|{1}|{2}|{3}", field.Name, field.Kind, field.Type.Name, field.MaxLength));
 
-            // Zero is "not supplied", which an empty string does not hash to.
+            // Zero is "not supplied". The empty string, which is never valid, is "supplied and
+            // rejected": hashed as text, an unpaired surrogate would equal the U+FFFD it encodes to.
             parts[2 + (i * 2)] = host is not null && host.TryGetValue(field.Name, out var value) && value is not null
-                ? ContentHash.OfText(value)
+                ? ContentHash.OfText(Convert.ToString(SelectedMetadata.Parse(field, value), CultureInfo.InvariantCulture) ?? string.Empty)
                 : ContentHash.Zero;
         }
 

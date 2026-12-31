@@ -31,6 +31,8 @@ call site needing its own `#pragma warning disable`. The
 10.10.0) is the package's primary defense against this surface moving under
 it.
 
+`Qavren.Edge.Ingestion.DataIngestion` reads `CollectionModel` under `MEVD9001` in its writer.
+
 ## Consequences
 
 A minor version bump of `Microsoft.Extensions.VectorData*` can silently

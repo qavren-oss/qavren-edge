@@ -220,12 +220,21 @@ cannot donate vectors and retries even if size and timestamp match.
 A failed file with no indexed chunks stays skipped while its bytes and
 recipe remain unchanged. Committed windows of an interrupted document
 can be visible before its checkpoint. Re-run the same source to finish it.
+Until then its checkpoint reads `InProgress` in the state table. It counts as
+stale and not as indexed, no gate skips it, even when the old bytes come
+back, and it cannot donate vectors.
 
 A source id owns its documents. A completed run and `PruneAsync` remove
 everything stored under that id that the source no longer yields. That
 includes the chunks of an interrupted document and chunks
 `EdgeVectorStoreMediWriter` wrote under the same id. Write one source id
 through one pipeline.
+
+`PruneAsync` first checks that the collection carries this configuration's
+embedding identity, as a run does, and is refused with
+[6009](../foundation/docs/errors.md) otherwise. A `CollectionName` that differs
+from the stored one only by case is refused with the same code by runs, sweeps
+and removals: SQLite keeps both names in one table.
 
 ## Selected metadata
 
@@ -250,8 +259,9 @@ var item = new DocumentSourceItem("warranty.md", IngestionMediaTypes.Markdown, o
   metadata key it is read from. It cannot reuse a schema column or repeat. Types
   are `string` (the default, `MaxLength` 256, at most 4096) and `long`.
 - An `Access` field is read from `DocumentSourceItem.Metadata` only, never from
-  extracted content. A document without a valid value fails with
-  [6056](../foundation/docs/errors.md) and its chunks are removed.
+  extracted content. A document without a valid value, or whose metadata throws
+  when it is read, fails with [6056](../foundation/docs/errors.md) and its chunks
+  are removed.
 - A `Display` field takes the item's value, otherwise `ExtractedDocument.Metadata`.
   A malformed or oversized value is stored as null. Nothing is truncated.
 - `MetadataMigrationVersion` numbers the migration that adds the columns. It must
@@ -260,27 +270,70 @@ var item = new DocumentSourceItem("warranty.md", IngestionMediaTypes.Markdown, o
   and raise the version. Rows written before it read back with empty
   `IngestedChunk.Metadata` until the next run.
 - A run is refused with [6011](../foundation/docs/errors.md) when a declared
-  field has no column, when its column was created under the other type, or
+  field has no column, when its column does not have the type's SQLite affinity
+  (`TEXT` for `string`, `INTEGER` for `long`), or
   when another table owns an indexed field's index name
   (`<collection>_<field>_index`). A type cannot change in place: declare the
   field under a new name.
+- An `Access` field of type `string` whose column already exists must use
+  SQLite's `BINARY` collation, the default. A run is refused with
+  [6011](../foundation/docs/errors.md) over any other collation. Under `NOCASE` a
+  filter for `acme` would also return `ACME`; under `RTRIM`, `acme` followed by
+  spaces.
 - Each run compares a fingerprint of the policy version, the declared fields and
   the item's values before the timestamp and hash skips. A changed document has
   its rows updated in place with no embedding call. The item's values are written
   before the file is opened, so a tightened access value holds even if extraction
-  or embedding then fails. A document a run stopped inside is visited again
+  or embedding then fails. If an access value cannot be written, or the chunks of a
+  document without one cannot be removed, the run ends `Failed` with
+  [6205](../foundation/docs/errors.md). A document a run stopped inside is visited again
   on the next run, whatever the item's values are by then. A reused vector is
   stored under the receiving document's values. Raise `MetadataPolicyVersion` when the meaning of the values
-  changes: every document refreshes on its next run.
+  changes: every document refreshes on its next run. A document written
+  while no field was declared refreshes once the fields are declared again.
 - Read the values from `IngestedChunk.Metadata`. A dynamic collection opened by
   hand needs the four-argument `IngestionSchema.BuildDefinition`.
 
 Limits: filtering is equality in the host filter (see
 [Qavren.Edge.Ingestion.Rag](src/Qavren.Edge.Ingestion.Rag/README.md)), with no
 per-request metadata scope. Declared fields cannot be combined with
-`AddIndexMigrations`. Rows change only when a run reaches their document, so
+`AddIndexMigrations`. An `Access` field cannot be combined with `StrictRecipe`
+([6005](../foundation/docs/errors.md)): strict mode asks every extractor
+before its first write, and an access value is written before any extractor is
+asked. Rows change only when a run reaches their document, so
 after changing an item's values or the policy version, run ingestion before
-serving searches.
+serving searches. Host-defined triggers on the collection's table or on the
+ingestion state tables that suppress or rewrite the library's writes are not
+supported.
+
+With declared fields, a run copies an item's `Metadata` as the source yields it,
+so changing or reusing the dictionary afterwards does not change the item's
+metadata. The filter and the extractor see the values as they were when the item
+arrived. `OpenAsync` is called later, and more than once: each item's delegate
+must capture what it needs to choose its content, not read it from a dictionary
+the source reuses. Changing the dictionary from another thread while it is being
+copied is not safe: the source must not yield an item until its values are final.
+
+The copy is read-only. A `Dictionary<string, string>` keeps its key comparison
+for undeclared keys, so a comparer whose answers change can still change those,
+never a declared field. Any other dictionary answers for the declared fields, and
+for other keys exactly as it lists them. Listing the metadata gives the keys as
+the host spelled them, so look a declared field up by its name. A key whose value
+threw when it was read throws again and leaves the other keys readable. Listing
+the metadata then throws too, because the list would not be complete. If the
+dictionary stops listing its keys part way, or cannot list them, a key that was
+not read throws.
+
+`IngestionSource.Items(IEnumerable<DocumentSourceItem>, string)` copies each
+item's `Metadata` when it is called, before the declared fields are known.
+Metadata that is not a `Dictionary<string, string>` must list its keys, and must
+itself answer a lookup for the declared, lower-case name: an ordinal
+`ReadOnlyDictionary` that holds only `Tenant` has no value for `tenant`. It is
+asked only for the keys it lists and their lower-case forms, and so is a
+`Dictionary<string, string>` whose comparer is not one of .NET's own. A declared
+field that is not answered for counts as missing, so an `Access` field fails the
+document with 6056 and its chunks are removed. Yield a dictionary with any other
+key comparison from the streaming overload, which asks it for each declared field.
 
 ## Selecting a chunker
 

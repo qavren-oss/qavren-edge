@@ -1,4 +1,7 @@
+using System.Collections;
+using System.Collections.ObjectModel;
 using System.Text;
+using Qavren.Edge.Ingestion.Internal;
 using Qavren.Edge.Sqlite;
 using Xunit;
 
@@ -14,6 +17,719 @@ public sealed class SelectedMetadataTests
     private static readonly DateTimeOffset s_stamp = new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_stopped_replacement_leaves_no_chunk_under_an_unsupported_verdict(bool initiallyUnsupported)
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        var original = Item("note", "alpha", "red");
+        var unsupported = original with { MediaType = "application/x-unknown" };
+        await RunAsync(host, initiallyUnsupported ? unsupported : original);
+        var replacement = Item("note", string.Concat(Enumerable.Repeat("blue content ", 1000)), "blue");
+        var partial = await host.Pipeline.RunAsync(
+            IngestionSource.Items([replacement], "memory"),
+            options: new IngestionRunOptions { WriteBatchSize = 1, Budget = new IngestionBudget { MaxChunks = 1 } },
+            cancellationToken: Token);
+        Assert.Equal(IngestionRunOutcome.Suspended, partial.Outcome);
+        Assert.Equal(1, partial.ChunksAdded);
+
+        await RunAsync(host, unsupported);
+
+        // The first bytes and the first value again, and nothing to extract them with. The blue
+        // document's chunk must not stay behind, relabelled red.
+        Assert.Equal(0, (await host.Pipeline.GetStatusAsync(ct: Token)).ChunkCount);
+    }
+
+    [Theory]
+    [InlineData("UPDATE", "green")]
+    [InlineData("DELETE", null)]
+    public async Task An_access_value_that_cannot_be_enforced_fails_the_run(string refused, string? tenant)
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red"));
+        await ExecuteAsync(
+            host,
+            $"""
+             CREATE TRIGGER "refuse_state" BEFORE {refused} ON "qedge_ingest_document"
+             BEGIN SELECT RAISE(ABORT, 'refused'); END
+             """);
+
+        var run = await RunAsync(host, Item("a.txt", "alpha", tenant));
+
+        // Enforced, or a run that says it was not. Never a completed run over the old value.
+        if ((await RowsAsync(host)).ContainsValue(("red", null)))
+        {
+            Assert.Equal(IngestionRunOutcome.Failed, run.Outcome);
+            Assert.Equal(EdgeErrorCode.IngestionCheckpointWriteFailed, run.Failure!.Code);
+        }
+
+        await ExecuteAsync(host, """DROP TRIGGER "refuse_state" """);
+        await RunAsync(host, Item("a.txt", "alpha", tenant));
+        Assert.DoesNotContain(("red", null), (await RowsAsync(host)).Values);
+    }
+
+    [Theory]
+    [InlineData("BEFORE UPDATE", "SELECT RAISE(IGNORE)", "green")]
+    [InlineData("BEFORE DELETE", "SELECT RAISE(IGNORE)", null)]
+    [InlineData("AFTER UPDATE", """UPDATE "chunks" SET "tenant" = 'red' WHERE "document_id" = NEW."document_id" """, "green")]
+    public async Task An_access_change_the_chunk_table_did_not_take_fails_the_run(string when, string body, string? tenant)
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red"));
+        await ExecuteAsync(host, $"""CREATE TRIGGER "suppress" {when} ON "chunks" BEGIN {body}; END""");
+
+        var run = await RunAsync(host, Item("a.txt", "alpha", tenant));
+
+        Assert.Equal(IngestionRunOutcome.Failed, run.Outcome);
+        Assert.Equal(EdgeErrorCode.IngestionCheckpointWriteFailed, run.Failure!.Code);
+
+        await ExecuteAsync(host, """DROP TRIGGER "suppress" """);
+        await RunAsync(host, Item("a.txt", "alpha", tenant));
+        Assert.DoesNotContain(("red", null), (await RowsAsync(host)).Values);
+    }
+
+    [Fact]
+    public async Task A_new_access_value_reaches_the_stored_rows_even_when_CanExtract_throws()
+    {
+        var extractor = new RefusingExtractor();
+        using var host = await IngestionTestHost.StartAsync(o =>
+        {
+            Declare(o);
+            o.Extractors.Add(extractor);
+        });
+        await RunAsync(host, Item("a.txt", "alpha", "red"));
+
+        extractor.Fault = new InvalidOperationException("the extractor is broken");
+        var run = await RunAsync(host, Item("a.txt", "alpha", "green"));
+
+        Assert.Single(run.Failures);
+        Assert.Equal(("green", null), (await RowsAsync(host))["a.txt"]);
+    }
+
+    [Theory]
+    [InlineData(false, "dictionary")]
+    [InlineData(true, "dictionary")]
+    [InlineData(false, "wrapper")]
+    [InlineData(true, "wrapper")]
+    [InlineData(true, "computed")]
+    public async Task A_dictionary_the_source_reuses_does_not_move_values_between_documents(bool strict, string kind)
+    {
+        using var host = await IngestionTestHost.StartAsync(o =>
+        {
+            if (!strict)
+            {
+                Declare(o);
+                return;
+            }
+
+            // Strict mode buffers the items, and takes display fields only.
+            o.StrictRecipe = true;
+            o.MetadataFields.Add(new("tenant"));
+            o.MetadataFields.Add(new("title"));
+            o.MetadataMigrationVersion = 3;
+        });
+        await RunAsync(host, Item("seed", "seed", "seed"));
+
+        await host.Pipeline.RunAsync(
+            strict ? IngestionSource.Items(_ => ReusedAsync(kind), "memory") : IngestionSource.Items(Reused(kind), "memory"),
+            cancellationToken: Token);
+
+        var rows = await RowsAsync(host);
+        Assert.Equal("red", rows["a.txt"].Tenant);
+        Assert.Equal("blue", rows["b.txt"].Tenant);
+
+        // The host's own key comparison still applies to the copy.
+        static IEnumerable<DocumentSourceItem> Reused(string kind)
+        {
+            var shared = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Tenant"] = "red" };
+            IReadOnlyDictionary<string, string> metadata = kind switch
+            {
+                "wrapper" => new ReadOnlyDictionary<string, string>(shared),
+                "computed" => new ComputedMetadata(shared.GetValueOrDefault),
+                _ => shared,
+            };
+            yield return Item("a.txt", "alpha", null) with { Metadata = metadata };
+            shared["Tenant"] = "blue";
+            yield return Item("b.txt", "beta", null) with { Metadata = metadata };
+        }
+
+        static async IAsyncEnumerable<DocumentSourceItem> ReusedAsync(string kind)
+        {
+            foreach (var item in Reused(kind))
+            {
+                await Task.Yield();
+                yield return item;
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(false, "filter")]
+    [InlineData(false, "progress")]
+    [InlineData(true, "filter")]
+    public async Task Values_changed_after_the_yield_do_not_reach_the_document(bool strict, string changedBy)
+    {
+        using var host = await IngestionTestHost.StartAsync(o =>
+        {
+            o.StrictRecipe = strict;
+            o.MetadataFields.Add(new("tenant", strict ? IngestionMetadataKind.Display : IngestionMetadataKind.Access));
+            o.MetadataFields.Add(new("title"));
+            o.MetadataMigrationVersion = 3;
+        });
+        await RunAsync(host, Item("seed", "seed", "seed"));
+        var shared = new Dictionary<string, string>(StringComparer.Ordinal) { ["tenant"] = "blue" };
+
+        // The first progress report of an item is the one before its gate, once the clock moves.
+        host.Time.AutoAdvanceAmount = TimeSpan.FromSeconds(1);
+        var run = await host.Pipeline.RunAsync(
+            IngestionSource.Items(_ => StreamAsync(), "memory"),
+            options: new IngestionRunOptions
+            {
+                Filter = _ => changedBy != "filter" || Change(),
+                Progress = changedBy == "progress" ? new Callback(() => Change()) : null,
+            },
+            cancellationToken: Token);
+
+        Assert.Equal(1, run.DocumentsIndexed);
+        Assert.Equal("red", shared["tenant"]);
+        Assert.Equal("blue", (await RowsAsync(host))["a.txt"].Tenant);
+
+        bool Change()
+        {
+            shared["tenant"] = "red";
+            return true;
+        }
+
+        async IAsyncEnumerable<DocumentSourceItem> StreamAsync()
+        {
+            await Task.Yield();
+            yield return Item("a.txt", "alpha", null) with { Metadata = shared };
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_extractor_sees_the_values_that_are_stored(bool strict)
+    {
+        var extractor = new TenantExtractor();
+        using var host = await IngestionTestHost.StartAsync(o =>
+        {
+            o.StrictRecipe = strict;
+            o.Extractors.Add(extractor);
+            o.MetadataFields.Add(new("tenant", strict ? IngestionMetadataKind.Display : IngestionMetadataKind.Access));
+            o.MetadataFields.Add(new("title"));
+            o.MetadataMigrationVersion = 3;
+        });
+        await RunAsync(host, Item("seed", "seed", "seed"));
+        var item = Item("a.txt", "alpha", "blue");
+
+        await host.Pipeline.RunAsync(
+            Streamed(item), options: new IngestionRunOptions { Filter = _ => Retag(item, "red") }, cancellationToken: Token);
+
+        Assert.Equal("blue", (await RowsAsync(host))["a.txt"].Tenant);
+        Assert.Equal(["seed", "blue"], extractor.Extracted);
+    }
+
+    [Theory]
+    [InlineData("blue", true)]
+    [InlineData("red", false)]
+    public async Task Strict_preflight_resolves_the_extractor_that_ingestion_uses(string stored, bool sameRecipe)
+    {
+        var red = new TenantExtractor("red");
+        using var host = await IngestionTestHost.StartAsync(o =>
+        {
+            o.StrictRecipe = true;
+            o.Extractors.Add(red);
+            o.MetadataFields.Add(new("tenant"));
+            o.MetadataFields.Add(new("title"));
+            o.MetadataMigrationVersion = 3;
+        });
+        await RunAsync(host, Item("a.txt", "alpha", stored));
+        red.Extracted.Clear();
+        var item = Item("a.txt", "beta", "blue");
+
+        // It arrives blue, for the built-in extractor. The filter makes it one for the red extractor.
+        var error = await Record.ExceptionAsync(() => host.Pipeline.RunAsync(
+            Streamed(item), options: new IngestionRunOptions { Filter = _ => Retag(item, "red") }, cancellationToken: Token));
+
+        if (sameRecipe)
+        {
+            Assert.Null(error);
+        }
+        else
+        {
+            Assert.Equal(EdgeErrorCode.IngestionRecipeChanged, Assert.IsType<EdgeIngestionException>(error).Code);
+        }
+
+        Assert.Equal(stored, (await RowsAsync(host))["a.txt"].Tenant);
+        Assert.Empty(red.Extracted);
+    }
+
+    [Fact]
+    public async Task A_comparer_that_changes_its_answer_after_arrival_does_not_move_the_document()
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red"));
+        var comparer = new SwitchingComparer { Tenant = "blue" };
+        var item = Switching(comparer);
+
+        // The first progress report of an item is the one before its gate, once the clock moves.
+        host.Time.AutoAdvanceAmount = TimeSpan.FromSeconds(1);
+        var run = await host.Pipeline.RunAsync(
+            Streamed(item),
+            options: new IngestionRunOptions { Progress = new Callback(() => comparer.Tenant = "red") },
+            cancellationToken: Token);
+
+        Assert.Equal(IngestionRunOutcome.Completed, run.Outcome);
+        Assert.Equal("red", comparer.Tenant);
+        Assert.Equal("blue", (await RowsAsync(host))["a.txt"].Tenant);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_comparer_that_changes_after_the_items_are_copied_leaves_the_field_missing(bool whileYielding)
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red"));
+        var comparer = new SwitchingComparer { Tenant = "blue" };
+        var source = IngestionSource.Items(Items(), "memory");
+        comparer.Tenant = "red";
+
+        var run = await host.Pipeline.RunAsync(source, cancellationToken: Token);
+
+        Assert.Equal(IngestionRunOutcome.Completed, run.Outcome);
+        Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, Assert.Single(run.Failures).Failure!.Code);
+        Assert.Empty(await RowsAsync(host));
+
+        IEnumerable<DocumentSourceItem> Items()
+        {
+            yield return Switching(comparer);
+            comparer.Tenant = whileYielding ? "red" : comparer.Tenant;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_copied_dictionary_with_a_framework_comparer_answers_for_its_declared_field(bool culture)
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        var comparer = culture ? StringComparer.InvariantCultureIgnoreCase : StringComparer.OrdinalIgnoreCase;
+
+        await RunAsync(
+            host, Item("a.txt", "alpha", null) with { Metadata = new Dictionary<string, string>(comparer) { ["Tenant"] = "red" } });
+
+        Assert.Equal("red", (await RowsAsync(host))["a.txt"].Tenant);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Listing_the_metadata_gives_the_keys_as_the_host_spelled_them(bool materialised)
+    {
+        string[] listed = [];
+        var extractor = new TenantExtractor
+        {
+            OnExtract = i => listed = [.. new Dictionary<string, string>(i.Metadata!, StringComparer.OrdinalIgnoreCase).Keys],
+        };
+        using var host = await IngestionTestHost.StartAsync(o =>
+        {
+            Declare(o);
+            o.Extractors.Add(extractor);
+        });
+        var item = Item("a.txt", "alpha", null) with
+        {
+            Metadata = new ReadOnlyDictionary<string, string>(
+                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Tenant"] = "red" }),
+        };
+
+        await host.Pipeline.RunAsync(
+            materialised ? IngestionSource.Items([item], "memory") : Streamed(item), cancellationToken: Token);
+
+        Assert.Equal(["red"], extractor.Extracted);
+        Assert.Equal(["Tenant"], listed);
+        Assert.Equal("red", (await RowsAsync(host))["a.txt"].Tenant);
+    }
+
+    [Theory]
+    [InlineData("filter")]
+    [InlineData("CanExtract")]
+    [InlineData("ExtractAsync")]
+    public async Task No_cast_lets_host_code_change_the_values_of_an_item(string where)
+    {
+        var extractor = new TenantExtractor
+        {
+            OnCanExtract = i => Rewrite(where == "CanExtract", i),
+            OnExtract = i => Rewrite(where == "ExtractAsync", i),
+        };
+        using var host = await IngestionTestHost.StartAsync(o =>
+        {
+            Declare(o);
+            o.Extractors.Add(extractor);
+        });
+
+        await host.Pipeline.RunAsync(
+            Streamed(Item("a.txt", "alpha", "blue")),
+            options: new IngestionRunOptions
+            {
+                Filter = i =>
+                {
+                    Rewrite(where == "filter", i);
+                    return true;
+                },
+            },
+            cancellationToken: Token);
+
+        Assert.Equal(["blue"], extractor.Extracted);
+        Assert.Equal("blue", (await RowsAsync(host))["a.txt"].Tenant);
+
+        // An ICollection's SyncRoot can be the dictionary behind it.
+        static void Rewrite(bool now, DocumentSourceItem item)
+        {
+            var metadata = item.Metadata!;
+            object[] parts = [metadata, metadata.Keys, metadata.Values, metadata.GetEnumerator()];
+            foreach (var part in now ? parts.Concat(parts.OfType<ICollection>().Select(c => c.SyncRoot)) : [])
+            {
+                if (part is IDictionary<string, string> { IsReadOnly: false } writable)
+                {
+                    writable["tenant"] = "red";
+                }
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task A_filter_reads_the_other_keys_of_metadata_whose_access_value_faults(bool materialised, bool skip)
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red"));
+        var item = Item("a.txt", "alpha", null) with
+        {
+            Metadata = new ComputedMetadata(
+                key => key switch
+                {
+                    "tenant" => throw new InvalidOperationException(UnreadableMessage),
+                    "skip" => skip ? "yes" : "no",
+                    _ => null,
+                },
+                "tenant",
+                "skip"),
+        };
+
+        var run = await host.Pipeline.RunAsync(
+            materialised ? IngestionSource.Items([item], "memory") : Streamed(item),
+            options: new IngestionRunOptions { Filter = i => i.Metadata!["skip"] == "no" },
+            cancellationToken: Token);
+
+        Assert.Equal(IngestionRunOutcome.Completed, run.Outcome);
+        if (skip)
+        {
+            Assert.Equal(0, run.DocumentsSeen);
+            Assert.Equal("red", (await RowsAsync(host))["a.txt"].Tenant);
+            return;
+        }
+
+        Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, Assert.Single(run.Failures).Failure!.Code);
+        Assert.Empty(await RowsAsync(host));
+    }
+
+    [Fact]
+    public void A_snapshot_taken_again_keeps_its_answers_and_asks_only_for_the_rest()
+    {
+        var answers = new Dictionary<string, string> { ["title"] = "one", ["tenant"] = "blue" };
+        var down = true;
+        var first = MetadataSnapshot.Take(
+            new ComputedMetadata(
+                key => key == "secret" && down ? throw new InvalidOperationException(UnreadableMessage) : answers.GetValueOrDefault(key),
+                "title",
+                "secret"),
+            fields: null);
+        answers["title"] = "two";
+        down = false;
+
+        var again = MetadataSnapshot.Take(first, ["title", "secret", "tenant"]);
+
+        Assert.Equal("one", again["title"]);
+        Assert.Equal(UnreadableMessage, Assert.Throws<InvalidOperationException>(() => again["secret"]).Message);
+        Assert.False(again.ContainsKey("tenant"));
+
+        // A list with a hole in it is no list.
+        Assert.Throws<InvalidOperationException>(() => again.Count);
+        Assert.Throws<InvalidOperationException>(() => again.Keys);
+        Assert.Throws<InvalidOperationException>(() => again.Values);
+        Assert.Throws<InvalidOperationException>(() => again.GetEnumerator());
+
+        var whole = MetadataSnapshot.Take(MetadataSnapshot.Take(answers, fields: null), ["tenant"]);
+        Assert.Equal(answers, whole);
+        Assert.Equal(answers.Keys, whole.Keys);
+        Assert.Equal(answers.Values, whole.Values);
+        Assert.Equal(2, whole.Count);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_filter_finds_an_undeclared_key_by_the_comparison_of_an_ordinary_dictionary(bool materialised)
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        var item = Item("a.txt", "alpha", null) with
+        {
+            Metadata = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Tenant"] = "red", ["private"] = "yes" },
+        };
+
+        var run = await host.Pipeline.RunAsync(
+            materialised ? IngestionSource.Items([item], "memory") : Streamed(item),
+            options: new IngestionRunOptions { Filter = i => !i.Metadata!.ContainsKey("Private") },
+            cancellationToken: Token);
+
+        Assert.Equal(IngestionRunOutcome.Completed, run.Outcome);
+        Assert.Equal(0, run.DocumentsSeen);
+    }
+
+    [Fact]
+    public async Task A_filter_cannot_mistake_a_value_that_was_not_copied_for_one_that_is_not_there()
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        var item = Item("a.txt", "alpha", null) with { Metadata = new ComputedMetadata(key => key == "title" ? null : key) };
+        var seen = new List<bool>();
+
+        var run = await RunAsync(i =>
+        {
+            seen.Add(i.Metadata!.ContainsKey("tenant"));
+            seen.Add(i.Metadata.TryGetValue("title", out _));
+            return true;
+        });
+
+        Assert.Equal([true, false], seen);
+        Assert.Equal(1, run.DocumentsIndexed);
+
+        // Undeclared, and the metadata lists no keys: "private" was never asked for.
+        var unanswered = await RunAsync(i => !i.Metadata!.ContainsKey("private"));
+        Assert.Equal(IngestionRunOutcome.Failed, unanswered.Outcome);
+        Assert.Contains("did not list its keys", unanswered.Failure!.Message, StringComparison.Ordinal);
+
+        Task<IngestionRunResult> RunAsync(Func<DocumentSourceItem, bool> filter) => host.Pipeline.RunAsync(
+            Streamed(item), options: new IngestionRunOptions { Filter = filter }, cancellationToken: Token);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Metadata_that_cannot_be_read_costs_a_filtered_document_nothing_and_any_other_its_chunks(bool materialised)
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red"));
+        DocumentSourceItem[] items = [Unreadable("a.txt"), Item("b.txt", "beta", "blue")];
+        var source = materialised ? IngestionSource.Items(items, "memory") : IngestionSource.Items(_ => StreamAsync(items), "memory");
+
+        var filtered = await host.Pipeline.RunAsync(
+            source, options: new IngestionRunOptions { Filter = _ => false }, cancellationToken: Token);
+        Assert.Equal(IngestionRunOutcome.Completed, filtered.Outcome);
+        Assert.Equal(0, filtered.DocumentsSeen);
+        Assert.Equal(("red", null), (await RowsAsync(host))["a.txt"]);
+
+        var run = await host.Pipeline.RunAsync(source, cancellationToken: Token);
+
+        Assert.Equal(IngestionRunOutcome.Completed, run.Outcome);
+        var failed = Assert.Single(run.Failures);
+        Assert.Equal("a.txt", failed.DocumentId);
+        Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, failed.Failure!.Code);
+        Assert.Equal(1, run.ChunksRemoved);
+        Assert.Equal(1, failed.ChunksRemoved);
+        Assert.Equal("b.txt", Assert.Single(await RowsAsync(host)).Key);
+
+        // The host's own fault is the cause: from the copy where the items are materialised, else from the lookup.
+        var thrown = await Assert.ThrowsAsync<EdgeIngestionException>(() => host.Pipeline.RunAsync(
+            source, options: new IngestionRunOptions { FailFast = true }, cancellationToken: Token));
+        Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, thrown.Code);
+        Assert.IsType(materialised ? typeof(NotSupportedException) : typeof(InvalidOperationException), thrown.GetBaseException());
+
+        static async IAsyncEnumerable<DocumentSourceItem> StreamAsync(DocumentSourceItem[] items)
+        {
+            foreach (var item in items)
+            {
+                await Task.Yield();
+                yield return item;
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("ABORT, 'refused'")]
+    [InlineData("IGNORE")]
+    public async Task Chunks_of_a_document_with_unreadable_metadata_that_cannot_be_removed_fail_the_run(string raise)
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red"));
+        await ExecuteAsync(host, $"""CREATE TRIGGER "keep" BEFORE DELETE ON "chunks" BEGIN SELECT RAISE({raise}); END""");
+
+        var run = await RunStreamedAsync(host, Unreadable("a.txt"));
+
+        Assert.Equal(IngestionRunOutcome.Failed, run.Outcome);
+        Assert.Equal(EdgeErrorCode.IngestionCheckpointWriteFailed, run.Failure!.Code);
+
+        await ExecuteAsync(host, """DROP TRIGGER "keep" """);
+        await RunStreamedAsync(host, Unreadable("a.txt"));
+        Assert.Empty(await RowsAsync(host));
+    }
+
+    [Fact]
+    public async Task Unreadable_metadata_without_an_access_field_fails_the_document_and_keeps_its_chunks()
+    {
+        using var host = await IngestionTestHost.StartAsync(o =>
+        {
+            o.MetadataFields.Add(new("tenant"));
+            o.MetadataFields.Add(new("title"));
+            o.MetadataMigrationVersion = 3;
+        });
+        await RunAsync(host, Item("a.txt", "alpha", "red"));
+
+        var run = await RunStreamedAsync(host, Unreadable("a.txt"));
+
+        Assert.Equal(IngestionRunOutcome.Completed, run.Outcome);
+        Assert.Equal(UnreadableMessage, Assert.Single(run.Failures).Failure!.Message);
+        Assert.Equal(("red", null), (await RowsAsync(host))["a.txt"]);
+    }
+
+    [Fact]
+    public async Task Cancelling_while_metadata_is_read_cancels_the_run_and_keeps_the_chunks()
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red"));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Token);
+        var item = Item("a.txt", "alpha", null) with
+        {
+            Metadata = new ComputedMetadata(_ =>
+            {
+                stop.Cancel();
+                throw new OperationCanceledException(stop.Token);
+            }),
+        };
+
+        var run = await RunStreamedAsync(host, item, stop.Token);
+
+        Assert.Equal(IngestionRunOutcome.Cancelled, run.Outcome);
+        Assert.Equal(("red", null), (await RowsAsync(host))["a.txt"]);
+    }
+
+    [Fact]
+    public async Task A_document_replaced_while_no_field_was_declared_is_visited_once_they_are_again()
+    {
+        await OverOneDatabaseAsync(async root =>
+        {
+            using (var declared = await IngestionTestHost.StartAsync(Declare, root: root).ConfigureAwait(true))
+            {
+                await RunAsync(declared, Item("a.txt", "alpha", "red")).ConfigureAwait(true);
+            }
+
+            using (var undeclared = await IngestionTestHost.StartAsync(root: root).ConfigureAwait(true))
+            {
+                Assert.Equal(1, (await RunAsync(undeclared, Item("a.txt", "beta", "red")).ConfigureAwait(true)).DocumentsIndexed);
+            }
+
+            using var restored = await IngestionTestHost.StartAsync(Declare, root: root).ConfigureAwait(true);
+            var run = await RunAsync(restored, Item("a.txt", "beta", "red")).ConfigureAwait(true);
+
+            Assert.Equal(0, run.EmbedCalls);
+            Assert.Equal(("red", null), (await RowsAsync(restored).ConfigureAwait(true))["a.txt"]);
+        });
+    }
+
+    [Fact]
+    public async Task A_display_value_that_becomes_malformed_is_cleared_even_when_it_encodes_the_same()
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red", "\uFFFD"));
+
+        await RunAsync(host, Item("a.txt", "alpha", "red", "\uD800"));
+
+        Assert.Equal(("red", null), (await RowsAsync(host))["a.txt"]);
+    }
+
+    [Theory]
+    [InlineData("NUMERIC", false, false)]
+    [InlineData("REAL", false, false)]
+    [InlineData("BLOB", false, false)]
+    [InlineData("CHARINT", false, false)]
+    [InlineData("VARCHAR(16)", false, true)]
+    [InlineData("clob", false, true)]
+    [InlineData("BIGINT", true, true)]
+    [InlineData("INT8", true, true)]
+    [InlineData("NUMERIC", true, false)]
+    public async Task A_column_that_was_already_there_needs_the_affinity_of_its_field(string stored, bool number, bool accepted)
+    {
+        await OverOneDatabaseAsync(async root =>
+        {
+            using (var before = await IngestionTestHost.StartAsync(root: root).ConfigureAwait(true))
+            {
+                await ExecuteAsync(before, $"""ALTER TABLE "chunks" ADD COLUMN "score" {stored}""").ConfigureAwait(true);
+            }
+
+            using var after = await IngestionTestHost.StartAsync(
+                o =>
+                {
+                    o.MetadataFields.Add(new("score") { Type = number ? typeof(long) : typeof(string) });
+                    o.MetadataMigrationVersion = 3;
+                },
+                root: root).ConfigureAwait(true);
+            if (accepted)
+            {
+                var run = await RunAsync(after, Item("a.txt", "alpha", null)).ConfigureAwait(true);
+                Assert.Equal(IngestionRunOutcome.Completed, run.Outcome);
+                Assert.Equal(1, run.DocumentsIndexed);
+                return;
+            }
+
+            var error = await Assert.ThrowsAsync<EdgeConfigurationException>(
+                () => RunAsync(after, Item("a.txt", "alpha", null))).ConfigureAwait(true);
+            Assert.Equal(EdgeErrorCode.IngestionCollectionSchemaMismatch, error.Code);
+        });
+    }
+
+    [Theory]
+    [InlineData("TEXT COLLATE NOCASE", IngestionMetadataKind.Access, false)]
+    [InlineData("TEXT COLLATE RTRIM", IngestionMetadataKind.Access, false)]
+    [InlineData("TEXT COLLATE binary", IngestionMetadataKind.Access, true)]
+    [InlineData("TEXT CHECK (\"tenant\" <> 'x' COLLATE NOCASE) /* COLLATE NOCASE */", IngestionMetadataKind.Access, true)]
+    [InlineData("TEXT COLLATE NOCASE", IngestionMetadataKind.Display, true)]
+    public async Task An_access_column_that_was_already_there_compares_its_text_exactly(
+        string stored, IngestionMetadataKind kind, bool accepted)
+    {
+        await OverOneDatabaseAsync(async root =>
+        {
+            using (var before = await IngestionTestHost.StartAsync(root: root).ConfigureAwait(true))
+            {
+                await ExecuteAsync(before, $"""ALTER TABLE "chunks" ADD COLUMN "tenant" {stored}""").ConfigureAwait(true);
+            }
+
+            using var after = await IngestionTestHost.StartAsync(
+                o =>
+                {
+                    o.MetadataFields.Add(new("tenant", kind));
+                    o.MetadataMigrationVersion = 3;
+                },
+                root: root).ConfigureAwait(true);
+            if (accepted)
+            {
+                var run = await RunAsync(after, Item("a.txt", "alpha", "acme")).ConfigureAwait(true);
+                Assert.Equal(IngestionRunOutcome.Completed, run.Outcome);
+                Assert.Equal(1, run.DocumentsIndexed);
+                return;
+            }
+
+            var error = await Assert.ThrowsAsync<EdgeConfigurationException>(
+                () => RunAsync(after, Item("a.txt", "alpha", "acme"))).ConfigureAwait(true);
+            Assert.Equal(EdgeErrorCode.IngestionCollectionSchemaMismatch, error.Code);
+        });
+    }
 
     [Fact]
     public async Task Changing_only_the_metadata_rewrites_that_documents_rows_and_embeds_nothing()
@@ -260,6 +976,13 @@ public sealed class SelectedMetadataTests
         Assert.Equal(EdgeErrorCode.IngestionOptionsInvalid, Refused(o => Add(o, new("title") { MaxLength = 0 })));
         Assert.Equal(EdgeErrorCode.IngestionOptionsInvalid, Refused(o => Add(o, new("tenant", (IngestionMetadataKind)7))));
 
+        // Strict mode asks the extractors before it writes; an access value is written before it asks them.
+        Assert.Equal(EdgeErrorCode.IngestionOptionsInvalid, Refused(o =>
+        {
+            Add(o, new("tenant", IngestionMetadataKind.Access));
+            o.StrictRecipe = true;
+        }));
+
         // The columns arrive through a migration the host numbers, above ingestion's own two.
         Assert.Equal(EdgeErrorCode.IngestionMigrationVersionConflict, Refused(o => o.MetadataFields.Add(new("tenant"))));
         Assert.Equal(EdgeErrorCode.IngestionMigrationVersionConflict, Refused(o =>
@@ -287,6 +1010,26 @@ public sealed class SelectedMetadataTests
         static EdgeErrorCode Refused(Action<IngestionOptions> configure) =>
             Assert.Throws<EdgeConfigurationException>(() =>
                 IngestionTestHost.Build(edge => edge.AddIngestion(1, configure)).Dispose()).Code;
+    }
+
+    /// <summary>Two or more hosts over one database: what a restart under another configuration sees.</summary>
+    private static async Task OverOneDatabaseAsync(Func<string, Task> test)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "qedge-ingestion-tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            await test(root).ConfigureAwait(true);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
     }
 
     private static void Declare(IngestionOptions o)
@@ -323,6 +1066,36 @@ public sealed class SelectedMetadataTests
     private static Task<IngestionRunResult> RunAsync(IngestionTestHost host, params DocumentSourceItem[] items) =>
         host.Pipeline.RunAsync(IngestionSource.Items(items, "memory"), cancellationToken: Token);
 
+    private const string UnreadableMessage = "the directory is down";
+
+    private static DocumentSourceItem Unreadable(string id) => Item(id, "alpha", null) with
+    {
+        Metadata = new ComputedMetadata(_ => throw new InvalidOperationException(UnreadableMessage)),
+    };
+
+    /// <summary>The streaming overload, which hands the runner the host's own dictionary.</summary>
+    private static Task<IngestionRunResult> RunStreamedAsync(
+        IngestionTestHost host, DocumentSourceItem item, CancellationToken? cancellationToken = null) =>
+        host.Pipeline.RunAsync(Streamed(item), cancellationToken: cancellationToken ?? Token);
+
+    private static IngestionSource Streamed(DocumentSourceItem item)
+    {
+        return IngestionSource.Items(_ => StreamAsync(), "memory");
+
+        async IAsyncEnumerable<DocumentSourceItem> StreamAsync()
+        {
+            await Task.Yield();
+            yield return item;
+        }
+    }
+
+    /// <summary>What a host that reuses its dictionary does to an item it already yielded.</summary>
+    private static bool Retag(DocumentSourceItem item, string tenant)
+    {
+        ((Dictionary<string, string>)item.Metadata!)["tenant"] = tenant;
+        return true;
+    }
+
     private static async Task ExecuteAsync(IngestionTestHost host, string sql)
     {
         var connection = await host.Database.OpenConnectionAsync(Token).ConfigureAwait(false);
@@ -343,5 +1116,104 @@ public sealed class SelectedMetadataTests
                 Title: reader.IsDBNull(2) ? null : reader.GetString(2)),
             cancellationToken: Token).ConfigureAwait(false);
         return rows.ToDictionary(r => r.Id, r => (r.Tenant, r.Title), StringComparer.Ordinal);
+    }
+
+    private sealed class Callback(Action action) : IProgress<IngestionProgress>
+    {
+        public void Report(IngestionProgress value) => action();
+    }
+
+    /// <summary>An item with a value for each tenant, and a comparer that says which of them "tenant" is.</summary>
+    private static DocumentSourceItem Switching(SwitchingComparer comparer) => Item("a.txt", "alpha", null) with
+    {
+        Metadata = new Dictionary<string, string>(comparer) { ["tenant-blue"] = "blue", ["tenant-red"] = "red" },
+    };
+
+    /// <summary>Finds the key "tenant" under whichever tenant is the current one.</summary>
+    private sealed class SwitchingComparer : IEqualityComparer<string>
+    {
+        public string Tenant { get; set; } = "";
+
+        public bool Equals(string? x, string? y) => Resolve(x) == Resolve(y);
+
+        public int GetHashCode(string obj) => StringComparer.Ordinal.GetHashCode(Resolve(obj)!);
+
+        private string? Resolve(string? key) => key == "tenant" ? $"tenant-{Tenant}" : key;
+    }
+
+    /// <summary>Metadata a host looks up on demand: it answers for a key, and lists the ones it is given, if any.</summary>
+    private sealed class ComputedMetadata(Func<string, string?> value, params string[] keys) : IReadOnlyDictionary<string, string>
+    {
+        public int Count => throw new NotSupportedException();
+
+        public IEnumerable<string> Keys => keys.Length != 0 ? keys : throw new NotSupportedException();
+
+        public IEnumerable<string> Values => throw new NotSupportedException();
+
+        public string this[string key] => value(key) ?? throw new KeyNotFoundException();
+
+        public bool ContainsKey(string key) => value(key) is not null;
+
+        public bool TryGetValue(string key, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out string found) =>
+            (found = value(key)) is not null;
+
+        public IEnumerator<KeyValuePair<string, string>> GetEnumerator() =>
+            Keys.Select(key => KeyValuePair.Create(key, this[key])).GetEnumerator();
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    /// <summary>Picks the document's content by the item's tenant, and with a tenant given takes that one's only.</summary>
+    private sealed class TenantExtractor(string? only = null) : IDocumentExtractor
+    {
+        public List<string> Extracted { get; } = [];
+
+        public Action<DocumentSourceItem>? OnCanExtract { get; init; }
+
+        public Action<DocumentSourceItem>? OnExtract { get; init; }
+
+        public string Id => "tenant";
+
+        public int Version => 1;
+
+        public IReadOnlyList<string> Extensions => [".txt"];
+
+        public IReadOnlyList<string> MediaTypes => [IngestionMediaTypes.PlainText];
+
+        public bool CanExtract(DocumentSourceItem item)
+        {
+            OnCanExtract?.Invoke(item);
+            return only is null || item.Metadata!["tenant"] == only;
+        }
+
+        public ValueTask<ExtractedDocument> ExtractAsync(
+            DocumentSourceItem item, ExtractionContext context, CancellationToken cancellationToken)
+        {
+            OnExtract?.Invoke(item);
+            var tenant = item.Metadata!["tenant"];
+            Extracted.Add(tenant);
+            var content = item with { OpenAsync = _ => new ValueTask<Stream>(new MemoryStream(Encoding.UTF8.GetBytes(tenant))) };
+            return new PlainTextExtractor().ExtractAsync(content, context, cancellationToken);
+        }
+    }
+
+    /// <summary>Accepts nothing, and throws instead once it is given a fault.</summary>
+    private sealed class RefusingExtractor : IDocumentExtractor
+    {
+        public Exception? Fault { get; set; }
+
+        public string Id => "refusing";
+
+        public int Version => 1;
+
+        public IReadOnlyList<string> Extensions => [".txt"];
+
+        public IReadOnlyList<string> MediaTypes => [IngestionMediaTypes.PlainText];
+
+        public bool CanExtract(DocumentSourceItem item) => Fault is null ? false : throw Fault;
+
+        public ValueTask<ExtractedDocument> ExtractAsync(
+            DocumentSourceItem item, ExtractionContext context, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 }

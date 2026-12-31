@@ -61,8 +61,8 @@ internal sealed class IngestionMetadataMigration(
     }
 
     /// <summary>
-    /// Asserts every declared column is stored under its declared type and every declared index is
-    /// this table's. <see cref="UpAsync"/> adds only what is missing, so it can neither change a
+    /// Asserts every declared column is stored under its declared type, every text access column is
+    /// compared exactly and every declared index is this table's. <see cref="UpAsync"/> adds only what is missing, so it can neither change a
     /// column's type nor tell that the index name it found belongs to another collection, and it
     /// does not run at all when a declaration changes without a new version.
     /// </summary>
@@ -75,6 +75,7 @@ internal sealed class IngestionMetadataMigration(
     {
         IReadOnlyList<(string Name, string Type)> columns;
         IReadOnlyList<(string Name, string Table)> indexes;
+        HashSet<string> inexact;
         var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using (connection.ConfigureAwait(false))
         {
@@ -88,6 +89,10 @@ internal sealed class IngestionMetadataMigration(
                 reader => (reader.GetString(0), reader.GetString(1)),
                 parameters: null,
                 cancellationToken).ConfigureAwait(false);
+            inexact = [.. fields
+                .Where(f => f.Kind == IngestionMetadataKind.Access && f.Type == typeof(string)
+                    && !ColumnCollation.IsBinary(connection, dataTable, f.Name))
+                .Select(f => f.Name)];
         }
 
         foreach (var field in fields)
@@ -100,14 +105,26 @@ internal sealed class IngestionMetadataMigration(
                     "raise IngestionOptions.MetadataMigrationVersion so the migration adds it.");
             }
 
-            // SQLite's affinity rule: a declared type containing INT is an integer column, and an
-            // integer column stores the text '001' as the number 1.
-            if (stored.Contains("INT", StringComparison.OrdinalIgnoreCase) != (field.Type == typeof(long)))
+            // SQLite's affinity rules, in their order: INT makes an integer column, then CHAR, CLOB
+            // or TEXT a text one. Every other column but a BLOB one stores the text '001' as the
+            // number 1.
+            var affinity = Has("INT") ? typeof(long) : Has("CHAR") || Has("CLOB") || Has("TEXT") ? typeof(string) : null;
+            if (affinity != field.Type)
             {
                 throw Mismatch(
                     $"Metadata field '{field.Name}' is declared {field.Type.Name}; collection '{dataTable}' stores it as {stored}.",
                     "a column's type cannot change in place. Declare the field under a new name.");
             }
+
+            if (inexact.Contains(field.Name))
+            {
+                throw Mismatch(
+                    $"Access field '{field.Name}' is stored in collection '{dataTable}' under a collation other than BINARY, " +
+                    "so a filter for one value also matches others.",
+                    "a column's collation cannot change in place. Declare the field under a new name.");
+            }
+
+            bool Has(string token) => stored.Contains(token, StringComparison.OrdinalIgnoreCase);
 
             var index = $"{dataTable}_{field.Name}_index";
             if (field.IsIndexed && indexes.FirstOrDefault(i => i.Name == index).Table != dataTable)
