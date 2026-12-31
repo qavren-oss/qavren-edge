@@ -41,7 +41,8 @@ internal sealed class MetadataSnapshot : IReadOnlyDictionary<string, string>
 
     /// <summary>
     /// Reads <paramref name="values"/> now. A snapshot taken again keeps the answers it has and is
-    /// asked only for the fields it was not asked for yet.
+    /// asked only for the fields it was not asked for yet. A comparer of the host's own may have
+    /// changed since, so what only that could find is missing.
     /// </summary>
     /// <param name="values">The host's metadata, or an earlier snapshot of it.</param>
     /// <param name="fields">The declared field names, where they are known.</param>
@@ -89,13 +90,17 @@ internal sealed class MetadataSnapshot : IReadOnlyDictionary<string, string>
             }
         }
 
+        var stale = values is MetadataSnapshot && unlisted is null
+            && !StringComparer.IsWellKnownOrdinalComparer(listed.Comparer!, out _)
+            && !StringComparer.IsWellKnownCultureAwareComparer(listed.Comparer!, out _, out _);
+
         // A field name is lower-case, so where the names are not known yet a key's lower-case form is
         // the only one that can be asked for.
         foreach (var name in fields ?? keys.Select(key => key.ToLowerInvariant()))
         {
             if (!asked.ContainsKey(name))
             {
-                asked[name] = Ask(values, name);
+                asked[name] = stale ? default : Ask(values, name);
             }
         }
 

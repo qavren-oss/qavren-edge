@@ -268,29 +268,62 @@ public sealed class SelectedMetadataTests
         Assert.Empty(red.Extracted);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task A_comparer_that_changes_its_answer_after_arrival_does_not_move_the_document(bool materialised)
+    [Fact]
+    public async Task A_comparer_that_changes_its_answer_after_arrival_does_not_move_the_document()
     {
         using var host = await IngestionTestHost.StartAsync(Declare);
         await RunAsync(host, Item("a.txt", "alpha", "red"));
         var comparer = new SwitchingComparer { Tenant = "blue" };
-        var item = Item("a.txt", "alpha", null) with
-        {
-            Metadata = new Dictionary<string, string>(comparer) { ["tenant-blue"] = "blue", ["tenant-red"] = "red" },
-        };
+        var item = Switching(comparer);
 
         // The first progress report of an item is the one before its gate, once the clock moves.
         host.Time.AutoAdvanceAmount = TimeSpan.FromSeconds(1);
         var run = await host.Pipeline.RunAsync(
-            materialised ? IngestionSource.Items([item], "memory") : Streamed(item),
+            Streamed(item),
             options: new IngestionRunOptions { Progress = new Callback(() => comparer.Tenant = "red") },
             cancellationToken: Token);
 
         Assert.Equal(IngestionRunOutcome.Completed, run.Outcome);
         Assert.Equal("red", comparer.Tenant);
         Assert.Equal("blue", (await RowsAsync(host))["a.txt"].Tenant);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_comparer_that_changes_after_the_items_are_copied_leaves_the_field_missing(bool whileYielding)
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await RunAsync(host, Item("a.txt", "alpha", "red"));
+        var comparer = new SwitchingComparer { Tenant = "blue" };
+        var source = IngestionSource.Items(Items(), "memory");
+        comparer.Tenant = "red";
+
+        var run = await host.Pipeline.RunAsync(source, cancellationToken: Token);
+
+        Assert.Equal(IngestionRunOutcome.Completed, run.Outcome);
+        Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, Assert.Single(run.Failures).Failure!.Code);
+        Assert.Empty(await RowsAsync(host));
+
+        IEnumerable<DocumentSourceItem> Items()
+        {
+            yield return Switching(comparer);
+            comparer.Tenant = whileYielding ? "red" : comparer.Tenant;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_copied_dictionary_with_a_framework_comparer_answers_for_its_declared_field(bool culture)
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        var comparer = culture ? StringComparer.InvariantCultureIgnoreCase : StringComparer.OrdinalIgnoreCase;
+
+        await RunAsync(
+            host, Item("a.txt", "alpha", null) with { Metadata = new Dictionary<string, string>(comparer) { ["Tenant"] = "red" } });
+
+        Assert.Equal("red", (await RowsAsync(host))["a.txt"].Tenant);
     }
 
     [Theory]
@@ -1060,6 +1093,12 @@ public sealed class SelectedMetadataTests
     {
         public void Report(IngestionProgress value) => action();
     }
+
+    /// <summary>An item with a value for each tenant, and a comparer that says which of them "tenant" is.</summary>
+    private static DocumentSourceItem Switching(SwitchingComparer comparer) => Item("a.txt", "alpha", null) with
+    {
+        Metadata = new Dictionary<string, string>(comparer) { ["tenant-blue"] = "blue", ["tenant-red"] = "red" },
+    };
 
     /// <summary>Finds the key "tenant" under whichever tenant is the current one.</summary>
     private sealed class SwitchingComparer : IEqualityComparer<string>
