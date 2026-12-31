@@ -276,7 +276,29 @@ var item = new DocumentSourceItem("warranty.md", IngestionMediaTypes.Markdown, o
   (`TEXT` for `string`, `INTEGER` for `long`), or
   when another table owns an indexed field's index name
   (`<collection>_<field>_index`). A type cannot change in place: declare the
-  field under a new name.
+  field under a new name and drop the old column.
+- The migration also records each field's kind in the table
+  `qedge_ingest_metadata_kind`, in the transaction that adds the columns. The
+  table's name does not follow `StateTablePrefix`. Every run, and
+  [`EdgeVectorStoreMediWriter`](src/Qavren.Edge.Ingestion.DataIngestion/README.md),
+  compares its declaration with that record before it reads a document. It is
+  refused with [6011](../foundation/docs/errors.md) when the kinds differ, when a
+  declared field has no record, and when a recorded `Access` field is left out
+  while its column is there.
+- A recorded kind does not change, whatever the version. Declare a field under a
+  new name, raise `MetadataMigrationVersion` and move your filters to the new
+  field. From `Display` to `Access`, the new column starts empty and only the host
+  fills it, so no value a document supplied counts as an access value. From
+  `Access` to `Display`, a document can supply the new field's value when the host
+  does not, so no access filter may use it.
+- To retire an `Access` field, drop its index and its column in a migration of
+  your own. Check there that the column exists, because a new database never had
+  it. The record stays, so the name keeps its kind.
+- A database from a preview build that did not record kinds is refused with 6011
+  until you raise `MetadataMigrationVersion`. The migration then records the kinds
+  as you declare them. It trusts that the stored values were written under those
+  kinds and cannot check it. If an earlier build or a writer declared a field
+  `Display` that is `Access` now, declare it under a new name instead.
 - An `Access` field of type `string` whose column already exists must use
   SQLite's `BINARY` collation, the default. A run is refused with
   [6011](../foundation/docs/errors.md) over any other collation. Under `NOCASE` a

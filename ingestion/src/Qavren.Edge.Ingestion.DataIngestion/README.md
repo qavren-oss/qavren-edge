@@ -31,15 +31,20 @@ For a collection with declared metadata fields, open it with the four-argument
 list, including each field's kind. The writer freezes and validates the list and
 checks it against the collection model and SQLite table columns before reading
 chunks. A string Access field's column must use the `BINARY` collation.
-To replace a non-`BINARY` Access column, drop it or retain it as Display in
-both lists and stop filtering on it, then use a new `BINARY` column for access.
-A retired column remains in the table: keep that field in both the
-writer's and the collection's list, because an undeclared column could still
-be an access field. SQLite does not record whether a field was registered as
-Access or Display, so the writer cannot detect a kind mismatch. If a native
-Access field is declared Display on the writer and the host value is missing,
-the writer does not raise 6056 and instead falls back to document metadata;
-the document could grant itself access. Share the same list:
+To replace a non-`BINARY` Access column, declare the field under a new name and
+drop the old column. A retired column that is still in the table has to stay in
+both the writer's and the collection's list: the writer refuses undeclared
+columns.
+
+The writer also checks each field's kind against the one `AddIngestion` recorded
+in the database, and refuses with 6011 when they differ. It finds the record
+through the collection, so there is nothing to pass. A collection with no record
+is refused as well: one that no `AddIngestion` declares the fields for, or one a
+preview build created. Register it, or raise `MetadataMigrationVersion`, as
+[Selected metadata](https://github.com/qavren-oss/qavren-edge/blob/main/ingestion/README.md#selected-metadata)
+describes. A collection that already holds rows from before its first
+registration is then refused with 6009, because its embedding model is unknown,
+and has to be rebuilt. Share the same list:
 
 ```csharp
 IngestionMetadataField[] fields =
@@ -64,7 +69,9 @@ var writer = new EdgeVectorStoreMediWriter(collection, generator, "source")
 };
 ```
 
-Each value is read from the chunk's own metadata under the field's name. A
+Each value is read from the chunk's own metadata under the field's name. What is
+there counts as the host's, so no chunker or enricher that derives values from
+the document may write an access field's key. A
 display field falls back to the document's `qedge.meta.<name>` fact. A chunk
 without a valid access value fails the write with 6056, and the document's
 stored chunks, including any earlier batches already embedded and written in
