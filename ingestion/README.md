@@ -317,20 +317,23 @@ copied is not safe: the source must not yield an item until its values are final
 The copy is read-only. A `Dictionary<string, string>` keeps its key comparison
 for undeclared keys, so a comparer whose answers change can still change those,
 never a declared field. Any other dictionary answers for the declared fields, and
-for other keys exactly as it lists them. A key whose value threw when it was read
-throws again and leaves the other keys readable. Listing the metadata then throws
-too, because the list would not be complete. If the dictionary cannot list its
-keys, so does reading an undeclared key.
+for other keys exactly as it lists them. Listing the metadata gives the keys as
+the host spelled them, so look a declared field up by its name. A key whose value
+threw when it was read throws again and leaves the other keys readable. Listing
+the metadata then throws too, because the list would not be complete. If the
+dictionary stops listing its keys part way, or cannot list them, a key that was
+not read throws.
 
 `IngestionSource.Items(IEnumerable<DocumentSourceItem>, string)` copies each
 item's `Metadata` when it is called, before the declared fields are known.
 Metadata that is not a `Dictionary<string, string>` must list its keys, and must
 itself answer a lookup for the declared, lower-case name: an ordinal
 `ReadOnlyDictionary` that holds only `Tenant` has no value for `tenant`. It is
-asked only for the keys it lists and their lower-case forms. A declared field it
-does not answer for counts as missing, so an `Access` field fails the document
-with 6056 and its chunks are removed. Yield a dictionary with any other key
-comparison from the streaming overload, which asks it for each declared field.
+asked only for the keys it lists and their lower-case forms, and so is a
+`Dictionary<string, string>` whose comparer is not one of .NET's own. A declared
+field that is not answered for counts as missing, so an `Access` field fails the
+document with 6056 and its chunks are removed. Yield a dictionary with any other
+key comparison from the streaming overload, which asks it for each declared field.
 
 ## Selecting a chunker
 
