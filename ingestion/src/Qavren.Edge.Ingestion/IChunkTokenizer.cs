@@ -7,7 +7,7 @@ namespace Qavren.Edge.Ingestion;
 /// </summary>
 public interface IChunkTokenizer
 {
-    /// <summary>A stable identity for the vocabulary and model shape, e.g. <c>wordpiece:30522:minilm-l6-v2-int8</c>.</summary>
+    /// <summary>A stable identity for the vocabulary and model shape, e.g. <c>wordpiece-v2:256:uncased</c>.</summary>
     string Id { get; }
 
     /// <summary>The model ceiling, special tokens INCLUDED.</summary>

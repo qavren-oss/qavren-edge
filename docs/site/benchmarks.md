@@ -809,10 +809,10 @@ Set `QAVREN_EDGE_NOMIC_MODEL_DIR` to a separate local directory containing
 the pinned `onnx/model_quantized.onnx` and `vocab.txt` to include the existing
 768-wide preset in the matrix. The MiniLM directory stays unchanged.
 The optional [width study](https://github.com/qavren-oss/qavren-edge/blob/main/docs/superpowers/plans/2026-12-25-roadmap/09-embedding-widths.md)
-runs independently. Its tokenizer control differs from the shipping preset,
-which failed the reference comparison on the study host. Keep existing
-indexes at 768. Changing prefix tokenization would require a new embedding
-identity and a staged rebuild. See [ADR 14](../../embeddings/docs/adr/0014-fixed-output-width.md).
+runs independently. The preset of `1.0.x` failed its reference comparison
+because of the prefix tokenization. The current preset passes it, under a
+[new embedding identity](upgrading.md#5-token-ids-now-match-the-reference-tokenizer).
+Keep indexes at 768. See [ADR 14](../../embeddings/docs/adr/0014-fixed-output-width.md).
 
 ### Host baseline (AMD Ryzen 7 5825U, x64, AVX2, 2026-12-26)
 

@@ -64,15 +64,16 @@ public static class EdgeTokenizer
         return new BertEdgeTokenizer(tokenizer, vocabularySize, settings.MaxSequenceLength);
     }
 
-    private static BertOptions ToBertOptions(WordPieceTokenizerOptions settings) => new()
-    {
-        LowerCaseBeforeTokenization = settings.LowerCase,
-        UnknownToken = settings.UnknownToken,
-        PaddingToken = settings.PaddingToken,
-        ClassificationToken = settings.ClassificationToken,
-        SeparatorToken = settings.SeparatorToken,
-        RemoveNonSpacingMarks = settings.RemoveNonSpacingMarks,
-    };
+    private static BertOptions ToBertOptions(WordPieceTokenizerOptions settings) => BertTextNormalizer.Configure(
+        new()
+        {
+            UnknownToken = settings.UnknownToken,
+            PaddingToken = settings.PaddingToken,
+            ClassificationToken = settings.ClassificationToken,
+            SeparatorToken = settings.SeparatorToken,
+        },
+        settings.LowerCase,
+        settings.LowerCase || settings.RemoveNonSpacingMarks);
 
     private static byte[] ReadAll(Stream stream)
     {

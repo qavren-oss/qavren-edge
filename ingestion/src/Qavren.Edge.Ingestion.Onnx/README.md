@@ -32,6 +32,8 @@ after approval. Retry `RunAsync` on the same pipeline. While the model is missin
 The bridge derives a stable model revision from the manifest, tokenizer and
 preprocessing. Pooling and prefix settings must match the preset. A changed
 model requires a separate collection even when the width stays the same.
+So does a collection made by `1.0.x`, which used a different tokenization:
+search and ingestion refuse it with 6009 until it is rebuilt.
 If you omit the satellite, supply a tokenizer with `UseChunkTokenizer` and set
 `ChunkModelProfile.EmbeddingRevision` yourself.
 

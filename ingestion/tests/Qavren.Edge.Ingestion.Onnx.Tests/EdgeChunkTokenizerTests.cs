@@ -1,4 +1,6 @@
 using System.Globalization;
+using Qavren.Edge.Embeddings.Onnx;
+using Qavren.Edge.Tests.Fixtures;
 using Xunit;
 
 namespace Qavren.Edge.Ingestion.Onnx.Tests;
@@ -27,8 +29,8 @@ public sealed class EdgeChunkTokenizerTests
 
         Assert.Equal(2, tokenizer.SpecialTokenOverhead);
         Assert.Equal(512, tokenizer.MaxSequenceLength);
-        Assert.Equal("wordpiece:512:uncased", tokenizer.Id);
-        Assert.Equal("wordpiece:512:cased", new EdgeChunkTokenizer(new FakeEdgeTokenizer(512), lowerCase: false).Id);
+        Assert.Equal("wordpiece-v2:512:uncased", tokenizer.Id);
+        Assert.Equal("wordpiece-v2:512:cased", new EdgeChunkTokenizer(new FakeEdgeTokenizer(512), lowerCase: false).Id);
     }
 
     [Fact]
@@ -71,6 +73,96 @@ public sealed class EdgeChunkTokenizerTests
         Assert.Equal(0, b);
         Assert.Throws<ArgumentNullException>(() => tokenizer.IndexByTokenCount(null!, 1, out _));
         Assert.Throws<ArgumentOutOfRangeException>(() => tokenizer.IndexByTokenCount("x", -1, out _));
+    }
+
+    [Theory]
+    [MemberData(nameof(WordPieceReference.Cases), MemberType = typeof(WordPieceReference))]
+    public void Both_paths_count_the_tokens_of_the_reference_tokenizer(string text, int[] expected)
+    {
+        using var vocabulary = WordPieceReference.Vocabulary();
+        var core = EdgeTokenCounter.CreateWordPiece(vocabulary, 512);
+        vocabulary.Position = 0;
+        using var edge = EdgeTokenizer.CreateWordPiece(vocabulary);
+        var bridge = new EdgeChunkTokenizer(edge);
+
+        Assert.Equal(expected.Length - core.SpecialTokenOverhead, core.CountTokens(text));
+        Assert.Equal(expected.Length - bridge.SpecialTokenOverhead, bridge.CountTokens(text));
+
+        // A cut is an index into the text as passed, whatever normalization did to its length.
+        for (var budget = 1; budget <= expected.Length; budget++)
+        {
+            var index = core.IndexByTokenCount(text, budget, out var count);
+            Assert.Equal(count, core.CountTokens(text.AsSpan(0, index)));
+            Assert.InRange(count, 0, budget);
+            Assert.Equal(index, bridge.IndexByTokenCount(text, budget, out _));
+        }
+
+        Assert.Equal(text.Length, core.IndexByTokenCount(text, expected.Length, out _));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void One_cut_out_of_text_with_no_space_does_not_read_all_of_it(bool bridge)
+    {
+        using var vocabulary = WordPieceReference.Vocabulary();
+        using var edge = EdgeTokenizer.CreateWordPiece(vocabulary);
+        vocabulary.Position = 0;
+        IChunkTokenizer tokenizer = bridge
+            ? new EdgeChunkTokenizer(edge)
+            : EdgeTokenCounter.CreateWordPiece(vocabulary, 512);
+        var text = string.Concat(Enumerable.Repeat("a\n", 100_000));
+        tokenizer.IndexByTokenCount("a\na\na", 1, out _);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var index = tokenizer.IndexByTokenCount(text, 8, out var count);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        Assert.Equal((16, 8), (index, count));
+
+        // Reading a character normalizes it, which allocates two bytes at least.
+        Assert.InRange(allocated, 0, text.Length);
+    }
+
+    [Fact]
+    public void A_tokenizer_the_host_supplies_is_searched_on_spaces_alone()
+    {
+        // It drops the line feed and gives a word over 100 characters one [UNK], as 1.0.x did. A
+        // search that took the line feed for a word break would cut this text.
+        var text = new string('q', 60) + "\n" + new string('q', 100);
+        var tokenizer = new EdgeChunkTokenizer(new FakeEdgeTokenizer(cost: word =>
+        {
+            var length = word.Replace("\n", string.Empty, StringComparison.Ordinal).Length;
+            return length > 100 ? 1 : length;
+        }));
+
+        Assert.Equal(text.Length, tokenizer.IndexByTokenCount(text, 30, out var count));
+        Assert.Equal(1, count);
+    }
+
+    /// <summary>
+    /// A host may spell a special token with a character that splits words everywhere else. All of
+    /// it costs one token and its first three letters cost three, so the character is no word break.
+    /// </summary>
+    [Theory]
+    [InlineData("xxx\tyyyyyyyyyy")]
+    [InlineData("xxx\u00A0yyyyyyyyyy")]
+    [InlineData("xxx-yyyyyyyyyy")]
+    public void A_special_token_spelled_with_a_word_break_is_not_cut_short(string separator)
+    {
+        using var vocabulary = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(
+            $"[PAD]\n[UNK]\n[CLS]\n[SEP]\n[MASK]\nx\n##x\ny\n##y\n{separator}\n"));
+        using var edge = EdgeTokenizer.CreateWordPiece(vocabulary, new WordPieceTokenizerOptions { SeparatorToken = separator });
+        var tokenizer = new EdgeChunkTokenizer(edge);
+
+        // The package takes the spelling: it ends every sequence, and costs one token inside one.
+        Span<int> ids = stackalloc int[4];
+        Assert.Equal(3, edge.Encode(separator, 4, ids, out _));
+        Assert.Equal([2, 9, 9], ids[..3].ToArray());
+        Assert.Equal(3, tokenizer.CountTokens("xxx"));
+
+        Assert.Equal(separator.Length, tokenizer.IndexByTokenCount(separator, 1, out var count));
+        Assert.Equal(1, count);
     }
 
     [Theory(Skip = Vocabulary.SkipReason, SkipUnless = nameof(Vocabulary.Available), SkipType = typeof(Vocabulary))]

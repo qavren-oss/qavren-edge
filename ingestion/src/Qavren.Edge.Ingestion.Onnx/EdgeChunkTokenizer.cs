@@ -1,4 +1,4 @@
-using System.Globalization;
+using System.Buffers;
 using Qavren.Edge.Embeddings.Onnx;
 using Qavren.Edge.Ingestion.Internal;
 
@@ -14,10 +14,11 @@ namespace Qavren.Edge.Ingestion.Onnx;
 /// <remarks>
 /// <para>
 /// <see cref="IndexByTokenCount"/> does <b>not</b> forward to
-/// <see cref="IEdgeTokenizer.IndexByTokenCount"/>. That member forwards
-/// <c>Tokenizer.GetIndexByTokenCount</c> with normalisation left on and discards the normalised
-/// string, so its index is into a copy SP2 does not need and SP3 cannot use - the exact bug spec
-/// 8.1's offset contract exists to prevent. The index is derived here from
+/// <see cref="IEdgeTokenizer.IndexByTokenCount"/>. That member of the built-in tokenizer returns an
+/// index into the text as passed since <c>wordpiece-v2</c>, but it can fall inside a grapheme
+/// cluster, it is not always the cut <c>MlChunkTokenizer</c> makes, it needs the rest of the block
+/// copied for every window, and a host's own <see cref="IEdgeTokenizer"/> may still index its
+/// normalised copy. The index is derived here from
 /// <see cref="CountTokens"/> through <c>Internal.TokenIndexSearch</c>, the ONE implementation both
 /// tokenizers share (plan adjustment 1, ADR 0013), reached through the core's
 /// <c>InternalsVisibleTo</c> grant (plan adjustment 24).
@@ -31,7 +32,7 @@ namespace Qavren.Edge.Ingestion.Onnx;
 /// </para>
 /// <para>
 /// <see cref="Id"/> is spelled exactly as <c>EdgeTokenCounter.CreateWordPiece</c> spells its own -
-/// <c>wordpiece:{MaxSequenceLength}:{uncased|cased}</c> - on purpose. The id is a recipe input, and
+/// <c>wordpiece-v2:{MaxSequenceLength}:{uncased|cased}</c> - on purpose. The id is a recipe input, and
 /// the ONNX-free path and this bridge are the same vocabulary at the same settings; a consumer
 /// who swaps one wiring for the other must not re-index a corpus for a spelling difference.
 /// </para>
@@ -42,6 +43,8 @@ public sealed class EdgeChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
     private const int WordPieceOverhead = 2;
 
     private readonly IEdgeTokenizer _tokenizer;
+
+    private readonly SearchValues<char>? _wordBreaks;
 
     /// <summary>Wraps a built SP2 tokenizer.</summary>
     /// <param name="tokenizer">The tokenizer, already provisioned.</param>
@@ -55,11 +58,8 @@ public sealed class EdgeChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(tokenizer.MaxSequenceLength, 0);
 
         _tokenizer = tokenizer;
-        Id = string.Format(
-            CultureInfo.InvariantCulture,
-            "wordpiece:{0}:{1}",
-            tokenizer.MaxSequenceLength,
-            lowerCase ? "uncased" : "cased");
+        _wordBreaks = HasProvenBreaks(tokenizer) ? TokenIndexSearch.WordPieceBreaks : null;
+        Id = EdgeTokenCounter.WordPieceId(tokenizer.MaxSequenceLength, lowerCase);
     }
 
     /// <inheritdoc />
@@ -87,7 +87,7 @@ public sealed class EdgeChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
         }
 
         // NOT a forward to IEdgeTokenizer.IndexByTokenCount - see the type remarks.
-        return TokenIndexSearch.Find(CountTokens, text, maxTokens, out tokenCount);
+        return TokenIndexSearch.Find(CountTokens, text, maxTokens, out tokenCount, _wordBreaks);
     }
 
     /// <inheritdoc />
@@ -95,6 +95,30 @@ public sealed class EdgeChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxTokens);
 
-        return TokenIndexSearch.Find(CountTokens, text, start, end, maxTokens, out tokenCount);
+        return TokenIndexSearch.Find(CountTokens, text, start, end, maxTokens, out tokenCount, _wordBreaks);
+    }
+
+    /// <summary>
+    /// Whether <see cref="TokenIndexSearch.WordPieceBreaks"/> holds for <paramref name="tokenizer"/>:
+    /// it is this library's own, and it has the default special tokens.
+    /// </summary>
+    private static bool HasProvenBreaks(IEdgeTokenizer tokenizer)
+    {
+        // The embeddings package has one implementation, internal and always built with the reference
+        // normalizer. A host's own type is in another assembly.
+        if (tokenizer.GetType().Assembly != typeof(EdgeTokenizer).Assembly)
+        {
+            return false;
+        }
+
+        // A host can spell four special tokens its own way, with a tab or a hyphen inside one, and
+        // the tokenizer does not say how. But "[SEP]" costs one token only as a special token: as
+        // text each bracket costs one as well. So when all four defaults cost one, no other is set,
+        // except the same word in lower case, which adds no character that is a break.
+        var defaults = new WordPieceTokenizerOptions();
+        return tokenizer.CountTokens(defaults.UnknownToken) == 1
+            && tokenizer.CountTokens(defaults.PaddingToken) == 1
+            && tokenizer.CountTokens(defaults.ClassificationToken) == 1
+            && tokenizer.CountTokens(defaults.SeparatorToken) == 1;
     }
 }

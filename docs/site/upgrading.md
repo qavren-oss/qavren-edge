@@ -89,7 +89,7 @@ if (!chatPlan.Provisioned)
 
 DI-managed ingestion collections now pin `active_embedding:<collection>` inside the prefixed ingestion metadata table (`qedge_ingest_meta` by default) during the first write transaction, before any chunk window or run row commits.
 
-- **ONNX bridge:** `AddOnnxIngestion` computes a deterministic `ChunkModelProfile.EmbeddingRevision` from the preset's ordered manifest file paths, roles and SHA-256 digests, tokenizer configuration, pooling, normalization, tensor names and sequence buckets. Changing any of those invalidates compatibility even when dimensions match.
+- **ONNX bridge:** `AddOnnxIngestion` computes a deterministic `ChunkModelProfile.EmbeddingRevision` from the preset's ordered manifest file paths, roles and SHA-256 digests, tokenizer configuration, pooling, normalization, tensor names and sequence buckets. Changing any of those invalidates compatibility even when dimensions match. This release also changed the [tokenization itself](#5-token-ids-now-match-the-reference-tokenizer).
 - **External generators:** Applications using `AddIngestion` without `AddOnnxIngestion` must set a non-empty `EmbeddingRevision` on `IngestionOptions.Model` (`o.Model = o.Model with { EmbeddingRevision = "my-encoder-v1" };`). Omitting it fails with `IngestionOptionsInvalid` (`6005`) before opening the source.
 - **Pre-existing `1.0.x` ingestion collections:** A populated ingestion collection created by `1.0.0` or `1.0.1` has rows in its data/vector tables without an `active_embedding:<collection>` entry. To prevent silent cross-model corruption, managed `RunAsync`, `EdgeVectorStoreMediWriter.WriteAsync`, and DI-resolved `SearchAsync` / `HybridSearchAsync` / `UpsertAsync` reject that collection with `EdgeIngestionException` (`IngestionRecipeChanged`, `6009`) before opening sources or calling the embedding generator. `GetStatusAsync`, `RemoveDocumentAsync`, `RemoveSourceAsync` and standalone non-ingestion `EdgeVectorStore` collections (such as typed `AddVectorCollectionMigration<TKey, TRecord>` tables) continue to work unchanged.
 - **Recovery path (separate-collection rebuild):** Keep the database's existing migration numbers intact, register a new collection name at two unused migration versions above your highest existing version, and re-ingest from your source documents. See [Rebuilding after a model change](../../ingestion/README.md#rebuilding-after-a-model-change).
@@ -110,6 +110,51 @@ relied on changing its output type, declare the intended route and bump its
 version. Multi-type extractors may require a one-time refresh. Strict recipe
 mode raises 6009 before writing drifted documents. These changes consume no
 migration versions. See [chunker selection](../../ingestion/README.md#selecting-a-chunker).
+
+### 5. Token ids now match the reference tokenizer
+
+`1.0.x` split text for every shipped preset differently from the tokenizer the
+models were trained with. It joined words across a line break, so the last
+word of a heading path ran into the first word of the chunk. It kept `_`
+inside words, dropped the ASCII symbols `$ + < = > ^ | ~` and the backtick,
+and turned most accented words into the unknown token. All four presets now
+produce the ids of the Hugging Face tokenizer at each preset's pinned revision.
+
+- **Existing vectors must be made again.** Vectors made by `1.0.x` are
+  consistent with each other but not with new ones. Never mix the two in one
+  index or search old vectors with a new query vector.
+- **Managed ingestion collections refuse to mix them.** The embedding revision
+  that `AddOnnxIngestion` derives changed from `onnx-v1` to `onnx-v2`, so
+  search and `RunAsync` raise `IngestionRecipeChanged` (`6009`) on a collection
+  made by `1.0.x` or by an earlier preview. Rebuild from your sources, either
+  into a [separate collection](../../ingestion/README.md#rebuilding-after-a-model-change)
+  or with a [staged migration](../../ingestion/README.md#staged-index-migration).
+  The same preset is a valid target. The old collection cannot be searched
+  during the rebuild, and `RollbackAsync` to it raises `6009`, because this
+  release no longer contains the old tokenization.
+- **Nothing guards vectors you store yourself.** If your app keeps embeddings
+  outside managed ingestion, for example with `AddVectorCollectionMigration`,
+  re-embed every row before the first search with this release.
+- **Change an `EmbeddingRevision` you set by hand.** An app that uses these
+  embeddings without `AddOnnxIngestion` must change its own value. If it does
+  not, chunks whose text is unchanged keep their old vectors and no error is
+  raised. With `AddOnnxIngestion`, a hand-copied older value raises `6005`.
+- **Chunk boundaries move.** Token counts change in both directions. In total
+  they rose by 9.7% over this repository's Markdown and by 6.6% over its C#
+  source, so a document can produce more chunks. The WordPiece tokenizer id in the recipe changed from
+  `wordpiece:` to `wordpiece-v2:`.
+- `IEdgeTokenizer.IndexByTokenCount` now returns an index into the text you
+  passed, as documented. It used to return one into the normalized copy.
+- Text over the sequence limit is still cut at a word, where the reference cuts
+  inside one. Characters added to Unicode after the reference's own tables can
+  also differ. So can a vocabulary of your own that contains combining marks
+  which are not stripped, such as musical stems, because their order is kept as
+  written. No shipped vocabulary contains one.
+- Chunking one very long paragraph that has neither whitespace nor ASCII
+  punctuation other than square brackets, such as unspaced Chinese, can take
+  time that grows with the square of its length when it is cut into many chunks.
+  With a tokenizer you supply, or with special tokens you spell your own way,
+  that can happen for any paragraph without a space.
 
 ## Optional staged migration
 

@@ -29,7 +29,9 @@ public sealed class ProjectionGuardTests
             Assert.NotEqual(baseline.EmbeddingRevision, OnnxIngestionBuilderExtensions.Project(other).EmbeddingRevision);
         }
 
-        Assert.Equal("a5639977600dcc0b09452b05c5b98333273db75394612b7be18594eff7081aea", baseline.EmbeddingRevision);
+        // onnx-v1, the tokenization of 1.0.x and earlier previews. Those vectors must never pass as current.
+        Assert.NotEqual("a5639977600dcc0b09452b05c5b98333273db75394612b7be18594eff7081aea", baseline.EmbeddingRevision);
+        Assert.Equal("8e9475a255d429a0ed1e6f260612cf9e9439f47937b0b711114c1b1d8159423b", baseline.EmbeddingRevision);
     }
 
     [Theory]

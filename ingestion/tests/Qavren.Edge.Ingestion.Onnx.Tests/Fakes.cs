@@ -10,7 +10,7 @@ namespace Qavren.Edge.Ingestion.Onnx.Tests;
 /// reads a vocabulary. <see cref="IndexByTokenCount"/> deliberately returns nonsense: the bridge
 /// must never call it, and a test that sees 999 back knows it did.
 /// </summary>
-internal sealed class FakeEdgeTokenizer(int maxSequenceLength = 256) : IEdgeTokenizer
+internal sealed class FakeEdgeTokenizer(int maxSequenceLength = 256, Func<string, int>? cost = null) : IEdgeTokenizer
 {
     public const int WrongIndex = 999;
 
@@ -33,6 +33,11 @@ internal sealed class FakeEdgeTokenizer(int maxSequenceLength = 256) : IEdgeToke
     public int CountTokens(ReadOnlySpan<char> text)
     {
         CountCalls++;
+        if (cost is not null)
+        {
+            return cost(text.ToString());
+        }
+
         var count = 0;
         var inWord = false;
         foreach (var ch in text)

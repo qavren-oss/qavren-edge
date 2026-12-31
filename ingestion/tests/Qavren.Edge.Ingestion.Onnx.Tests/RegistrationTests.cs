@@ -161,7 +161,7 @@ public sealed class RegistrationTests : IDisposable
         Assert.NotNull(captured.Model.EmbeddingRevision);
         Assert.Equal(ChunkModelProfile.BgeSmallEnV15, captured.Model with { EmbeddingRevision = null });
         Assert.Equal(512, tokenizer.MaxSequenceLength);
-        Assert.Equal("wordpiece:512:uncased", tokenizer.Id);
+        Assert.Equal("wordpiece-v2:512:uncased", tokenizer.Id);
         Assert.Same(tokenizer, provider.GetRequiredService<IChunkTokenizer>());
 
         var resolved = captured.Chunking.Resolve(captured.Model, tokenizer);

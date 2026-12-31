@@ -1,5 +1,7 @@
+using System.Buffers;
 using System.Globalization;
 using Microsoft.ML.Tokenizers;
+using Qavren.Edge.Embeddings.Onnx.Internal;
 using Qavren.Edge.Ingestion.Internal;
 
 namespace Qavren.Edge.Ingestion;
@@ -25,6 +27,11 @@ public sealed class MlChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
 {
     private readonly Tokenizer _tokenizer;
 
+    // Proof that the tokenizer is this library's own: only BertTextNormalizer.Configure creates one,
+    // together with its pre-tokenizer, and no public member hands it out. Here that means
+    // EdgeTokenCounter.CreateWordPiece, which always keeps the default special tokens.
+    private readonly SearchValues<char>? _wordBreaks;
+
     /// <summary>Wraps <paramref name="tokenizer"/> as an <see cref="IChunkTokenizer"/>.</summary>
     /// <param name="tokenizer">The underlying <c>Microsoft.ML.Tokenizers</c> tokenizer.</param>
     /// <param name="maxSequenceLength">The model ceiling, special tokens included.</param>
@@ -40,6 +47,7 @@ public sealed class MlChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
         ArgumentOutOfRangeException.ThrowIfNegative(specialTokenOverhead);
 
         _tokenizer = tokenizer;
+        _wordBreaks = tokenizer.Normalizer is BertTextNormalizer ? TokenIndexSearch.WordPieceBreaks : null;
         MaxSequenceLength = maxSequenceLength;
         SpecialTokenOverhead = specialTokenOverhead;
         Id = id ?? string.Format(
@@ -78,7 +86,7 @@ public sealed class MlChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
         // the first non-ASCII difference; at false, the shipped BertTokenizer does not search at
         // all and hands back text.Length with tokenCount 1 for every budget (measured - see
         // Internal.TokenIndexSearch). The derivation from CountTokens is the one implementation.
-        return TokenIndexSearch.Find(CountTokens, text, maxTokens, out tokenCount);
+        return TokenIndexSearch.Find(CountTokens, text, maxTokens, out tokenCount, _wordBreaks);
     }
 
     /// <inheritdoc/>
@@ -86,7 +94,7 @@ public sealed class MlChunkTokenizer : IChunkTokenizer, IRangeTokenIndex
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxTokens);
 
-        return TokenIndexSearch.Find(CountTokens, text, start, end, maxTokens, out tokenCount);
+        return TokenIndexSearch.Find(CountTokens, text, start, end, maxTokens, out tokenCount, _wordBreaks);
     }
 }
 
@@ -97,7 +105,7 @@ public static class EdgeTokenCounter
     public static IChunkTokenizer CreateWordPiece(
         string vocabFilePath, int maxSequenceLength, bool lowerCase = true) =>
         new MlChunkTokenizer(
-            BertTokenizer.Create(vocabFilePath, new BertOptions { LowerCaseBeforeTokenization = lowerCase }),
+            BertTokenizer.Create(vocabFilePath, BertTextNormalizer.Configure(new(), lowerCase, stripAccents: lowerCase)),
             maxSequenceLength,
             specialTokenOverhead: 2,
             id: WordPieceId(maxSequenceLength, lowerCase));
@@ -106,7 +114,7 @@ public static class EdgeTokenCounter
     public static IChunkTokenizer CreateWordPiece(
         Stream vocabTxt, int maxSequenceLength, bool lowerCase = true) =>
         new MlChunkTokenizer(
-            BertTokenizer.Create(vocabTxt, new BertOptions { LowerCaseBeforeTokenization = lowerCase }),
+            BertTokenizer.Create(vocabTxt, BertTextNormalizer.Configure(new(), lowerCase, stripAccents: lowerCase)),
             maxSequenceLength,
             specialTokenOverhead: 2,
             id: WordPieceId(maxSequenceLength, lowerCase));
@@ -116,10 +124,11 @@ public static class EdgeTokenCounter
         Tokenizer tokenizer, int maxSequenceLength, int specialTokenOverhead) =>
         new MlChunkTokenizer(tokenizer, maxSequenceLength, specialTokenOverhead);
 
-    private static string WordPieceId(int maxSequenceLength, bool lowerCase) =>
+    /// <summary>The one spelling of the WordPiece id. Bump the version with any change to token counts.</summary>
+    internal static string WordPieceId(int maxSequenceLength, bool lowerCase) =>
         string.Format(
             CultureInfo.InvariantCulture,
-            "wordpiece:{0}:{1}",
+            "wordpiece-v2:{0}:{1}",
             maxSequenceLength,
             lowerCase ? "uncased" : "cased");
 }

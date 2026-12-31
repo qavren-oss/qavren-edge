@@ -23,10 +23,11 @@ public static class TestClock
 /// A whitespace tokenizer shaped like <see cref="ChunkModelProfile.MiniLmL6V2Int8"/>: a 256-token
 /// ceiling and an overhead of 2, so <c>ChunkOptions.Resolve</c> produces the real 222 / 32 / 27.
 /// </summary>
-public sealed class FakeChunkTokenizer(int maxSequenceLength = 256, int specialTokenOverhead = 2)
+public sealed class FakeChunkTokenizer(
+    int maxSequenceLength = 256, int specialTokenOverhead = 2, string id = "fake-whitespace")
     : IChunkTokenizer
 {
-    public string Id => "fake-whitespace";
+    public string Id => id;
 
     public int MaxSequenceLength => maxSequenceLength;
 

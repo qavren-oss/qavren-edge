@@ -23,4 +23,8 @@
     <PackageReference Include="Microsoft.Extensions.Logging" />
     <ProjectReference Include="..\..\src\Qavren.Edge.Ingestion.Onnx\Qavren.Edge.Ingestion.Onnx.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\..\embeddings\tests\fixtures\WordPieceReference.cs" Link="Fixtures\WordPieceReference.cs" />
+  </ItemGroup>
 </Project>

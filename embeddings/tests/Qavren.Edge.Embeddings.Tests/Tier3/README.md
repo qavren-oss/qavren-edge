@@ -26,7 +26,8 @@ in the local staging directory. Review SHA-256 on the Ryzen 7 5825U host was
 `5c87c137a26c817e6e8ce7bb9f96eeff33127b667ab911ab426a6620607cda7d`.
 The controlled .NET comparison requires cosine distance at most 0.0001
 and norm within 0.00001 of one. The study isolates the underscore in both
-prefixes to match the reference tokenizer. The shipped preset does not.
+prefixes, which 1.0.x needed to match the reference tokenizer. The shipped
+preset now matches without it, and `Shipping_preset_matches_reference` checks that.
 See [Plan 09](../../../../docs/superpowers/plans/2026-12-25-roadmap/09-embedding-widths.md)
 for the decision and reproduction steps.
 

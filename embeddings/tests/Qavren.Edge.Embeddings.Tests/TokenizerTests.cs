@@ -1,6 +1,7 @@
 using Qavren.Edge.Embeddings.Onnx;
 using Qavren.Edge.Embeddings.Onnx.Internal;
 using Qavren.Edge.Embeddings.Tests.Fakes;
+using Qavren.Edge.Tests.Fixtures;
 using Xunit;
 
 namespace Qavren.Edge.Embeddings.Tests;
@@ -222,5 +223,94 @@ public class TokenizerTests
         Assert.True(index > 0);
         Assert.True(index < Text.Length);
         Assert.Equal(2, tokenizer.CountTokens(Text.AsSpan(0, index)));
+    }
+
+    [Theory]
+    [MemberData(nameof(WordPieceReference.Cases), MemberType = typeof(WordPieceReference))]
+    public void TokenIdsMatchTheReferenceTokenizer(string text, int[] expected)
+    {
+        using var vocabulary = WordPieceReference.Vocabulary();
+        using var tokenizer = EdgeTokenizer.CreateWordPiece(vocabulary);
+
+        var batch = tokenizer.EncodeBatch([text], maxSequenceLength: 64, buckets: [64]);
+
+        Assert.Equal(expected, batch.InputIds[..batch.TokenCounts[0]].Select(id => (int)id));
+        Assert.Equal(expected.Length - 2, tokenizer.CountTokens(text));
+    }
+
+    [Fact]
+    public void AccentsAreStrippedWhereStringNormalizeCannot()
+    {
+        // InvariantGlobalization is on repo-wide, as it may be in a mobile host, and Normalize then
+        // leaves non-ASCII text alone. Skipped on a lane that has ICU: nothing is proved there.
+        const string Accented = "Caf\u00E9";
+        Assert.SkipUnless(
+            Accented.Normalize(System.Text.NormalizationForm.FormD) == Accented,
+            "ICU normalization is available on this lane.");
+
+        using var vocabulary = WordPieceReference.Vocabulary();
+        using var tokenizer = EdgeTokenizer.CreateWordPiece(vocabulary);
+        Span<int> ids = stackalloc int[8];
+
+        Assert.Equal(3, tokenizer.Encode(Accented, 8, ids, out _));
+        Assert.Equal(7668, ids[1]);
+    }
+
+    [Theory]
+    [InlineData(false, false, "Caf\u00E9")]
+    [InlineData(false, true, "Cafe")]
+    [InlineData(true, false, "cafe")]
+    public void AccentsFollowLowerCasingUnlessAskedFor(bool lowerCase, bool removeMarks, string word)
+    {
+        using var vocabulary = new MemoryStream(
+            System.Text.Encoding.UTF8.GetBytes($"[PAD]\n[UNK]\n[CLS]\n[SEP]\n[MASK]\n{word}\n"));
+        using var tokenizer = EdgeTokenizer.CreateWordPiece(
+            vocabulary,
+            new WordPieceTokenizerOptions { LowerCase = lowerCase, RemoveNonSpacingMarks = removeMarks });
+        Span<int> ids = stackalloc int[8];
+
+        Assert.Equal(3, tokenizer.Encode("Caf\u00E9", 8, ids, out _));
+        Assert.Equal(5, ids[1]);
+    }
+
+    [Theory]
+    [InlineData("Cafe\u0301 water damage", 1, "Cafe\u0301")]
+    [InlineData("Cafe\u0301 water damage", 2, "Cafe\u0301 water ")]
+    [InlineData("\u1E69 water damage", 2, "\u1E69 water ")]
+    [InlineData("\u4E2D\u56FD water", 1, "\u4E2D")]
+    [InlineData("\u4E2D\u56FD water damage", 3, "\u4E2D\u56FD water ")]
+    [InlineData("\uD55C\uAE00 water damage", 2, "\uD55C\uAE00 water ")]
+    [InlineData("\u0BCA water damage", 2, "\u0BCA water ")]
+    [InlineData("\U00020000\U00020001 water", 1, "\U00020000")]
+    [InlineData("\U00020000\U00020001 water", 2, "\U00020000\U00020001 ")]
+    [InlineData("\u200B\u200Bwater damage", 1, "\u200B\u200Bwater")]
+    [InlineData("water\u0001\u0002 damage", 1, "water\u0001\u0002")]
+    [InlineData("wa\u0001ter\u0001 damage note", 2, "wa\u0001ter\u0001 damage ")]
+    [InlineData("water\n\ndamage note", 2, "water\n\ndamage ")]
+    [InlineData("water damage\u0301", 9, "water damage\u0301")]
+    [InlineData("\u4E2D\uD55C\u0001", 99, "\u4E2D\uD55C\u0001")]
+    public void IndexByTokenCountIndexesTheOriginalText(string text, int maxTokens, string prefix)
+    {
+        using var tokenizer = TestVocabulary.Tokenizer();
+
+        var index = tokenizer.IndexByTokenCount(text, maxTokens, out var tokenCount);
+
+        Assert.Equal(prefix.Length, index);
+        Assert.Equal(tokenCount, tokenizer.CountTokens(text.AsSpan(0, index)));
+    }
+
+    [Fact]
+    public void TheDecompositionTableIsWholeAndCanonical()
+    {
+        // The generator prints the count. A stale, cut or hand-edited table changes it.
+        Assert.Equal(2053, BertDecompositions.Table.Split(' ').Length);
+
+        var normalizer = BertTextNormalizer.Configure(new(), lowerCase: false, stripAccents: true).Normalizer!;
+        Assert.Equal("s", normalizer.Normalize("\u1E69")); // two levels deep
+        Assert.Equal("A", normalizer.Normalize("\u212B")); // a singleton: ANGSTROM SIGN
+        Assert.Equal("\u1112\u1161\u11AB", normalizer.Normalize("\uD55C")); // Hangul, by arithmetic
+        Assert.Equal("\u1100\u1161", normalizer.Normalize("\uAC00")); // Hangul with no final consonant
+        Assert.Equal("\uFB01", normalizer.Normalize("\uFB01")); // a compatibility ligature stays
+        Assert.Equal(" \U0002A600 ", normalizer.Normalize("\U0002FA1D")); // the last entry
     }
 }

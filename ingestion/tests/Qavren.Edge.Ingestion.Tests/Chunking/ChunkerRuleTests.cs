@@ -294,9 +294,9 @@ public sealed class ChunkerRuleTests
             Block(Text, "| gamma | three |", DocumentBlockKind.TableRow),
         };
 
-        // Measured against the real vocabulary: the whole table section costs 14 tokens, and
-        // header + alpha + beta is exactly 6 while header + alpha + beta + gamma is 8.
-        var options = Budget(maxTokens: 6);
+        // Measured against the real vocabulary: the whole table section costs 31 tokens, and
+        // header + alpha + beta is exactly 15 while header + alpha + beta + gamma is 20.
+        var options = Budget(maxTokens: 15);
         var chunks = new MarkdownHeadingChunker()
             .Chunk(Document(Text, blocks), options, ChunkingHarness.Tokenizer)
             .ToList();

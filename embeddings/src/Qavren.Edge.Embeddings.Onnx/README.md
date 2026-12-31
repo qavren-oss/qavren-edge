@@ -31,5 +31,10 @@ var vector = (await embed.GenerateAsync(["roof leak above the kitchen"]))[0].Vec
 property whose vector source is a `string`, so most apps never call it directly.
 That first vector generation still requires the explicit provisioning step above.
 
+Token ids match the Hugging Face tokenizer of each preset, with or without
+`InvariantGlobalization`. Vectors made by `1.0.x` used a different tokenization
+and cannot be mixed with new ones. Re-embed any vectors you store yourself.
+See [upgrading](https://github.com/qavren-oss/qavren-edge/blob/main/docs/site/upgrading.md#5-token-ids-now-match-the-reference-tokenizer).
+
 Sub-project README: [embeddings/README.md](https://github.com/qavren-oss/qavren-edge/blob/main/embeddings/README.md).
 MIT licensed. https://github.com/qavren-oss/qavren-edge

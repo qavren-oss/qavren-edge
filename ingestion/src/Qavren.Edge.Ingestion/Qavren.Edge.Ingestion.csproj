@@ -41,5 +41,9 @@
        between them. -->
   <ItemGroup>
     <Compile Include="..\..\..\embeddings\src\Qavren.Edge.VectorData\Internal\SqliteTransactionCommands.cs" Link="Internal\Shared\SqliteTransactionCommands.cs" />
+    <!-- Linked for the same reason: this package must not reference Qavren.Edge.Embeddings.Onnx,
+         which brings ONNX Runtime, yet its token counts must be the encoder's. -->
+    <Compile Include="..\..\..\embeddings\src\Qavren.Edge.Embeddings.Onnx\Internal\BertTextNormalizer.cs" Link="Internal\Shared\BertTextNormalizer.cs" />
+    <Compile Include="..\..\..\embeddings\src\Qavren.Edge.Embeddings.Onnx\Internal\BertDecompositions.g.cs" Link="Internal\Shared\BertDecompositions.g.cs" />
   </ItemGroup>
 </Project>
