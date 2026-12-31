@@ -327,6 +327,35 @@ public sealed class SelectedMetadataTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Listing_the_metadata_gives_the_keys_as_the_host_spelled_them(bool materialised)
+    {
+        string[] listed = [];
+        var extractor = new TenantExtractor
+        {
+            OnExtract = i => listed = [.. new Dictionary<string, string>(i.Metadata!, StringComparer.OrdinalIgnoreCase).Keys],
+        };
+        using var host = await IngestionTestHost.StartAsync(o =>
+        {
+            Declare(o);
+            o.Extractors.Add(extractor);
+        });
+        var item = Item("a.txt", "alpha", null) with
+        {
+            Metadata = new ReadOnlyDictionary<string, string>(
+                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Tenant"] = "red" }),
+        };
+
+        await host.Pipeline.RunAsync(
+            materialised ? IngestionSource.Items([item], "memory") : Streamed(item), cancellationToken: Token);
+
+        Assert.Equal(["red"], extractor.Extracted);
+        Assert.Equal(["Tenant"], listed);
+        Assert.Equal("red", (await RowsAsync(host))["a.txt"].Tenant);
+    }
+
+    [Theory]
     [InlineData("filter")]
     [InlineData("CanExtract")]
     [InlineData("ExtractAsync")]
