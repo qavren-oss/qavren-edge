@@ -291,14 +291,22 @@ var item = new DocumentSourceItem("warranty.md", IngestionMediaTypes.Markdown, o
   fills it, so no value a document supplied counts as an access value. From
   `Access` to `Display`, a document can supply the new field's value when the host
   does not, so no access filter may use it.
+- Do not rename the old column to the new name or copy its values into the new
+  column. Values that are in a column when its kind is first recorded count as the
+  host's. A host may fill the column from its own data.
 - To retire an `Access` field, drop its index and its column in a migration of
   your own. Check there that the column exists, because a new database never had
   it. The record stays, so the name keeps its kind.
-- A database from a preview build that did not record kinds is refused with 6011
-  until you raise `MetadataMigrationVersion`. The migration then records the kinds
-  as you declare them. It trusts that the stored values were written under those
-  kinds and cannot check it. If an earlier build or a writer declared a field
-  `Display` that is `Access` now, declare it under a new name instead.
+- A database from a preview build that did not record kinds is refused with 6011.
+  So is a run that declares no field, when an earlier run wrote the collection's
+  rows under declared fields and their columns are still there. Declare every field
+  the database had, each with the kind it had, and raise
+  `MetadataMigrationVersion`, or drop the fields' indexes and columns. A run does
+  not notice a field you leave out while you declare others.
+- That migration records the kinds as you declare them. It trusts that the stored
+  values were written under those kinds and cannot check it. If an earlier build or
+  a writer declared a field `Display` that is `Access` now, declare it under a new
+  name instead.
 - An `Access` field of type `string` whose column already exists must use
   SQLite's `BINARY` collation, the default. A run is refused with
   [6011](../foundation/docs/errors.md) over any other collation. Under `NOCASE` a
@@ -326,7 +334,9 @@ per-request metadata scope. Declared fields cannot be combined with
 before its first write, and an access value is written before any extractor is
 asked. Rows change only when a run reaches their document, so
 after changing an item's values or the policy version, run ingestion before
-serving searches. Host-defined triggers on the collection's table or on the
+serving searches. A run and a writer check the declarations once, when they
+start, so do not migrate a database while another process is ingesting into it.
+Host-defined triggers on the collection's table or on the
 ingestion state tables that suppress or rewrite the library's writes are not
 supported.
 
