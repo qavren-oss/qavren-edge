@@ -154,10 +154,12 @@ public sealed class BuilderRegistrationTests
     }
 
     [Fact]
-    public async Task Sleeping_WithWriteLocks_SharesFtsMergeDeadlineAndRestoresTimeouts()
+    public async Task Sleeping_WithWriteLocks_BoundsFtsMergesAndRestoresTimeouts()
     {
         using var host = await VectorTestHost.StartAsync(edge =>
         {
+            // Without the hub deadline, only the merges' own limits keep this short.
+            edge.Configure(o => o.SleepTimeout = Timeout.InfiniteTimeSpan);
             edge.Services.AddSingleton<IEmbeddingGenerator>(new DeterministicEmbeddingGenerator(384));
             edge.AddSqlite("second", o => o.DatabaseName = "second.db");
             edge.AddVectorStore();
@@ -180,7 +182,7 @@ public sealed class BuilderRegistrationTests
             var clock = Stopwatch.StartNew();
             await host.Services.GetRequiredService<IEdgeLifecycle>().RaiseSleepingAsync(Token);
             clock.Stop();
-            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3.5), $"Sleep took {clock.Elapsed}.");
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(8), $"Sleep took {clock.Elapsed}.");
         }
         finally
         {

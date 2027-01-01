@@ -455,7 +455,7 @@ public sealed partial class EdgeDatabase : IEdgeDatabase, IDisposable
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
         }
-        catch (SqliteException) when (cancellationToken.IsCancellationRequested)
+        catch (SqliteException ex) when (cancellationToken.IsCancellationRequested && ex.SqliteErrorCode == SQLitePCL.raw.SQLITE_INTERRUPT)
         {
         }
         catch (Exception ex)

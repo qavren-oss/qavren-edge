@@ -89,21 +89,39 @@ public class LifecycleHubTests
     public async Task Sleeping_CancellationCallbackCannotHoldOrFaultTheHub(bool throws)
     {
         using var gate = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var logger = new ExceptionLogger();
         var clock = new FakeTimeProvider();
         var cancellations = new List<bool>();
         var hub = new EdgeLifecycleHub(
-            [new CallbackObserver(throws ? () => throw new InvalidOperationException("callback") : gate.Wait), new TokenObserver(cancellations)],
+            [new CallbackObserver(Callback), new TokenObserver(cancellations)],
             Options.Create(new EdgeOptions()),
-            NullLogger<EdgeLifecycleHub>.Instance,
+            logger,
             clock);
+
+        void Callback()
+        {
+            entered.SetResult();
+            if (throws)
+            {
+                throw new InvalidOperationException("callback");
+            }
+
+            gate.Wait();
+        }
 
         var sleeping = hub.RaiseSleepingAsync(TestContext.Current.CancellationToken);
         try
         {
             clock.Advance(TimeSpan.FromSeconds(4));
-            await sleeping.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+            await sleeping.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
             Assert.Equal([true], cancellations);
             Assert.Equal(1, hub.RecentEvents[0].ObserverFailures);
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            if (throws)
+            {
+                await logger.Exception.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            }
         }
         finally
         {

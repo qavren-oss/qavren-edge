@@ -100,7 +100,7 @@ public sealed class EdgeLifecycleHub : IEdgeLifecycle
         var cutOff = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void CutOff()
         {
-            _ = stop!.CancelAsync();
+            _ = ObserveAbandonedAsync(stop!.CancelAsync(), "cancellation callback", kind);
             cutOff.TrySetResult();
         }
 
@@ -122,7 +122,7 @@ public sealed class EdgeLifecycleHub : IEdgeLifecycle
                 {
                     failures++;
                     s_observerCutOff(_logger, observer.GetType().FullName, null);
-                    _ = ObserveAbandonedAsync(task, observer, kind);
+                    _ = ObserveAbandonedAsync(task, observer.GetType().FullName, kind);
                     continue;
                 }
 
@@ -152,7 +152,7 @@ public sealed class EdgeLifecycleHub : IEdgeLifecycle
         }
     }
 
-    private async Task ObserveAbandonedAsync(Task task, IEdgeLifecycleObserver observer, EdgeLifecycleEventKind kind)
+    private async Task ObserveAbandonedAsync(Task task, string? source, EdgeLifecycleEventKind kind)
     {
         try
         {
@@ -164,7 +164,7 @@ public sealed class EdgeLifecycleHub : IEdgeLifecycle
         }
         catch (Exception ex)
         {
-            s_observerFailed(_logger, observer.GetType().FullName, kind, ex);
+            s_observerFailed(_logger, source, kind, ex);
         }
     }
 }

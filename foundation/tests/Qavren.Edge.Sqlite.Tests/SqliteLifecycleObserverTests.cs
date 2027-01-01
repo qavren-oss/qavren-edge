@@ -110,20 +110,20 @@ public class SqliteLifecycleObserverTests
         var connection = await host.Database.OpenConnectionAsync(ct);
         await using (connection.ConfigureAwait(false))
         {
+            // The statement cancels itself, so cancellation always arrives while it is running.
             using var stop = new CancellationTokenSource();
-            var running = Task.Run(
-                () =>
-                {
-                    stop.CancelAfter(TimeSpan.FromMilliseconds(500));
-                    return SleepSqliteCommand.Execute(
-                        connection,
-                        "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT count(*) FROM n;",
-                        stop.Token);
-                },
-                ct);
+            connection.CreateFunction("cancel_sleep", () =>
+            {
+                stop.Cancel();
+                return 1L;
+            });
 
-            var error = await Assert.ThrowsAsync<SqliteException>(() => running.WaitAsync(TimeSpan.FromSeconds(20), ct));
+            var error = Assert.Throws<SqliteException>(() => SleepSqliteCommand.Execute(
+                connection,
+                "WITH RECURSIVE n(x) AS (SELECT cancel_sleep() UNION ALL SELECT x + 1 FROM n WHERE x < 20000000) SELECT count(*) FROM n;",
+                stop.Token));
             Assert.Equal(SQLitePCL.raw.SQLITE_INTERRUPT, error.SqliteErrorCode);
+            Assert.Equal(5000L, await connection.ScalarAsync<long>("PRAGMA busy_timeout;", cancellationToken: ct));
         }
     }
 
