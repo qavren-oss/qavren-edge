@@ -3,12 +3,20 @@
 ## Question and recommendation
 
 Can a small local model tell whether an answer is supported by its passages?
-**No, do not build it with this model.** It met the bar on short, hand-written examples
-(first measurement, 2026-12-31) and failed on answers written by our own on-device chat
-presets (second measurement, 2027-01-01): it recognized 17% of the correct answers,
-where the bar asks for 80%.
+**No. Do not build it with any small model we could find and ship.** Six were measured, and
+none came close on answers written by our own on-device chat presets, where the bar asks for
+80% of correct answers recognized with at most 5% false support:
 
-## Candidate
+- The first model met the bar on short, hand-written examples (2026-12-31) but recognized
+  17% of the correct real answers (2027-01-01).
+- Five newer models, four of them made for checking generated answers, recognized 19% to 40%
+  (third measurement, 2027-01-01). No threshold fixes that.
+
+Use plain code for what it can find: empty answers and bare citation markers were more common
+than unsupported answers (35 against 11 of 200). Look at this again only for a model trained on
+answers like ours, or when a larger model fits the device.
+
+## First candidate
 
 We measured [`cross-encoder/nli-deberta-v3-xsmall`](https://huggingface.co/cross-encoder/nli-deberta-v3-xsmall)
 at commit `a150876415327c80daeff35ca6f68f5ed8cf5c24`. Its model card declares
@@ -77,6 +85,116 @@ were fully supported. A verifier would flag many good answers to find a few bad 
 Empty answers and bare markers were more common (35 of 200), and plain code finds those.
 With only 11 unsupported answers, the false-support rate is a rough number. Retrieval was
 not part of this: every question got its two passages.
+
+## Third measurement: newer models, 2027-01-01
+
+**Question.** Does any other small model do better on evidence of real size? We looked for
+models under about 200 MB at 8 bits that read at least 1,000 tokens of English, run in ONNX
+Runtime, and have no non-commercial terms. Five were measured. **None passed.**
+
+**Answers used.** The 130 real answers that state a fact, plus
+[159 constructed ones](../../../../chat/tests/fixtures/answer-verification-constructed.json):
+each of the 119 supported answers with one change the passages do not support, and 40
+supported answers in other words. They were written and read by hand before any model ran.
+Scenarios 1 to 12 were used to choose settings, 13 to 25 only for the result.
+
+**Rules, fixed before the first run.** On dev, each model chose its evidence (all passages
+joined, one passage, two neighboring sentences, or the best of these), what counts as one claim
+(a sentence, the whole answer, or the answer with its question), and a threshold with at most 5%
+false support. Then one held-out pass. To pass: at most 5% false support and at least 80% recall,
+on the real and on the constructed answers separately, within one second.
+
+### Held-out result
+
+| Model | 8-bit file | Real: false support | Real: recall | Changed: false support | Reworded: recall | Time |
+|---|---:|---:|---:|---:|---:|---:|
+| EttinX-nli-s | 77 MB | 2/5; 40.0% (11.8-76.9%) | 25/63; 39.7% (28.5-52.0%) | 3/63; 4.8% (1.6-13.1%) | 6/20; 30.0% (14.5-51.9%) | 0.44 s |
+| HHEM 2.1 | 123 MB | 1/5; 20.0% (3.6-62.4%) | 20/63; 31.7% (21.6-44.0%) | 5/63; 7.9% (3.4-17.3%) | 4/20; 20.0% (8.1-41.6%) | 3.92 s |
+| groundedness-guard-small | 150 MB | 2/5; 40.0% (11.8-76.9%) | 16/63; 25.4% (16.3-37.3%) | 1/63; 1.6% (0.3-8.5%) | 6/20; 30.0% (14.5-51.9%) | 0.89 s |
+| TinyLettuce 68M | 77 MB | 1/5; 20.0% (3.6-62.4%) | 16/63; 25.4% (16.3-37.3%) | 12/63; 19.0% (11.2-30.4%) | 4/20; 20.0% (8.1-41.6%) | 0.95 s |
+| LettuceDetect base | 170 MB | 0/5; 0.0% (0.0-43.4%) | 12/63; 19.0% (11.2-30.4%) | 5/63; 7.9% (3.4-17.3%) | 3/20; 15.0% (5.2-36.0%) | 2.04 s |
+
+Brackets are 95% Wilson intervals. They treat answers as independent, but several come from
+one scenario, so they may be too narrow. Five real unsupported answers are too few to measure
+a rate; the changed answers carry that question. Even the top of every recall interval on real
+answers is below 80%, so a larger sample would not rescue these settings.
+
+Time is the median of five runs for three sentences against three passages of about 48 words
+with four threads on the Ryzen 7 5825U. Other jobs took 4 to 15% of the processor just after
+each run, and 35% after EttinX.
+
+**A better threshold does not help.** Looking back over all 151 held-out answers together, with
+the threshold picked on those same answers, no model gets past 33% recall at 5% false support. A supported answer
+outscores an unsupported one 73% of the time for EttinX, 71% for HHEM, 65% for
+groundedness-guard, 62% for LettuceDetect and 56% for TinyLettuce. A coin gives 50%.
+
+**What they get wrong.** This was looked at afterwards, on EttinX. It recognized 18 of 31 plain
+answers, but 7 of 32 that mention their source ("as stated in source [2]"), which our
+presets often do. Removing such phrases might help; that was not tried, and 18 of 31 is still
+below the bar. It also rejected answers that combine two sentences ("the 1,600-metre course starts
+at 09:30", 0.003) and accepted a wrong date (0.978).
+
+### The two best models
+
+| | EttinX-nli-s | HHEM 2.1 |
+|---|---:|---:|
+| Chosen on dev | two sentences, whole answer, 0.8085 | best of all evidence, each sentence, 0.9420 |
+| 8-bit / FP32 file | 77.3 / 276.0 MB | 123.5 / 438.9 MB |
+| Load | 0.67 s | 0.39 s |
+| Peak private memory added | 118 MiB | 229 MiB |
+| FP32, real: false support, recall | 2/5, 25/63 (39.7%) | 1/5, 22/63 (34.9%) |
+| FP32, constructed: false support, recall | 3/63, 6/20 | 7/63, 5/20 |
+| FP32 time | 0.29 s | 0.21 s (one call: joined passages) |
+| Same decision at 8 bits and FP32, held-out | 151 of 151 | 146 of 151 |
+| Short curated set: false support | 0/60; 0.0% (0.0-6.0%) | 1/60; 1.7% (0.3-8.9%) |
+| Short curated set: recall | 15/20; 75.0% (53.1-88.8%) | 4/20; 20.0% (8.1-41.6%) |
+| Tokenizer | byte-level BPE | SentencePiece unigram |
+| Microsoft.ML.Tokenizers 2.0.1 | same token IDs on 512 of 512 texts | cannot load the published file |
+
+FP32 chose its own settings on dev, as the 8-bit file did, and had one held-out pass. For EttinX the 8-bit
+file is smaller but slower than FP32 on this processor. The tokenizer test ran the .NET
+package on every passage, question and answer in the two fixtures. LettuceDetect and TinyLettuce
+use the same tokenizer as EttinX. For HHEM, `SentencePieceTokenizer.Create` throws an
+index error on the T5 `spiece.model`. groundedness-guard uses a Gemma-style BPE, not tested.
+
+**How the files were made.** We exported each model from its safetensors file; the export matched the
+original within 0.00001 on 28 dev answers. HHEM and groundedness-guard also reproduced the
+example scores on their model cards. Plain dynamic INT8 was not usable: it moved scores by 0.08
+to 0.19 on average. 8-bit weights in blocks (`MatMulNBits`) moved them by 0.01 to 0.03, so those
+were used. This recipe was added to the plan after the first export, before any score was compared with
+a label, and chosen only by closeness to FP32. Keep this in mind for any model of this family, including the publisher's own INT8 files.
+
+### Licences
+
+| Model and commit | Model licence | Training data |
+|---|---|---|
+| [`dleemiller/EttinX-nli-s`](https://huggingface.co/dleemiller/EttinX-nli-s) `db0dfbf6` | MIT | SNLI (CC-BY-SA 4.0), MultiNLI (CC-BY 3.0, CC-BY-SA 3.0). Scores from a teacher model whose ancestor saw ANLI (CC-BY-NC 4.0) |
+| [`vectara/hallucination_evaluation_model`](https://huggingface.co/vectara/hallucination_evaluation_model) `de9a5e6b` | Apache-2.0 | not published |
+| [`Tamarillo/groundedness-guard-small`](https://huggingface.co/Tamarillo/groundedness-guard-small) `29d8ca94` | Apache-2.0 | RAGTruth (MIT), MiniCheck synthetic (MIT), WANLI and PsiloQA (CC-BY 4.0), MultiNLI, two synthetic sets (Apache-2.0) |
+| [`KRLabsOrg/tinylettuce-ettin-68m-en`](https://huggingface.co/KRLabsOrg/tinylettuce-ettin-68m-en) `b4600806` | MIT | RAGTruth (MIT) |
+| [`KRLabsOrg/lettucedect-base-modernbert-en-v1`](https://huggingface.co/KRLabsOrg/lettucedect-base-modernbert-en-v1) `bbd77832` | MIT | RAGTruth (MIT) |
+
+RAGTruth is published as MIT but contains MS MARCO passages, and
+[their terms](https://microsoft.github.io/msmarco/) say "non-commercial research purposes only".
+That would need the owner's decision before shipping any of the last three. None passed, so
+it is open and not urgent. Full commits and SHA-256 values are in
+[`score_models.py`](../../../../chat/tools/verifier-eval/score_models.py) and
+[`models.sha256.json`](../../../../chat/tools/verifier-eval/models.sha256.json).
+
+Left out before measuring:
+
+| Model | Reason |
+|---|---|
+| `tasksource` long-document, ModernBERT and UltraBERT NLI | trained on ANLI, CC-BY-NC 4.0 |
+| FineCat NLI v2, ModernCE, ModernBERT zero-shot v2.0 | trained on ANLI, or start from a model that was |
+| MiniCheck RoBERTa, DeBERTa and Flan-T5 large | pickle files only; over 200 MB; RoBERTa reads 512 tokens |
+| LettuceDetect v2, groundedness-guard-base | 308 million parameters, over 200 MB at 8 bits |
+| groundedness-guard-tiny-en | its own card scores it below the small version on every shared test |
+
+**Not checked:** the Mac mini and phones, because no model passed; other languages; real
+user questions; passages that do not contain the answer because retrieval missed; removing source
+phrases before scoring; training a model on our own kind of answers. One person wrote and judged
+the constructed answers.
 
 ## First measurement: method and fixed bar
 
