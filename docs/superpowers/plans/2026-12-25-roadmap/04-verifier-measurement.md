@@ -4,8 +4,8 @@
 
 Can a small local model tell whether an answer is supported by its passages?
 **Measure more first.** The INT8 results meet the fixed bar, but the sample is small
-and artificial. Before building an interface, have a second person check the labels
-and test real on-device model answers against the passages actually shown.
+and artificial. Before building an interface, test answers written by a real
+on-device model against the passages it was shown.
 
 ## Candidate
 
@@ -37,7 +37,11 @@ The test used Python 3.14.8 and ONNX Runtime 1.30.0.
 repo-authored pairs: 80 dev and 80 held-out, with 20 per label in each split.
 Each scenario has four labeled answer variants, all kept in the same split; no
 passage or answer text is shared between splits. The same author wrote the new
-passages and answers and judged all labels; none changed after inference. Cases include
+passages and answers and judged all labels; none changed after inference. A later
+independent review read all 160 pairs and agreed with every supported or not-supported
+judgement. One finer label is debatable: `av-10-insufficient_evidence` ("must" where the
+passage says "may") could be called contradicted. It is a dev pair and not supported
+either way, so no result changes. Cases include
 numbers, units, dates, negation, modality, swapped names, multi-passage support,
 tables, superseded versions, long passages and multi-sentence answers.
 
@@ -118,6 +122,10 @@ Both variants made the same four mistakes:
 | `av-33-partially_supported` | False support: the kit location followed from both passages, but its contents were not listed. |
 | `av-35-contradicted` | False support: the table says the lantern is ready, not waiting. |
 | `av-39-supported` | False rejection: all three claims were stated in the long notice. |
+
+The INT8 file measured is the publisher's build for x64 processors with AVX2. Phones
+would need its ARM64 build, a different file whose scores can differ, so measure that one
+before choosing a threshold.
 
 Not measured: phones, other languages, real user answers, tokenizer compatibility
 with this model in .NET, or the effect of different processors and runtime versions.
