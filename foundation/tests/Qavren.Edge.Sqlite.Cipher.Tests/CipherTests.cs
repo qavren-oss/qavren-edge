@@ -18,6 +18,49 @@ namespace Qavren.Edge.Sqlite.Cipher.Tests;
 public class CipherTests
 {
     [Fact]
+    public async Task Released_1_1_0_database_remains_readable_and_writable()
+    {
+        Assert.SkipUnless(NativePresent, "qedge_sqlcipher was not built on this machine.");
+        var root = NewRoot();
+        var services = await StartAsync(root, null, TestContext.Current.CancellationToken).ConfigureAwait(true);
+        await using var scope = services.ConfigureAwait(true);
+        var path = Path.Combine(root, "released-1.1.0.db");
+        using (var fixture = typeof(CipherTests).Assembly.GetManifestResourceStream("fixtures/released-1.1.0.db")!)
+        using (var file = File.Create(path))
+        {
+            fixture.CopyTo(file);
+        }
+
+        var settings = new SqliteConnectionStringBuilder
+        {
+            DataSource = path,
+            Password = "test-only-fixture-passphrase",
+            Pooling = false,
+        };
+        using (var connection = new SqliteConnection(settings.ToString()))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT body FROM notes WHERE id=1";
+            Assert.Equal("fixture released database", command.ExecuteScalar());
+            command.CommandText = "SELECT rowid FROM notes_fts WHERE notes_fts MATCH 'fixture'";
+            Assert.Equal(1L, command.ExecuteScalar());
+            command.CommandText = "INSERT INTO notes VALUES(2, 'new native write')";
+            Assert.Equal(1, command.ExecuteNonQuery());
+        }
+
+        using (var connection = new SqliteConnection(settings.ToString()))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT body FROM notes WHERE id=2";
+            Assert.Equal("new native write", command.ExecuteScalar());
+            command.CommandText = "PRAGMA quick_check";
+            Assert.Equal("ok", command.ExecuteScalar());
+        }
+    }
+
+    [Fact]
     public async Task Backup_uses_the_independent_destination_key()
     {
         Assert.SkipUnless(NativePresent, "qedge_sqlcipher was not built on this machine.");
@@ -323,8 +366,8 @@ public class CipherTests
             // an empty native block: no library, no path, no versions.
             Assert.Contains(report.Components, c => c.Name == "Qavren.Edge.Sqlite.Native.Cipher");
             Assert.Equal("v0.1.9", report.Native["vecVersion"]);
-            Assert.False(string.IsNullOrEmpty(report.Native["sqliteVersion"]));
-            Assert.False(string.IsNullOrEmpty(report.Native["cipherVersion"]));
+            Assert.Equal("3.55.0", report.Native["sqliteVersion"]);
+            Assert.Equal("4.22.0", report.Native["cipherVersion"]);
 
             // resolvedPath is not asserted: the DllImport resolver is installed once per process, by
             // whichever provider instance got there first, and this test process creates several.

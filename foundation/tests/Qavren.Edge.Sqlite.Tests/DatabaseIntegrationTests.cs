@@ -11,6 +11,44 @@ namespace Qavren.Edge.Sqlite.Tests;
 public class DatabaseIntegrationTests
 {
     [Fact]
+    public async Task Released_1_1_0_database_remains_readable_and_writable()
+    {
+        var host = await EdgeTestHost.StartAsync(cancellationToken: TestContext.Current.CancellationToken);
+        await using var hostScope = host.ConfigureAwait(false);
+        var path = Path.Combine(host.Root, "released-1.1.0.db");
+        using (var fixture = typeof(DatabaseIntegrationTests).Assembly.GetManifestResourceStream("fixtures/released-1.1.0.db")!)
+        using (var file = File.Create(path))
+        {
+            fixture.CopyTo(file);
+        }
+
+        var settings = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false };
+        using (var connection = new SqliteConnection(settings.ToString()))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT body FROM notes WHERE id=1";
+            Assert.Equal("fixture released database", command.ExecuteScalar());
+            command.CommandText = "SELECT rowid FROM notes_fts WHERE notes_fts MATCH 'fixture'";
+            Assert.Equal(1L, command.ExecuteScalar());
+            command.CommandText = "SELECT rowid FROM notes_vec WHERE embedding MATCH vec_f32('[1,0,0]') AND k=1";
+            Assert.Equal(1L, command.ExecuteScalar());
+            command.CommandText = "INSERT INTO notes VALUES(2, 'new native write')";
+            Assert.Equal(1, command.ExecuteNonQuery());
+        }
+
+        using (var connection = new SqliteConnection(settings.ToString()))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT body FROM notes WHERE id=2";
+            Assert.Equal("new native write", command.ExecuteScalar());
+            command.CommandText = "PRAGMA quick_check";
+            Assert.Equal("ok", command.ExecuteScalar());
+        }
+    }
+
+    [Fact]
     public async Task Backup_pins_a_snapshot_while_a_writer_commits()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -27,7 +65,7 @@ public class DatabaseIntegrationTests
 
         var info = await host.Database.GetInfoAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal("3.53.4", info.SqliteVersion);
+        Assert.Equal("3.55.0", info.SqliteVersion);
         Assert.Equal("v0.1.9", info.VecVersion);   // leading 'v' is part of SQLITE_VEC_VERSION
         Assert.False(info.IsEncrypted);
     }

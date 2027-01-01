@@ -1,12 +1,12 @@
 {
   "$comment": "Upstream C source pins. Dependabot cannot see these; upstream-pins.yml opens a monthly issue listing newer tags.",
   "sqlite": {
-    "version": "3.53.4",
-    "url": "https://sqlite.org/2026/sqlite-amalgamation-3530400.zip",
-    "archive": "sqlite-amalgamation-3530400.zip",
-    "extractedDir": "sqlite-amalgamation-3530400",
+    "version": "3.55.0",
+    "url": "https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip",
+    "archive": "sqlite-amalgamation-3550000.zip",
+    "extractedDir": "sqlite-amalgamation-3550000",
     "hashAlgorithm": "sha3_256",
-    "hash": "628a44cfe82c66aed1ccbbe85a562d2e33ebe64b3288981ed76285612227934e"
+    "hash": "d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214"
   },
   "sqliteVec": {
     "version": "0.1.9",
@@ -18,13 +18,13 @@
     "hash": "3acd67cb4aff080c7050926fd3cf8227905fe5b7ee3829d8ee5024ab1283cf61"
   },
   "sqlcipher": {
-    "version": "4.19.0",
-    "tag": "v4.19.0",
-    "url": "https://github.com/sqlcipher/sqlcipher/archive/refs/tags/v4.19.0.tar.gz",
-    "archive": "sqlcipher-4.19.0.tar.gz",
-    "extractedDir": "sqlcipher-4.19.0",
+    "version": "4.22.0",
+    "tag": "v4.22.0",
+    "url": "https://github.com/sqlcipher/sqlcipher/archive/refs/tags/v4.22.0.tar.gz",
+    "archive": "sqlcipher-4.22.0.tar.gz",
+    "extractedDir": "sqlcipher-4.22.0",
     "hashAlgorithm": "sha256",
-    "hash": "7075f96cbabe45b4ecfc2e6b1745a625f856f695b0827a5506ce9ed85b906aa0"
+    "hash": "da37fa00352b7f95fbea49edbe564bceb6279ba780fe011caf6c3bf4d9807089"
   },
   "libtomcrypt": {
     "version": "1.18.2",

@@ -566,7 +566,7 @@ public class EdgeVectorStoreCollection<TKey, TRecord>
                     null,
                     $"SQLite {version} is below this provider's floor of 3.39. FULL OUTER JOIN needs 3.39, the " +
                     "rowid IN (...) push-down needs 3.38 and RETURNING needs 3.35. Qavren.Edge.Sqlite.Native pins " +
-                    "3.53.4, so this only fires when Qavren.Edge.Sqlite is pointed at a system SQLite.");
+                    "3.55.0, so this only fires when Qavren.Edge.Sqlite is pointed at a system SQLite.");
             }
         }
     }
