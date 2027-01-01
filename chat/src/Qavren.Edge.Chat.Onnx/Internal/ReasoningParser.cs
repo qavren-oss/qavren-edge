@@ -4,8 +4,8 @@ namespace Qavren.Edge.Chat.Internal;
 
 /// <summary>Splits a reply that opens with a <c>&lt;think&gt;</c> block into reasoning and answer.</summary>
 /// <remarks>
-/// Only text that could still be the start of a tag is held back. Leading whitespace is not: a model
-/// that emits nothing else would leave the caller without an update to stop it on.
+/// Only text that could still be the start of a tag is held back. The opening tag counts only as the
+/// very first text of the reply, so a model that does not think streams fragment for fragment.
 /// </remarks>
 internal sealed class ReasoningParser
 {
@@ -35,33 +35,25 @@ internal sealed class ReasoningParser
 
         if (_state == State.Start)
         {
-            var tag = text.TrimStart();
-            var opened = tag.StartsWith(Open, StringComparison.Ordinal);
-            if (!opened && !Open.StartsWith(tag, StringComparison.Ordinal))
+            if (text.StartsWith(Open, StringComparison.Ordinal))
             {
-                _state = State.Answer;
+                text = text[Open.Length..];
+                _state = State.ReasoningStart;
+            }
+            else if (Open.StartsWith(text, StringComparison.Ordinal))
+            {
+                _held = text;
+                return result;
             }
             else
             {
-                if (tag.Length < text.Length)
-                {
-                    result.Add(new TextContent(text[..^tag.Length]));
-                }
-
-                if (!opened)
-                {
-                    _held = tag;
-                    return result;
-                }
-
-                text = tag[Open.Length..];
-                _state = State.ReasoningStart;
+                _state = State.Answer;
             }
         }
 
         if (_state == State.ReasoningStart)
         {
-            text = text.TrimStart();
+            text = text.TrimStart('\r', '\n');
             if (text.Length == 0)
             {
                 return result;
@@ -96,7 +88,8 @@ internal sealed class ReasoningParser
 
         if (_state == State.AnswerStart)
         {
-            text = text.TrimStart();
+            // Line breaks only: leading spaces can be the indent of a Markdown code block.
+            text = text.TrimStart('\r', '\n');
             if (text.Length == 0)
             {
                 return result;

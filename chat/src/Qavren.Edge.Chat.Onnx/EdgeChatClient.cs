@@ -770,8 +770,10 @@ public sealed class EdgeChatClient : IChatClient
 
         if (keep)
         {
-            // Without the thinking: a caller sends back the answer, and that has to match.
-            var cachedText = turn.FullText + ReasoningParser.AnswerOf(result!.DecodedText);
+            // Without the thinking: a caller sends back the answer, and that has to match. Unless there
+            // is no answer: the bare prompt would match a retry and resume in the middle of the thinking.
+            var answer = ReasoningParser.AnswerOf(result!.DecodedText);
+            var cachedText = turn.FullText + (answer.Length > 0 ? answer : result.DecodedText);
             var entry = new ConversationCache.Entry(
                 turn.ConversationId!,
                 turn.Lease,

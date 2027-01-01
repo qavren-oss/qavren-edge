@@ -354,7 +354,8 @@ internal static class ChatDecodeLoop
 
         try
         {
-            if (reasoning.Finish() is { } held)
+            // Not after a cancel: the text before the held part may never have been delivered.
+            if (!cancelled && reasoning.Finish() is { } held)
             {
                 await writer.WriteAsync(Update(context, held), context.ConsumerGone).ConfigureAwait(false);
             }
