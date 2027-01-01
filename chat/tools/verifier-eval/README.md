@@ -10,3 +10,13 @@ artifacts\verifier-venv\Scripts\python.exe chat\tools\verifier-eval\evaluate.py
 The command downloads only pinned model and tokenizer assets, verifies their hashes,
 then tunes on dev and evaluates the held-out examples. It prints progress and tables;
 model files and intermediate output stay under `artifacts`.
+
+To generate new answers (not labels), run the presets separately from the repository root.
+The generator verifies the pinned files, appends each answer to `artifacts\verifier-eval-generated\answers.jsonl`, and resumes completed inputs.
+The warning override keeps NU1903 visible but nonfatal for the current SDK's ILCompiler dependency.
+
+```powershell
+New-Item -ItemType Directory -Force artifacts\verifier-eval\tools\generate; Copy-Item chat\tools\verifier-eval\generate\generate.cs artifacts\verifier-eval\tools\generate\generate.cs
+dotnet run --file artifacts\verifier-eval\tools\generate\generate.cs -p:TargetFrameworks=net10.0 -p:WarningsNotAsErrors=NU1903 -- (Get-Location).Path qwen 25
+dotnet run --file artifacts\verifier-eval\tools\generate\generate.cs -p:TargetFrameworks=net10.0 -p:WarningsNotAsErrors=NU1903 -- (Get-Location).Path llama 25
+```

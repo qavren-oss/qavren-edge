@@ -1,5 +1,7 @@
 import collections
 import json
+from pathlib import Path
+import re
 import unittest
 
 import evaluate
@@ -45,6 +47,46 @@ class EvaluationTests(unittest.TestCase):
         answers = {split: {x["answer"] for x in examples if x["split"] == split}
                    for split in ("dev", "held_out")}
         self.assertFalse(answers["dev"] & answers["held_out"])
+
+    def test_generated_fixture_shape_and_separation(self):
+        fixture = json.loads((Path(__file__).resolve().parents[2] / "tests" / "fixtures" /
+                              "answer-verification-generated.json").read_text(encoding="utf-8"))
+        scenarios = fixture["scenarios"]
+        self.assertEqual(len(scenarios), 25)
+        self.assertEqual(len({s["id"] for s in scenarios}), 25)
+        old = json.loads(evaluate.FIXTURE.read_text(encoding="utf-8"))["examples"]
+        old_passages = {passage for example in old for passage in example["passages"]}
+        all_passages = []
+        question_ids = []
+        labels = set(evaluate.LABELS) | {"refusal"}
+        models = {"qwen3-0.6b-int4", "llama-3.2-1b-instruct-int4"}
+        for scenario in scenarios:
+            passages = scenario["passages"]
+            self.assertTrue(2 <= len(passages) <= 4)
+            for passage in passages:
+                self.assertTrue(40 <= len(re.findall(r"\b\w+\b", passage)) <= 150)
+                self.assertLessEqual(len(passage), 1200)
+            all_passages.extend(passages)
+            questions = scenario["questions"]
+            self.assertEqual(len(questions), 4)
+            self.assertEqual(collections.Counter(q["kind"] for q in questions),
+                             {"answerable": 2, "partial": 1, "unanswerable": 1})
+            for question in questions:
+                question_ids.append(question["id"])
+                self.assertTrue(question["text"])
+                answers = question["answers"]
+                self.assertEqual(len(answers), 2)
+                self.assertEqual({a["modelId"] for a in answers}, models)
+                for answer in answers:
+                    self.assertTrue(answer["answer"])
+                    self.assertTrue(answer["finishReason"])
+                    self.assertIn(answer["label"], labels)
+                    self.assertTrue(answer["reason"])
+                    self.assertIsInstance(answer["unsure"], bool)
+        self.assertEqual(len(question_ids), 100)
+        self.assertEqual(len(set(question_ids)), 100)
+        self.assertEqual(len(all_passages), len(set(all_passages)))
+        self.assertFalse(old_passages.intersection(all_passages))
 
 
 if __name__ == "__main__":
