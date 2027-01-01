@@ -40,7 +40,7 @@ under the Apache License 2.0. https://github.com/UglyToad/PdfPig
 
 ## Markdig (BSD-2-Clause) — Qavren.Edge.Ingestion only
 
-Package id `Markdig`, version 1.6.0, licensed under the BSD 2-Clause License.
+Package id `Markdig`, version 1.8.0, licensed under the BSD 2-Clause License.
 https://github.com/xoofx/markdig
 
 ## DocumentFormat.OpenXml (MIT) — Qavren.Edge.Ingestion.OpenXml only
