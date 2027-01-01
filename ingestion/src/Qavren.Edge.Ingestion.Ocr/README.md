@@ -32,3 +32,6 @@ builder.UseQavrenEdge(edge => edge
 | `net10.0-ios` / `net10.0-maccatalyst` (15.1+) | Apple Vision (`VNRecognizeTextRequest`) | CoreGraphics (`CGPDFDocument`) |
 | `net10.0-windows10.0.19041.0` | `Windows.Media.Ocr.OcrEngine` | `Windows.Data.Pdf.PdfDocument` |
 | `net10.0-android` (API 24+) | App-supplied via `UseOcrRecognizer(...)` (for example bundled ML Kit) | `Android.Graphics.Pdf.PdfRenderer` |
+
+`PdfRenderer` reads only from a file, so on Android each rendered page copies the PDF, unencrypted, into
+the app's private cache directory. The copy is deleted as soon as the renderer has opened it.

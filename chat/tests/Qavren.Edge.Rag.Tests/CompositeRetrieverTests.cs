@@ -76,6 +76,58 @@ public class CompositeRetrieverTests
     }
 
     [Fact]
+    public async Task AScopeReachesEveryLaneOrIsRefusedBeforeAnyLaneRuns()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var scope = new RetrievalScope(sourceIds: ["patient-a"]);
+        var request = new RetrievalRequest { Top = 5, Scope = scope };
+        var scoped = new RecordingRetriever(supportsScope: true);
+        var second = new RecordingRetriever(supportsScope: true);
+        var unscoped = new RecordingRetriever(supportsScope: false);
+
+        var all = new CompositeRetriever("all", [new(scoped), new(second)]);
+        Assert.True(all.SupportsScope);
+        await all.RetrieveAsync("q", request, ct);
+        Assert.Same(scope, Assert.Single(scoped.Requests).Scope);
+        Assert.Same(scope, Assert.Single(second.Requests).Scope);
+
+        // An optional lane swallows its own failures, so the refusal has to come from the composite.
+        var mixed = new CompositeRetriever("mixed", [new(scoped), new(unscoped, required: false)]);
+        Assert.False(mixed.SupportsScope);
+        var error = await Assert.ThrowsAsync<EdgeRagException>(() => mixed.RetrieveAsync("q", request, ct).AsTask());
+        Assert.Equal(EdgeErrorCode.RagRetrievalFailed, error.Code);
+        Assert.Single(scoped.Requests);
+        Assert.Empty(unscoped.Requests);
+    }
+
+    [Fact]
+    public async Task SkipContinuesAcrossLanes()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        static DelegateRetriever Lane(string name, int count) => new(name, (_, req, _) =>
+            Task.FromResult(Enumerable.Range(1, count).Take(req.Top).Select(i => new RagSource($"{name}{i}", "text"))));
+
+        var composite = new CompositeRetriever("pages", [new(Lane("a", 3)), new(Lane("b", 3))]);
+        var page = await composite.RetrieveAsync("q", new RetrievalRequest { Top = 2, Skip = 2 }, ct);
+
+        Assert.Equal(["a3", "b1"], page.Select(h => h.Id));
+    }
+
+    private sealed class RecordingRetriever(bool supportsScope) : IEdgeRetriever
+    {
+        public List<RetrievalRequest> Requests { get; } = [];
+        public string Name => "recording";
+        public bool SupportsScope => supportsScope;
+
+        public ValueTask<IReadOnlyList<RagSource>> RetrieveAsync(
+            string query, RetrievalRequest request, CancellationToken cancellationToken)
+        {
+            Requests.Add(request);
+            return ValueTask.FromResult<IReadOnlyList<RagSource>>([]);
+        }
+    }
+
+    [Fact]
     public async Task AddCompositeRetrieverComposesWithExtractiveChatAndEmitsCitationsFromBothDatabases()
     {
         var ct = TestContext.Current.CancellationToken;

@@ -91,8 +91,8 @@ jobs:
           $nupkg  = @(Get-ChildItem artifacts/packages/*.nupkg)
           $snupkg = @(Get-ChildItem artifacts/packages/*.snupkg)
           $zips   = @(Get-ChildItem artifacts/native/*.zip)
-          if ($nupkg.Count -ne 18) { throw "expected 18 .nupkg, found $($nupkg.Count)" }
-          if ($snupkg.Count -ne 18) { throw "expected 18 .snupkg, found $($snupkg.Count)" }
+          if ($nupkg.Count -ne 19) { throw "expected 19 .nupkg, found $($nupkg.Count)" }
+          if ($snupkg.Count -ne 19) { throw "expected 19 .snupkg, found $($snupkg.Count)" }
           if ($zips.Count -ne 3)    { throw "expected 3 native zips, found $($zips.Count)" }
           if (-not (Test-Path artifacts/sbom.spdx.json)) { throw "artifacts/sbom.spdx.json is missing" }
           $files = $nupkg + $snupkg + $zips + @(Get-Item artifacts/sbom.spdx.json)
@@ -148,7 +148,7 @@ jobs:
         shell: pwsh
         run: |
           $lines = @(Get-Content artifacts/SHA256SUMS.txt | Where-Object { $_ })
-          if ($lines.Count -ne 40) { throw "expected 40 checksum lines (18 .nupkg, 18 .snupkg, 3 zips, the SBOM), found $($lines.Count)" }
+          if ($lines.Count -ne 42) { throw "expected 42 checksum lines (19 .nupkg, 19 .snupkg, 3 zips, the SBOM), found $($lines.Count)" }
           foreach ($line in $lines) {
             $hash, $name = $line -split '  ', 2
             $file = @(Get-ChildItem artifacts -Recurse -File -Filter $name)
@@ -173,7 +173,7 @@ jobs:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: |
           $packages = @(Get-ChildItem artifacts/packages/*.nupkg)
-          if ($packages.Count -ne 18) { throw "expected 18 .nupkg to push, found $($packages.Count)" }
+          if ($packages.Count -ne 19) { throw "expected 19 .nupkg to push, found $($packages.Count)" }
           foreach ($pkg in $packages) {
             dotnet nuget push $pkg.FullName --source https://api.nuget.org/v3/index.json --api-key $env:NUGET_API_KEY --skip-duplicate
             if ($LASTEXITCODE -ne 0) { throw "push failed for $($pkg.Name)" }

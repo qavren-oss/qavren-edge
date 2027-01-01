@@ -107,6 +107,9 @@ public sealed class CompositeRetriever : IEdgeRetriever
     /// <summary>The ordered lanes configured on this composite retriever.</summary>
     public IReadOnlyList<CompositeRetrieverLane> Lanes => _lanes;
 
+    /// <summary>True only when every lane enforces a scope. Otherwise a scoped request is refused.</summary>
+    public bool SupportsScope => Array.TrueForAll(_lanes, lane => lane.Retriever.SupportsScope);
+
     /// <inheritdoc/>
     public async ValueTask<IReadOnlyList<RagSource>> RetrieveAsync(
         string query, RetrievalRequest request, CancellationToken cancellationToken)
@@ -114,19 +117,29 @@ public sealed class CompositeRetriever : IEdgeRetriever
         ArgumentNullException.ThrowIfNull(request);
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (request.Top <= 0)
+        // Before any lane runs: an optional lane swallows its own failures, so it cannot be the one to refuse.
+        if (request.Scope is not null && !SupportsScope)
+        {
+            throw RetrievalScope.Invalid();
+        }
+
+        if (request.Top <= 0 || request.Scope is { IsEmpty: true })
         {
             return [];
         }
 
-        var combined = new List<RagSource>(request.Top);
+        ArgumentOutOfRangeException.ThrowIfNegative(request.Skip);
+
+        // Lanes are read in order, so a later page is the same walk with its first results dropped.
+        var wanted = checked(request.Top + request.Skip);
+        var combined = new List<RagSource>();
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var lane in _lanes)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var remaining = request.Top - combined.Count;
+            var remaining = wanted - combined.Count;
             if (remaining <= 0)
             {
                 break;
@@ -136,9 +149,9 @@ public sealed class CompositeRetriever : IEdgeRetriever
             var laneRequest = new RetrievalRequest
             {
                 Top = laneTop,
-                Skip = 0,
                 Keywords = request.Keywords,
                 ScoreThreshold = request.ScoreThreshold,
+                Scope = request.Scope,
             };
 
             IReadOnlyList<RagSource> hits;
@@ -159,7 +172,7 @@ public sealed class CompositeRetriever : IEdgeRetriever
             var addedFromLane = 0;
             foreach (var hit in hits)
             {
-                if (addedFromLane >= laneTop || combined.Count >= request.Top)
+                if (addedFromLane >= laneTop)
                 {
                     break;
                 }
@@ -176,7 +189,7 @@ public sealed class CompositeRetriever : IEdgeRetriever
             }
         }
 
-        return combined;
+        return request.Skip == 0 ? combined : [.. combined.Skip(request.Skip)];
     }
 
     private static RagSource Adjust(RagSource source, string effectiveId, double weight)

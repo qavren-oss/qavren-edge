@@ -31,16 +31,13 @@ public sealed class AppleVisionOcrRecognizer : IOcrTextRecognizer
     public string RecipeSettings => _recipeSettings;
 
     /// <inheritdoc/>
-    public Task<string> RecognizeCoreAsync(Stream imageStream, CancellationToken cancellationToken) =>
-        Task.Run(() => RecognizeSync(imageStream, cancellationToken), cancellationToken);
-
-    /// <inheritdoc/>
     public async ValueTask<string> RecognizeAsync(
         Stream imageStream, string mediaType, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(imageStream);
         cancellationToken.ThrowIfCancellationRequested();
-        return await RecognizeCoreAsync(imageStream, cancellationToken).ConfigureAwait(false);
+        return await Task.Run(() => RecognizeSync(imageStream, cancellationToken), cancellationToken)
+            .ConfigureAwait(false);
     }
 
     private string RecognizeSync(Stream imageStream, CancellationToken cancellationToken)

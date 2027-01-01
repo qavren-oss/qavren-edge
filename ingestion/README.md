@@ -62,12 +62,14 @@ await foreach (var hit in chunks.HybridSearchAsync("water damage", ["roof", "lea
 | `Qavren.Edge.Ingestion` | `Qavren.Edge.VectorData` (project); `Markdig`; `System.IO.Hashing`; `Microsoft.ML.Tokenizers` | The core. `AddIngestion()`, the document model, the plain-text, Markdown and CSV extractors, built-in and registered chunkers, the token budget, xxHash128 content hashing, the recipe, the incremental diff, the runner, the chunk writer, the state migration, the lifecycle observer, the diagnostics contributor and the exceptions. |
 | `Qavren.Edge.Ingestion.Pdf` | `Qavren.Edge.Ingestion`; `PdfPig` | `PdfTextExtractor`. **PdfPig is licensed Apache-2.0**, unlike the rest of this suite (MIT) — see ADR 0009 — which is exactly why it lives in its own opt-in package rather than the core: a Markdown-only app carries neither the Apache-2.0 term nor PdfPig's ~5.7 MB of assets unless it calls `AddPdfExtractor()`. |
 | `Qavren.Edge.Ingestion.OpenXml` | `Qavren.Edge.Ingestion`; `DocumentFormat.OpenXml` | `DocxTextExtractor`. MIT, so this split is size, not licence: the nupkg is 14.66 MB. |
+| [`Qavren.Edge.Ingestion.Ocr`](src/Qavren.Edge.Ingestion.Ocr/README.md) | `Qavren.Edge.Ingestion`; `Qavren.Edge.Ingestion.Pdf` | `AddPlatformOcr()`: the operating system's text recognizer for `AddImageOcrExtractor()` and a page renderer for scanned PDFs. Platform targets only, no `net10.0`. |
 | `Qavren.Edge.Ingestion.Onnx` | `Qavren.Edge.Ingestion`; `Qavren.Edge.Embeddings.Onnx` (project) | `EdgeChunkTokenizer : IChunkTokenizer` over SP2's `IEdgeTokenizer`, `ResourceMonitorThrottle : IIngestionThrottle` over SP2's `IEdgeResourceMonitor`, and `AddOnnxIngestion()`, which derives the chunk budget from the resolved `EmbeddingPreset`. |
 | [`Qavren.Edge.Ingestion.Rag`](src/Qavren.Edge.Ingestion.Rag/README.md) | `Qavren.Edge.Ingestion` and `Qavren.Edge.Rag` | `AddIngestionRetriever` searches ingested chunks by source and document. |
 | `Qavren.Edge.Ingestion.DataIngestion` | `Qavren.Edge.Ingestion`; `Microsoft.Extensions.DataIngestion.Abstractions` (prerelease) | The MEDI shim, both directions — see ADR 0011. Ships prerelease only, against the zero-dependency Abstractions package; never references the MEDI implementation package. On a stable suite tag `X.Y.Z` it still packs as `X.Y.Z-preview` — `dotnet add package Qavren.Edge.Ingestion.DataIngestion --prerelease` to pick it up. |
 
-No satellite references another. Dependency direction is strictly downward:
-`Ingestion.{Pdf,OpenXml,Onnx,DataIngestion}` → `Ingestion` → `VectorData` →
+Only `Ingestion.Ocr` references another satellite (`Ingestion.Pdf`, whose page-renderer
+interface it implements). Dependency direction is strictly downward:
+`Ingestion.{Pdf,OpenXml,Onnx,DataIngestion,Ocr}` → `Ingestion` → `VectorData` →
 `Sqlite` → `Core`.
 
 ## Rebuilding after a model change

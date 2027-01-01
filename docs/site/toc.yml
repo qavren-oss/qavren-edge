@@ -44,6 +44,8 @@
       href: ../../ingestion/src/Qavren.Edge.Ingestion.DataIngestion/README.md
     - name: Qavren.Edge.Ingestion.Onnx
       href: ../../ingestion/src/Qavren.Edge.Ingestion.Onnx/README.md
+    - name: Qavren.Edge.Ingestion.Ocr
+      href: ../../ingestion/src/Qavren.Edge.Ingestion.Ocr/README.md
     - name: Qavren.Edge.Ingestion.OpenXml
       href: ../../ingestion/src/Qavren.Edge.Ingestion.OpenXml/README.md
     - name: Qavren.Edge.Ingestion.Pdf

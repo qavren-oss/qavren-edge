@@ -12,7 +12,8 @@
             "chat/src/*/*.csproj"
           ],
           "exclude": [
-            "foundation/src/Qavren.Edge.Maui/**"
+            "foundation/src/Qavren.Edge.Maui/**",
+            "ingestion/src/Qavren.Edge.Ingestion.Ocr/**"
           ]
         }
       ],

@@ -63,6 +63,10 @@ public sealed class AndroidPdfPageRasterizer : IPdfPageRasterizer
                 return false;
             }
 
+            // The open descriptor keeps the bytes readable. Unlinking now means a crash while rendering
+            // cannot leave a readable copy of the document in the app's cache directory.
+            File.Delete(tempPath);
+
             using var renderer = new PdfRenderer(descriptor);
             if (pageNumber > renderer.PageCount)
             {

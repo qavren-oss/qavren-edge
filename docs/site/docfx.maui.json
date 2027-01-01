@@ -6,7 +6,8 @@
         {
           "src": "../..",
           "files": [
-            "foundation/src/Qavren.Edge.Maui/Qavren.Edge.Maui.csproj"
+            "foundation/src/Qavren.Edge.Maui/Qavren.Edge.Maui.csproj",
+            "ingestion/src/Qavren.Edge.Ingestion.Ocr/Qavren.Edge.Ingestion.Ocr.csproj"
           ]
         }
       ],

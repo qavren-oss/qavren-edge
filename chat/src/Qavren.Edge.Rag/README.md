@@ -78,5 +78,9 @@ using AND. A custom retriever must opt in via `SupportsScope` and enforce
 `ContinueOnRetrievalFailure` is enabled. For ingestion, the optional
 `Qavren.Edge.Ingestion.Rag` package supplies this mapping.
 
+`AddCompositeRetriever` reads several retrievers in order, for example a user's records and a
+bundled glossary, each with its own result cap, ID prefix and score weight. It forwards a scope to
+every lane and refuses a scoped request when any lane cannot enforce one.
+
 Sub-project README: [chat/README.md](https://github.com/qavren-oss/qavren-edge/blob/main/chat/README.md).
 MIT licensed. https://github.com/qavren-oss/qavren-edge

@@ -819,7 +819,8 @@ page.NumberOfImages > 0` on every page) — a scanned document. Recorded
 `NoTextLayer`, not an error outcome; its content hash is stored so it is not
 re-parsed every run.
 
-Remediation: Run OCR upstream and re-ingest the result, or accept that the
+Remediation: Set `PdfExtractorOptions.OcrMode` to `ScannedPages` with a
+registered recognizer, run OCR upstream and re-ingest the result, or accept that the
 document is indexed as metadata only.
 
 ## 6106
