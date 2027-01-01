@@ -18,6 +18,10 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(threshold, 0.8)
         self.assertEqual(sum(score >= threshold for _, score in negatives), 1)
 
+    def test_word_overlap_counts_occurrences_without_citations(self):
+        example = {"passages": ["The blue pot."], "answer": "The pot is blue, blue. [1]"}
+        self.assertEqual(evaluate.word_overlap_counts(example), (4, 5))
+
     def test_only_hugging_face_https_redirects_are_allowed(self):
         self.assertTrue(evaluate.allowed_url("https://us.aws.cdn.hf.co/file"))
         self.assertFalse(evaluate.allowed_url("http://huggingface.co/file"))
@@ -31,9 +35,12 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(set(counts), {(split, label) for split in ("dev", "held_out")
                                        for label in evaluate.LABELS})
         self.assertEqual(len(set(counts.values())), 1)
-        passages = {split: {tuple(x["passages"]) for x in examples if x["split"] == split}
+        passages = {split: {p for x in examples if x["split"] == split for p in x["passages"]}
                     for split in ("dev", "held_out")}
         self.assertFalse(passages["dev"] & passages["held_out"])
+        answers = {split: {x["answer"] for x in examples if x["split"] == split}
+                   for split in ("dev", "held_out")}
+        self.assertFalse(answers["dev"] & answers["held_out"])
 
 
 if __name__ == "__main__":
