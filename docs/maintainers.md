@@ -90,7 +90,12 @@ exception: its own suffix target (see its `.csproj`) keeps it on
 Microsoft package and NuGet's `NU5104` rule forbids a stable package
 depending on a prerelease one — see "DataIngestion stays prerelease" below.
 
-1. Everything to ship is on `main` and `ci-gate` is green.
+1. Everything to ship is on `main` and `ci-gate` is green. Then build and run an
+   Android app from the packages of that CI run:
+   `gh workflow run tier0-genai-smoke.yml --ref main -f packages_run_id=<run id>`.
+   Only some GitHub hosts restore the wrong native libraries, so the result
+   covers that case only when the summary names Azure as the host. Start it again
+   until it does.
 2. Dry run: `gh workflow run release.yml --ref main`. On `workflow_dispatch`
    the `pack` job builds the natives, packs, asserts the package metadata,
    zips, generates the SBOM and checksums, and uploads a `release-dry-run`

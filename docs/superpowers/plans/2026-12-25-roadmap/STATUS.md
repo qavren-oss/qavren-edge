@@ -2,6 +2,20 @@
 
 Phase 4 feasibility review · [Plan 10](10-background-transfers.md) section 1. Foreground measurements complete on the Pixel and Mac mini simulator. OS adapters and Plan 11 expansion stay deferred. Review follow-up on [Plan 03](03-scoped-retrieval.md) covers identifier isolation.
 
+## Sleep deadline · 2026-12-31
+
+[#128](https://github.com/qavren-oss/qavren-edge/pull/128). Closes the last open item of the [second review](#second-review--2026-12-30).
+
+- `EdgeOptions.SleepTimeout`, four seconds by default, limits the whole sleeping observer chain. Every observer is still called after the deadline, with a cancelled token. An observer the hub stopped waiting for is logged (event 202) and counted as a failure.
+- The sleep checkpoint and the full-text merges run off the callback thread, give up quickly on a busy database and are interrupted on cancellation.
+- **Verification.** Windows x64, SDK 10.0.401, Release, `net10.0`: Core 145, Sqlite 122, VectorData 197, Ingestion 664 (71 skipped), Chat 495 (6 skipped), zero failures. Other systems and the device lanes ran in CI on the pull request.
+- **Still open.** `RaiseStoppingAsync` has no deadline. An observer that blocks before it returns its task still blocks the callback. After the cut-off a busy statement can retry on a worker for up to one second. Timing on a physical device was not measured.
+
+## Answer verifier measurement · 2026-12-31
+
+- [#127](https://github.com/qavren-oss/qavren-edge/pull/127), [record](04-verifier-measurement.md). On 80 held-out examples the 87 MB INT8 model accepted 2 of 60 unsupported answers and 18 of 20 supported ones, at a median of 0.132 s on Windows x64. That meets the bar set before the run.
+- Nothing is built into the library. The set is small and probably easy, the ARM64 model file was not measured, and whether an app may ship a model trained on CC-BY-SA data is the owner's decision. The next step is the same measurement on answers from an on-device chat model.
+
 ## Tokenizer reference parity · 2026-12-30
 
 - Token ids of the four embedding presets now match the Hugging Face `tokenizers` 0.23.3 reference. The setup over Microsoft.ML.Tokenizers 2.0.1 had three defects: `_` stayed inside a word and ASCII symbols outside Unicode punctuation were dropped; line feed, carriage return and tab were deleted without leaving a space; accents were kept on presets that lower-case. On `8e2c970`, 3 of the 19 reference cases matched.
@@ -65,7 +79,7 @@ The second review of [#122](https://github.com/qavren-oss/qavren-edge/pull/122) 
 - **DataIngestion writer.** It validates its own field list against the table, applies an access value when the first chunk arrives, removes stored chunks whose value changed, and deletes in one transaction whatever the document's size.
 - **Declined.** Listing a declared field under its own name when the host spelled the key differently: the list stays the host's keys, because both spellings together break an ignore-case copy.
 - **Verification.** Reported by the implementing agents on Windows x64, SDK 10.0.401, Release, `net10.0`: Ingestion 621 tests, zero failures, 70 skipped, one not run; Ingestion.Rag 11; DataIngestion 55. Format is clean on the touched projects. Other systems and the device lanes ran in CI on the pull request.
-- **Still open.** The database does not record whether a field is `Access` or `Display`, so a writer that declares it differently from the registration is not detected. Record the kind before the next release. Documents torn before this change carry no marker; a `Force` run revisits them. A metadata outage removes the chunks of up to `AbortAfterConsecutiveErrors` documents before the run aborts. Host triggers, a host-supplied `VectorStore` and direct database writes are outside the guarantee. `EdgeLifecycleHub.RaiseAsync` has no overall deadline, so a sleep can wait on SQLite's busy timeout.
+- **Still open.** The database does not record whether a field is `Access` or `Display`, so a writer that declares it differently from the registration is not detected. Record the kind before the next release. Documents torn before this change carry no marker; a `Force` run revisits them. A metadata outage removes the chunks of up to `AbortAfterConsecutiveErrors` documents before the run aborts. Host triggers, a host-supplied `VectorStore` and direct database writes are outside the guarantee. The missing sleep deadline named here is closed by the [sleep deadline](#sleep-deadline--2026-12-31).
 
 ### Recorded kinds · 2026-12-30
 
@@ -88,7 +102,7 @@ Branch `feat/metadata-kind-record`, based on #123's merge `aa02218`. Closes the 
 - Evidence, Windows x64, SDK 10.0.401. A consumer outside the repository referenced the packed `Qavren.Edge.Onnx` `1.0.2-alpha.0.21`. NuGet's generated targets imported the file. With five injected publish items the target removed the ONNX Runtime and GenAI `runtimes/linux-*` entries and kept another package's `.so`, a `linux-bionic` entry and the `.aar`. The items were injected because this host does not reproduce the bad restore. The device head and the sample both evaluate and run the target for `net10.0-android`.
 - `assert-packages.ps1` now fails if the package lacks the file.
 - Confirmed on the device lane, 2026-12-30. CI run 52796871686 put `device-tests-android` on an Azure-hosted runner. The log shows `Kept a glibc native out of the APK` six times: `libonnxruntime.so`, `libonnxruntime_providers_shared.so` and `libonnxruntime-genai.so` for `android-arm64` and for `android-x64`. No `XA4301`, and the lane passed. An AWS-hosted run of the same target logged none, as expected on that host.
-- Not measured: an APK built from the packed packages on an Azure-hosted runner. `Qavren.Edge.Tier0Smoke.Device` does not import the file.
+- Not measured on 2026-12-29: an APK built from the packed packages on an Azure-hosted runner. [#126](https://github.com/qavren-oss/qavren-edge/pull/126) adds that check and records its first run.
 
 ## Cross-session review · 2026-12-29
 
@@ -468,6 +482,6 @@ Windows x64, private SDK 10.0.401 under ignored `artifacts/sdk401`. Use a local 
 
 ## Next action
 
-1. Build an APK from the packed packages on an Azure-hosted runner and run the first ORT and GenAI calls. The [Android consumer guard](#android-consumer-guard--2026-12-29) is confirmed on the device lane only.
-2. Review the [recorded kinds](#recorded-kinds--2026-12-30) change before the next release from `main`. It closes the last item the [second review](#second-review--2026-12-30) set for that release. The chat fix released as `v1.0.2` (`165c4fc`, a backport tagged from `v1.0.1`) needs no forward-port: `main` has carried the same fix and its tests since #121.
+1. Before a release tag, run the Android package check on the packages of the commit to be tagged. It is step 1 of the release steps in [maintainers.md](../../../maintainers.md).
+2. The next release from `main` has no open code item. The chat fix released as `v1.0.2` (`165c4fc`, a backport tagged from `v1.0.1`) needs no forward-port: `main` has carried the same fix and its tests since #121.
 3. Use the Mac mini simulator for iOS functional verification. Do not schedule physical iPhone checks. Keep device-only claims, OS transfer adapters and extra cache entries deferred. Review the open [Plan 12](12-docs-release.md) checks before any release.
