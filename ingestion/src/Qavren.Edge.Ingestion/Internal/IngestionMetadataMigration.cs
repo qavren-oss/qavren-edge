@@ -51,7 +51,7 @@ internal sealed class IngestionMetadataMigration(
              CREATE TABLE IF NOT EXISTS "{MetadataKindRecord.Table}" (
                "collection" TEXT NOT NULL COLLATE NOCASE,
                "field"      TEXT NOT NULL,
-               "kind"       TEXT NOT NULL,
+               "{MetadataKindRecord.KindColumn}" TEXT NOT NULL,
                PRIMARY KEY ("collection", "field")
              ) WITHOUT ROWID
              """,
@@ -61,7 +61,7 @@ internal sealed class IngestionMetadataMigration(
         {
             // OR IGNORE: rows were written under the recorded kind, so VerifyAsync refuses another one.
             await connection.ExecuteAsync(
-                $"""INSERT OR IGNORE INTO "{MetadataKindRecord.Table}"("collection","field","kind") VALUES($c,$f,$k)""",
+                $"""INSERT OR IGNORE INTO "{MetadataKindRecord.Table}"("collection","field","{MetadataKindRecord.KindColumn}") VALUES($c,$f,$k)""",
                 [
                     new SqliteParameter("$c", dataTable),
                     new SqliteParameter("$f", field.Name),
@@ -166,7 +166,8 @@ internal sealed class IngestionMetadataMigration(
         }
 
         var unrecorded = columns
-            .Where(c => Affinity(c.Type) is not null && IngestionMetadataField.Validate([new(c.Name)]) is null)
+            .Where(c => Affinity(c.Type) is not null
+                && !string.IsNullOrWhiteSpace(c.Name) && IngestionMetadataField.Validate([new(c.Name)]) is null)
             .Select(c => $"'{c.Name}'")
             .ToArray();
         if (unrecorded.Length != 0)

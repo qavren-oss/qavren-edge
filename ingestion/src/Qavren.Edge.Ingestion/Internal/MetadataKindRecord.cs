@@ -18,6 +18,13 @@ internal static class MetadataKindRecord
     internal const string Table = "qedge_ingest_metadata_kind";
 
     /// <summary>
+    /// The column holding the kind. Its name marks the table as this library's: a host's own table
+    /// under <see cref="Table"/> has no such column, so it is not read and the migration cannot
+    /// write into it.
+    /// </summary>
+    internal const string KindColumn = "qedge_kind";
+
+    /// <summary>
     /// Asserts every declared field was recorded under its declared kind, and that no recorded access
     /// field whose column is still there is left out: nothing would keep its values current.
     /// </summary>
@@ -33,15 +40,14 @@ internal static class MetadataKindRecord
         var connection = await database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using (connection.ConfigureAwait(false))
         {
-            // By its columns: a host may have a table of its own under this name.
             if (await connection.ScalarAsync<long>(
-                "SELECT COUNT(*) FROM pragma_table_info($n) WHERE name IN ('collection', 'field', 'kind')",
+                $"SELECT COUNT(*) FROM pragma_table_info($n) WHERE name IN ('collection', 'field', '{KindColumn}')",
                 [new SqliteParameter("$n", Table)],
                 cancellationToken).ConfigureAwait(false) == 3)
             {
                 rows = await connection.QueryAsync(
                     $"""
-                     SELECT k."field", k."kind", c.name IS NOT NULL FROM "{Table}" k
+                     SELECT k."field", k."{KindColumn}", c.name IS NOT NULL FROM "{Table}" k
                      LEFT JOIN pragma_table_info($t) c ON c.name = k."field" COLLATE NOCASE
                      WHERE k."collection" = $t
                      """,

@@ -1121,6 +1121,7 @@ public sealed class SelectedMetadataTests
                      ALTER TABLE "chunks" DROP COLUMN "tenant";
                      ALTER TABLE "chunks" DROP COLUMN "title";
                      ALTER TABLE "chunks" ADD COLUMN "remark" TEXT;
+                     ALTER TABLE "chunks" ADD COLUMN " " TEXT;
                      """).ConfigureAwait(true);
             }
 
@@ -1139,7 +1140,13 @@ public sealed class SelectedMetadataTests
     public async Task A_hosts_own_table_under_the_records_name_does_not_stop_a_run_without_fields()
     {
         using var host = await IngestionTestHost.StartAsync();
-        await ExecuteAsync(host, $"""CREATE TABLE "{KindTable}" ("id" INTEGER PRIMARY KEY, "kind" TEXT)""");
+        await ExecuteAsync(
+            host,
+            $"""
+             CREATE TABLE "{KindTable}" ("collection" TEXT, "field" TEXT, "kind" TEXT);
+             INSERT INTO "{KindTable}" VALUES('chunks', 'remark', 'Access');
+             ALTER TABLE "chunks" ADD COLUMN "remark" TEXT;
+             """);
 
         Assert.Equal(1, (await RunAsync(host, Item("a.txt", "alpha", null))).DocumentsIndexed);
     }
@@ -1245,14 +1252,16 @@ public sealed class SelectedMetadataTests
         });
     }
 
-    [Fact]
-    public async Task A_kind_that_cannot_be_recorded_takes_its_column_back()
+    [Theory]
+    [InlineData("\"unrelated\" TEXT")]
+    [InlineData("\"collection\" TEXT, \"field\" TEXT, \"kind\" TEXT")]
+    public async Task A_kind_that_cannot_be_recorded_takes_its_column_back(string hostColumns)
     {
         await OverOneDatabaseAsync(async root =>
         {
             using (var before = await IngestionTestHost.StartAsync(root: root).ConfigureAwait(true))
             {
-                await ExecuteAsync(before, $"""CREATE TABLE "{KindTable}" ("unrelated" TEXT)""").ConfigureAwait(true);
+                await ExecuteAsync(before, $"""CREATE TABLE "{KindTable}" ({hostColumns})""").ConfigureAwait(true);
             }
 
             await Assert.ThrowsAnyAsync<EdgeException>(
@@ -1261,6 +1270,7 @@ public sealed class SelectedMetadataTests
             using var after = await IngestionTestHost.StartAsync(root: root).ConfigureAwait(true);
             Assert.DoesNotContain(
                 "tenant", await ColumnAsync(after, "SELECT name FROM pragma_table_info('chunks')").ConfigureAwait(true));
+            Assert.Equal(["0"], await ColumnAsync(after, $"SELECT CAST(COUNT(*) AS TEXT) FROM \"{KindTable}\"").ConfigureAwait(true));
         });
     }
 
