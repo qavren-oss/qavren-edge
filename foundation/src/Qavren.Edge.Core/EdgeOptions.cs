@@ -17,4 +17,16 @@ public sealed class EdgeOptions
 
     /// <summary>How many recent lifecycle events the hub keeps for diagnostics.</summary>
     public int LifecycleHistoryCapacity { get; set; } = 64;
+
+    /// <summary>
+    /// Overall time to wait for sleeping observers. Defaults to four seconds;
+    /// <see cref="Timeout.InfiniteTimeSpan"/> disables the deadline.
+    /// </summary>
+    public TimeSpan SleepTimeout
+    {
+        get;
+        set => field = value == Timeout.InfiniteTimeSpan || value > TimeSpan.Zero
+            ? value
+            : throw new ArgumentOutOfRangeException(nameof(value), "Sleep timeout must be positive or infinite.");
+    } = TimeSpan.FromSeconds(4);
 }

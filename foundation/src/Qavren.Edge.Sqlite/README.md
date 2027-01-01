@@ -24,6 +24,9 @@ Migrations are registered explicitly and run at startup; a failed migration is t
 startup fault and every later `OpenConnectionAsync` rethrows it with its remediation. No
 down-migrations.
 
+A WAL checkpoint that cannot finish because the database is busy logs debug
+event 501 (`CheckpointBusy`); it is not an error.
+
 For a file-backed WAL database, publish a verified snapshot to a new private path.
 Use `null` for plain data or supply an explicit `SqliteKey` for a SQLCipher backup.
 

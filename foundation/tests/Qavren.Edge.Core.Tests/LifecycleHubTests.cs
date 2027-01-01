@@ -23,6 +23,13 @@ public class LifecycleHubTests
         }
     }
 
+    private sealed class OtherEventsBlockingObserver(Task task) : EdgeLifecycleObserver
+    {
+        public override Task OnResumedAsync(CancellationToken cancellationToken) => task;
+
+        public override Task OnStoppingAsync(CancellationToken cancellationToken) => task;
+    }
+
     private sealed class ExceptionLogger : ILogger<EdgeLifecycleHub>
     {
         public TaskCompletionSource<Exception> Exception { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -66,6 +73,53 @@ public class LifecycleHubTests
             Options.Create(new EdgeOptions { LifecycleHistoryCapacity = capacity }),
             NullLogger<EdgeLifecycleHub>.Instance,
             TimeProvider.System);
+
+    [Fact]
+    public async Task Sleeping_InfiniteTimeoutWaitsForObserver()
+    {
+        var clock = new FakeTimeProvider();
+        var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hub = new EdgeLifecycleHub(
+            [new BlockingObserver(blocked.Task)],
+            Options.Create(new EdgeOptions { SleepTimeout = Timeout.InfiniteTimeSpan }),
+            NullLogger<EdgeLifecycleHub>.Instance,
+            clock);
+
+        var sleeping = hub.RaiseSleepingAsync(TestContext.Current.CancellationToken);
+        clock.Advance(TimeSpan.FromDays(1));
+        Assert.False(sleeping.IsCompleted);
+        blocked.SetResult();
+        await sleeping.ConfigureAwait(true);
+    }
+
+    [Fact]
+    public async Task ResumingAndStopping_AreNotCutOffBySleepDeadline()
+    {
+        var clock = new FakeTimeProvider();
+        var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hub = new EdgeLifecycleHub(
+            [new OtherEventsBlockingObserver(blocked.Task)],
+            Options.Create(new EdgeOptions()),
+            NullLogger<EdgeLifecycleHub>.Instance,
+            clock);
+
+        var resuming = hub.RaiseResumedAsync(TestContext.Current.CancellationToken);
+        var stopping = hub.RaiseStoppingAsync(TestContext.Current.CancellationToken);
+        clock.Advance(TimeSpan.FromSeconds(10));
+        Assert.False(resuming.IsCompleted);
+        Assert.False(stopping.IsCompleted);
+        blocked.SetResult();
+        await Task.WhenAll(resuming, stopping);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-2)]
+    public void SleepTimeout_RejectsInvalidDurations(int milliseconds)
+    {
+        var options = new EdgeOptions();
+        Assert.Throws<ArgumentOutOfRangeException>(() => options.SleepTimeout = TimeSpan.FromMilliseconds(milliseconds));
+    }
 
     [Fact]
     public async Task Sleeping_CallerCancellationStopsWaitingAndReachesLaterObservers()
@@ -123,8 +177,9 @@ public class LifecycleHubTests
         var clock = new FakeTimeProvider();
         var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var log = new List<string>();
+        var cancellations = new List<bool>();
         var hub = new EdgeLifecycleHub(
-            [new BlockingObserver(blocked.Task), new Recorder(log, "later")],
+            [new BlockingObserver(blocked.Task), new Recorder(log, "later"), new TokenObserver(cancellations)],
             Options.Create(new EdgeOptions()),
             NullLogger<EdgeLifecycleHub>.Instance,
             clock);
@@ -136,6 +191,7 @@ public class LifecycleHubTests
             Assert.Same(sleeping, await Task.WhenAny(sleeping, Task.Delay(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken)));
             await sleeping.ConfigureAwait(true);
             Assert.Equal(["later:sleeping"], log);
+            Assert.Equal([true], cancellations);
             Assert.Equal(1, hub.RecentEvents[0].ObserverFailures);
         }
         finally

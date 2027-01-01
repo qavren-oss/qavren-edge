@@ -34,7 +34,7 @@ public enum EdgeLifecycleEventKind
 /// <param name="Kind">Which lifecycle event this is.</param>
 /// <param name="Level">The reported pressure level, set only for <see cref="EdgeLifecycleEventKind.MemoryPressure"/>.</param>
 /// <param name="Duration">How long every observer took to run.</param>
-/// <param name="ObserverFailures">How many observers threw, each caught inside its own try/catch.</param>
+/// <param name="ObserverFailures">How many observers threw or were cut off by the sleep deadline.</param>
 public sealed record EdgeLifecycleRecord(
     DateTimeOffset Timestamp,
     EdgeLifecycleEventKind Kind,
@@ -44,12 +44,12 @@ public sealed record EdgeLifecycleRecord(
 
 /// <summary>
 /// A hub, not a platform abstraction: anything may raise, anything may observe.
-/// Raise methods complete when every observer has finished, so a platform bridge can
-/// await a WAL checkpoint before the OS suspends the app.
+/// Raise methods await observers in order. Sleeping stops waiting at the configured deadline
+/// but still calls every observer with a cancelled token.
 /// </summary>
 public interface IEdgeLifecycle
 {
-    /// <summary>Raises <see cref="EdgeLifecycleEventKind.Sleeping"/> to every registered <see cref="IEdgeLifecycleObserver"/> and awaits them all.</summary>
+    /// <summary>Raises <see cref="EdgeLifecycleEventKind.Sleeping"/> to every observer, waiting up to <see cref="EdgeOptions.SleepTimeout"/> in total.</summary>
     Task RaiseSleepingAsync(CancellationToken cancellationToken = default);
 
     /// <summary>Raises <see cref="EdgeLifecycleEventKind.Resumed"/> to every registered <see cref="IEdgeLifecycleObserver"/> and awaits them all.</summary>

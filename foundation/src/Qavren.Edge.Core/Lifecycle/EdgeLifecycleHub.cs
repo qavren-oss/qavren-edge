@@ -14,6 +14,7 @@ public sealed class EdgeLifecycleHub : IEdgeLifecycle
     private readonly ILogger<EdgeLifecycleHub> _logger;
     private readonly TimeProvider _timeProvider;
     private readonly int _capacity;
+    private readonly TimeSpan _sleepTimeout;
     private readonly Lock _gate = new();
     private readonly LinkedList<EdgeLifecycleRecord> _history = new();
 
@@ -32,6 +33,12 @@ public sealed class EdgeLifecycleHub : IEdgeLifecycle
             EdgeEventIds.LifecycleObserverFailed,
             "Lifecycle observer {Observer} threw handling {Kind}.");
 
+    private static readonly Action<ILogger, string?, Exception?> s_observerCutOff =
+        LoggerMessage.Define<string?>(
+            LogLevel.Warning,
+            EdgeEventIds.LifecycleObserverCutOff,
+            "Stopped waiting for sleeping observer {Observer}.");
+
     /// <summary>Creates the hub over the DI-registered observers.</summary>
     public EdgeLifecycleHub(
         IEnumerable<IEdgeLifecycleObserver> observers,
@@ -46,6 +53,7 @@ public sealed class EdgeLifecycleHub : IEdgeLifecycle
         _logger = logger;
         _timeProvider = timeProvider;
         _capacity = Math.Max(1, options.Value.LifecycleHistoryCapacity);
+        _sleepTimeout = options.Value.SleepTimeout;
     }
 
     /// <inheritdoc />
@@ -84,6 +92,16 @@ public sealed class EdgeLifecycleHub : IEdgeLifecycle
     {
         var started = _timeProvider.GetTimestamp();
         var failures = 0;
+        using var deadline = kind == EdgeLifecycleEventKind.Sleeping && _sleepTimeout != Timeout.InfiniteTimeSpan
+            ? new CancellationTokenSource(_sleepTimeout, _timeProvider)
+            : null;
+        using var linked = kind == EdgeLifecycleEventKind.Sleeping
+            ? deadline is null
+                ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
+                : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token)
+            : null;
+        var observerToken = linked?.Token ?? cancellationToken;
+        var cancelled = linked is null ? null : Task.Delay(Timeout.InfiniteTimeSpan, observerToken);
 
         s_raised(_logger, kind, level, null);
 
@@ -91,7 +109,17 @@ public sealed class EdgeLifecycleHub : IEdgeLifecycle
         {
             try
             {
-                await invoke(observer, level, cancellationToken).ConfigureAwait(false);
+                var task = invoke(observer, level, observerToken);
+                if (cancelled is not null && !task.IsCompleted &&
+                    await Task.WhenAny(task, cancelled).ConfigureAwait(false) != task)
+                {
+                    failures++;
+                    s_observerCutOff(_logger, observer.GetType().FullName, null);
+                    _ = ObserveAbandonedAsync(task, observer, kind);
+                    continue;
+                }
+
+                await task.ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -114,6 +142,18 @@ public sealed class EdgeLifecycleHub : IEdgeLifecycle
             {
                 _history.RemoveLast();
             }
+        }
+    }
+
+    private async Task ObserveAbandonedAsync(Task task, IEdgeLifecycleObserver observer, EdgeLifecycleEventKind kind)
+    {
+        try
+        {
+            await task.ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            s_observerFailed(_logger, observer.GetType().FullName, kind, ex);
         }
     }
 }

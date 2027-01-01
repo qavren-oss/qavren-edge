@@ -490,32 +490,15 @@ with `IngestionBudget.Quick` is for. A consumer who reads the first sentence
 as the second will stop re-indexing edited files, because nothing in the
 diagnostics keys tells them a file changed without actually opening it.
 
-## The `Sleeping` budget arithmetic
+## The `Sleeping` budget
 
-Three lifecycle observers run back to back, awaited in sequence, on the
-platform callback thread when the app is about to background:
-
-1. **`IngestionLifecycleObserver`** (SP3) sets the stop flag, awaits the
-   runner's next committed checkpoint within `SleepGraceBudget` (750 ms,
-   validated ≤ 2 s). SP3's collection is
-   registered through SP2's `AddVectorCollectionMigration` (ADR 0012), so it
-   is one of the collections the **next** observer merges — SP3 no longer
-   runs a merge of its own.
-2. **SP2's `VectorDataLifecycleObserver`** runs its bounded FTS5 merge —
-   `INSERT INTO "<t>"("<t>", rank) VALUES ('merge', 500)` — 500 pages, at
-   most 4 iterations, against a 2-second budget, once per **registered**
-   full-text collection, SP3's included.
-3. **SP1's SQLite observer** runs `wal_checkpoint(TRUNCATE)` against a
-   database nobody is writing to any more, because the stop flag was set and
-   awaited first.
-
-For the common shape — one SP3 collection, nothing else registered — the
-chain is `SleepGraceBudget` plus one merge, well inside iOS's documented ~5 s
-`applicationDidEnterBackground:` window. An app that also registers its own
-collections through `AddVectorCollectionMigration` pays SP2's merge again for
-each one, and enough of them can push the chain past that window — fewer
-registered full-text collections, or a lower `SleepGraceBudget`, is the
-remedy.
+The lifecycle hub gives the observer chain one deadline: four seconds by
+default, configurable with `EdgeOptions.SleepTimeout`. Ingestion requests a
+stop and waits up to `SleepGraceBudget` (750 ms by default). VectorData then
+attempts incremental full-text merges, followed by SQLite WAL checkpoints.
+The remaining time is shared across the chain; busy maintenance can be
+skipped. After the deadline, later observers are still called with a cancelled
+token. Custom observers must not block before returning their task.
 
 ## Sources on iOS and Android
 

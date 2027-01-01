@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Qavren.Edge.Sqlite.Tests" />
+    <InternalsVisibleTo Include="Qavren.Edge.VectorData" />
     <PackageReference Include="Microsoft.Data.Sqlite.Core" />
   </ItemGroup>
   <ItemGroup>

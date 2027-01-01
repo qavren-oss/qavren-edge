@@ -96,6 +96,7 @@ public class SqliteLifecycleObserverTests
             using var command = connection.CreateCommand();
             command.CommandText = "PRAGMA busy_timeout;";
             Assert.Equal(5000L, (long)(await command.ExecuteScalarAsync(ct))!);
+            await connection.ExecuteAsync("INSERT INTO wal_probe(blob) VALUES (X'01');", cancellationToken: ct);
         }
     }
 
