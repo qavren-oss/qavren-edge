@@ -95,6 +95,30 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(len(all_passages), len(set(all_passages)))
         self.assertFalse(old_passages.intersection(all_passages))
 
+    def test_constructed_fixture_covers_every_supported_answer_once(self):
+        folder = evaluate.FIXTURE.parent
+        made = json.loads((folder / "answer-verification-constructed.json").read_text(encoding="utf-8"))["answers"]
+        sources = {(row["question"], row["modelId"]): row for row in score_generated.rows() if row["label"] == "supported"}
+        changed = [x for x in made if x["label"] == "not_supported"]
+        reworded = [x for x in made if x["label"] == "supported"]
+        self.assertEqual(len(made), len({x["id"] for x in made}))
+        self.assertEqual(len(made), len(changed) + len(reworded))
+        self.assertEqual(sorted((x["question"], x["modelId"]) for x in changed), sorted(sources))
+        self.assertEqual(len(reworded), 40)
+        self.assertEqual({x["change"] for x in reworded}, {"reworded"})
+        for split in (range(1, 13), range(13, 26)):
+            kinds = collections.Counter(x["change"] for x in changed if int(x["question"][4:6]) in split)
+            self.assertLessEqual({"number", "name", "date", "unit", "negation", "relation", "added_claim"}, set(kinds))
+            self.assertLess(max(kinds.values()), sum(kinds.values()) / 3)
+        for answer in made:
+            source = sources[answer["question"], answer["modelId"]]["text"]
+            self.assertTrue(answer["reason"])
+            self.assertNotEqual(answer["answer"], source)
+            if answer["label"] == "not_supported":
+                # A small edit: most of the words stay, so wording alone does not give it away.
+                before, after = (collections.Counter(re.findall(r"\w+", x.lower())) for x in (source, answer["answer"]))
+                self.assertLessEqual(sum(((before - after) + (after - before)).values()), 13, answer["id"])
+
     def test_visible_answer_leaves_out_thinking(self):
         self.assertEqual(score_generated.visible("<think>\nhm\n</think>\n\nTwo. [1]"), "Two. [1]")
         self.assertEqual(score_generated.visible("<think>\ncut off"), "")
