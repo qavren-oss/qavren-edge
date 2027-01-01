@@ -24,7 +24,7 @@ Then add what you use: `Qavren.Edge.Embeddings.Onnx`, `Qavren.Edge.VectorData`,
 `Qavren.Edge.Rag`. Every package is MIT except that `Qavren.Edge.Ingestion.Pdf`
 depends on PdfPig (Apache-2.0), which is why PDF support is a separate package.
 `Qavren.Edge.Ingestion.DataIngestion` is prerelease only regardless of the
-suite's own version — add it with `--prerelease`.
+suite's own version — for suite version `X.Y.Z`, add it with `--version X.Y.Z-preview`.
 
 ## Where to go
 

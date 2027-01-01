@@ -13,10 +13,10 @@ Keep every installed `Qavren.Edge.*` package on the same release version. Mixing
 
 ### The `DataIngestion` prerelease exception
 
-`Qavren.Edge.Ingestion.DataIngestion` depends on `Microsoft.Extensions.DataIngestion.Abstractions`, which ships only as a prerelease package. NuGet rule `NU5104` forbids a stable package from depending on a prerelease dependency, so on every stable suite release `X.Y.Z`, `Qavren.Edge.Ingestion.DataIngestion` is published as `X.Y.Z-preview` (and on a prerelease tag `X.Y.Z-rc.1`, as `X.Y.Z-rc.1`). Always pass `--prerelease` when adding or updating that package:
+`Qavren.Edge.Ingestion.DataIngestion` depends on `Microsoft.Extensions.DataIngestion.Abstractions`, which ships only as a prerelease package. NuGet rule `NU5104` forbids a stable package from depending on a prerelease dependency, so on every stable suite release `X.Y.Z`, `Qavren.Edge.Ingestion.DataIngestion` is published as `X.Y.Z-preview` (and on a prerelease tag `X.Y.Z-rc.1`, as `X.Y.Z-rc.1`). Name that exact version when adding or updating the package, with the `X.Y.Z` of your other `Qavren.Edge.*` packages. Do not use `--prerelease`: it installs the older `X.Y.Z-rc.1`, because NuGet sorts `rc` after `preview`.
 
 ```powershell
-dotnet add package Qavren.Edge.Ingestion.DataIngestion --prerelease
+dotnet add package Qavren.Edge.Ingestion.DataIngestion --version X.Y.Z-preview
 ```
 
 ### Transitive dependency pins

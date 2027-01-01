@@ -12,7 +12,7 @@ Add the packages the chain below needs as you go: `Qavren.Edge.Embeddings.Onnx`,
 `Qavren.Edge.VectorData`, `Qavren.Edge.Ingestion` (with `.Onnx`, `.Pdf`,
 `.OpenXml`, `.Rag`, `.DataIngestion`), `Qavren.Edge.Chat.Onnx`, `Qavren.Edge.Rag`.
 `Qavren.Edge.Ingestion.DataIngestion` is prerelease only regardless of the
-suite's own version — add it with `--prerelease`.
+suite's own version — for suite version `X.Y.Z`, add it with `--version X.Y.Z-preview`.
 
 The whole stack, composed once in `MauiProgram.cs`. Outside MAUI the same
 chain hangs off `services.AddQavrenEdge(edge => ...)`.

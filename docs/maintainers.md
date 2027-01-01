@@ -141,7 +141,9 @@ depending on a prerelease one — see "DataIngestion stays prerelease" below.
 6. Confirm the stable release: packages, symbol packages, native archives,
    SBOM and `SHA256SUMS.txt` all present, GitHub release not marked
    prerelease. Unlist the `1.0.0-rc.1` packages only if the rehearsal turned
-   up something wrong with them; leaving them listed is fine.
+   up something wrong with them; leaving them listed is fine. Give the exact
+   `Qavren.Edge.Ingestion.DataIngestion` version in the release notes, because
+   `--prerelease` picks `1.0.0-rc.1` over `1.0.0-preview`.
 
 A published version cannot be replaced, only unlisted — this applies to the
 rc packages too if step 6 finds a reason to pull them, and applies without

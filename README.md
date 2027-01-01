@@ -69,7 +69,8 @@ Referencing both native packages is a configuration error reported at startup.
 
 `Qavren.Edge.Ingestion.DataIngestion` is the one package that stays prerelease
 regardless of the suite's own version (it shims a prerelease Microsoft
-package); pass `--prerelease` to `dotnet add package` for it alone.
+package). For suite version `X.Y.Z`, install it with
+`dotnet add package Qavren.Edge.Ingestion.DataIngestion --version X.Y.Z-preview`.
 
 ## Quick start
 

@@ -6,11 +6,11 @@ and MEDI's `IngestionDocument`, `EdgeChunkerMediAdapter` (a MEDI `IngestionChunk
 the suite's chunkers), `EdgeVectorStoreMediWriter` (a MEDI chunk writer into the suite's vector
 store) and `MediReaderAdapter` (a MEDI reader as an `IDocumentExtractor`). Built against the
 zero-dependency Abstractions package only. **Prerelease only** while MEDI is: on a stable suite
-tag `X.Y.Z` this package still packs as `X.Y.Z-preview`, so ask for it with `--prerelease`
-regardless of the suite's own version.
+tag `X.Y.Z` this package still packs as `X.Y.Z-preview`, so name that version. `--prerelease`
+can pick the older `X.Y.Z-rc.1` instead, because NuGet sorts `rc` after `preview`.
 
 ```
-dotnet add package Qavren.Edge.Ingestion.DataIngestion --prerelease
+dotnet add package Qavren.Edge.Ingestion.DataIngestion --version X.Y.Z-preview
 ```
 
 ```csharp
