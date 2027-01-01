@@ -770,7 +770,8 @@ public sealed class EdgeChatClient : IChatClient
 
         if (keep)
         {
-            var cachedText = turn.FullText + result!.DecodedText;
+            // Without the thinking: a caller sends back the answer, and that has to match.
+            var cachedText = turn.FullText + ReasoningParser.AnswerOf(result!.DecodedText);
             var entry = new ConversationCache.Entry(
                 turn.ConversationId!,
                 turn.Lease,

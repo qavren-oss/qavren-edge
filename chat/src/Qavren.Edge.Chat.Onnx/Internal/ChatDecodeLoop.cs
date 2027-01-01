@@ -110,6 +110,7 @@ internal static class ChatDecodeLoop
         var stop = EdgeChatStopReason.Completed;
         var generated = 0;
         var decoded = new StringBuilder();
+        var reasoning = new ReasoningParser();
         var timeToFirstToken = TimeSpan.Zero;
         var decodeStartedAt = Stopwatch.GetTimestamp();
         var firstTokenAt = 0L;
@@ -228,7 +229,7 @@ internal static class ChatDecodeLoop
 
                 if (emit.Length > 0)
                 {
-                    await writer.WriteAsync(Update(context, emit), writeToken).ConfigureAwait(false);
+                    await EmitAsync(context, reasoning, emit, writeToken).ConfigureAwait(false);
                 }
 
                 if (matched)
@@ -244,7 +245,7 @@ internal static class ChatDecodeLoop
                     var rest = context.StopMatcher.Finish(out var matchedAtEnd);
                     if (rest.Length > 0)
                     {
-                        await writer.WriteAsync(Update(context, rest), writeToken).ConfigureAwait(false);
+                        await EmitAsync(context, reasoning, rest, writeToken).ConfigureAwait(false);
                     }
 
                     stop = matchedAtEnd ? EdgeChatStopReason.StopSequence : EdgeChatStopReason.MaxOutputTokens;
@@ -275,7 +276,7 @@ internal static class ChatDecodeLoop
                 var rest = context.StopMatcher.Finish(out var matchedAtEnd);
                 if (rest.Length > 0)
                 {
-                    await writer.WriteAsync(Update(context, rest), writeToken).ConfigureAwait(false);
+                    await EmitAsync(context, reasoning, rest, writeToken).ConfigureAwait(false);
                 }
 
                 if (matchedAtEnd)
@@ -353,6 +354,11 @@ internal static class ChatDecodeLoop
 
         try
         {
+            if (reasoning.Finish() is { } held)
+            {
+                await writer.WriteAsync(Update(context, held), context.ConsumerGone).ConfigureAwait(false);
+            }
+
             // Step (g): exactly one final, metadata-only update with the same MessageId - written
             // with the consumer's token only, so a cancelled turn still delivers its counts.
             await writer.WriteAsync(FinalUpdate(context, status), context.ConsumerGone).ConfigureAwait(false);
@@ -454,8 +460,17 @@ internal static class ChatDecodeLoop
         }
     }
 
-    private static ChatResponseUpdate Update(ChatDecodeContext context, string text) =>
-        new(ChatRole.Assistant, text)
+    private static async Task EmitAsync(
+        ChatDecodeContext context, ReasoningParser reasoning, string text, CancellationToken ct)
+    {
+        foreach (var content in reasoning.Push(text))
+        {
+            await context.Writer.WriteAsync(Update(context, content), ct).ConfigureAwait(false);
+        }
+    }
+
+    private static ChatResponseUpdate Update(ChatDecodeContext context, AIContent content) =>
+        new(ChatRole.Assistant, [content])
         {
             MessageId = context.MessageId,
             ResponseId = context.ResponseId,

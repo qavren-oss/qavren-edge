@@ -80,13 +80,13 @@ internal static class ChatTurnPipeline
         {
             foreach (var content in message.Contents)
             {
-                if (content is not TextContent)
+                if (content is not TextContent && !(message.Role == ChatRole.Assistant && content is TextReasoningContent))
                 {
                     throw OptionUnsupported(
                         $"a message of role '{message.Role}' carries {content.GetType().Name}, and this client " +
                         "generates text from text only",
-                        "Send TextContent only; images, audio, function calls and results have no on-device " +
-                        "path in v1 (ADR 0012).");
+                        "Send TextContent, or TextReasoningContent in assistant history; images, audio, " +
+                        "function calls and results have no on-device path in v1 (ADR 0012).");
                 }
             }
         }
