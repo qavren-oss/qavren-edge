@@ -3,6 +3,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using Qavren.Edge.Lifecycle;
 using Qavren.Edge.Sqlite;
+using Qavren.Edge.Sqlite.Internal;
 
 namespace Qavren.Edge.VectorData.Internal;
 
@@ -81,7 +82,9 @@ internal sealed class VectorDataLifecycleObserver : EdgeLifecycleObserver
                 continue;
             }
 
-            await MergeAsync(database, registration.FullTextTable!, clock, cancellationToken).ConfigureAwait(false);
+            await Task.Run(
+                () => MergeAsync(database, registration.FullTextTable!, clock, cancellationToken),
+                CancellationToken.None).ConfigureAwait(false);
         }
     }
 
@@ -104,7 +107,7 @@ internal sealed class VectorDataLifecycleObserver : EdgeLifecycleObserver
                 {
                     try
                     {
-                        await connection.ExecuteAsync(sql, parameters: null, cancellationToken).ConfigureAwait(false);
+                        SleepSqliteCommand.Execute(connection, sql, cancellationToken);
                         completed++;
                     }
                     catch (SqliteException)

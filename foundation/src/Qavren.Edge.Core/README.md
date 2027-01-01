@@ -17,6 +17,13 @@ services.AddQavrenEdge(edge =>
 });
 ```
 
+`EdgeOptions.SleepTimeout` limits the whole sleeping observer chain to four
+seconds by default. Configure it with `edge.Configure(o => o.SleepTimeout = ...)`;
+use `Timeout.InfiniteTimeSpan` to disable the deadline. Every observer is still
+called with a cancelled token after the deadline. Observers should return a task
+promptly rather than blocking before their first await. Event 202
+(`LifecycleObserverCutOff`) warns when the hub stops waiting for an observer.
+
 You rarely reference this package alone: `Qavren.Edge` (SQLite + native library) or
 `Qavren.Edge.Maui` (MAUI lifecycle and paths) pull it in. Error codes 1001-4999 are documented in
 [foundation/docs/errors.md](https://github.com/qavren-oss/qavren-edge/blob/main/foundation/docs/errors.md).

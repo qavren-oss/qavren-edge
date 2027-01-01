@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using Qavren.Edge.Hosting;
+using Qavren.Edge.Sqlite.Internal;
 
 namespace Qavren.Edge.Sqlite;
 
@@ -21,6 +22,12 @@ public sealed partial class EdgeDatabase : IEdgeDatabase, IDisposable
             LogLevel.Warning,
             EdgeEventIds.CheckpointFailed,
             "Checkpoint of database {Database} failed.");
+
+    private static readonly Action<ILogger, string, Exception?> s_checkpointBusy =
+        LoggerMessage.Define<string>(
+            LogLevel.Debug,
+            EdgeEventIds.CheckpointBusy,
+            "Checkpoint of database {Database} was busy.");
 
     private const string InMemory = ":memory:";
 
@@ -412,11 +419,45 @@ public sealed partial class EdgeDatabase : IEdgeDatabase, IDisposable
             var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
             await using (connection.ConfigureAwait(false))
             {
-                await connection.ExecuteAsync("PRAGMA wal_checkpoint(TRUNCATE);", cancellationToken: cancellationToken)
+                var busy = await connection.ScalarAsync<long>("PRAGMA wal_checkpoint(TRUNCATE);", cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
+                if (busy != 0)
+                {
+                    s_checkpointBusy(_logger, Name, null);
+                }
             }
         }
         // Best effort by contract: a checkpoint failure must never fault a lifecycle transition.
+        catch (Exception ex)
+        {
+            s_checkpointFailed(_logger, Name, ex);
+        }
+    }
+
+    internal async Task CheckpointForSleepAsync(CancellationToken cancellationToken)
+    {
+        if (_memoryDataSource is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using (connection.ConfigureAwait(false))
+            {
+                if (SleepSqliteCommand.Execute(connection, "PRAGMA wal_checkpoint(TRUNCATE);", cancellationToken) != 0)
+                {
+                    s_checkpointBusy(_logger, Name, null);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        catch (SqliteException ex) when (cancellationToken.IsCancellationRequested && ex.SqliteErrorCode == SQLitePCL.raw.SQLITE_INTERRUPT)
+        {
+        }
         catch (Exception ex)
         {
             s_checkpointFailed(_logger, Name, ex);

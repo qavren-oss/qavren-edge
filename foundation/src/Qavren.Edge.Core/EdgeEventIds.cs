@@ -23,6 +23,9 @@ public static class EdgeEventIds
     /// <summary>A <see cref="Lifecycle.IEdgeLifecycleObserver"/> threw while handling a raised event; caught and logged, never rethrown.</summary>
     public static readonly EventId LifecycleObserverFailed = new(201, nameof(LifecycleObserverFailed));
 
+    /// <summary>The hub stopped waiting for a sleeping observer after cancellation or the deadline.</summary>
+    public static readonly EventId LifecycleObserverCutOff = new(202, nameof(LifecycleObserverCutOff));
+
     /// <summary>A SQLite native provider was installed and verified.</summary>
     public static readonly EventId NativeProviderInstalled = new(300, nameof(NativeProviderInstalled));
 
@@ -37,4 +40,7 @@ public static class EdgeEventIds
 
     /// <summary>A WAL checkpoint failed during a lifecycle event.</summary>
     public static readonly EventId CheckpointFailed = new(500, nameof(CheckpointFailed));
+
+    /// <summary>A WAL checkpoint could not complete because the database was busy.</summary>
+    public static readonly EventId CheckpointBusy = new(501, nameof(CheckpointBusy));
 }

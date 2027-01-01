@@ -12,7 +12,12 @@ public sealed class SqliteLifecycleObserver(IEnumerable<IEdgeDatabase> databases
         await PauseBackupsAsync(cancellationToken).ConfigureAwait(false);
         foreach (var database in databases)
         {
-            await database.CheckpointAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            await Task.Run(
+                () => database is EdgeDatabase edge
+                    ? edge.CheckpointForSleepAsync(cancellationToken)
+                    : database.CheckpointAsync(cancellationToken),
+                CancellationToken.None).ConfigureAwait(false);
         }
     }
 

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Qavren.Edge.Diagnostics;
@@ -150,6 +151,57 @@ public sealed class BuilderRegistrationTests
 
         // vec_version() returns "v0.1.9" - WITH the leading v, as sub-project 1 documents.
         Assert.StartsWith("v", details["database[(default)].vecVersion"], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Sleeping_WithWriteLocks_BoundsFtsMergesAndRestoresTimeouts()
+    {
+        using var host = await VectorTestHost.StartAsync(edge =>
+        {
+            // Without the hub deadline, only the merges' own limits keep this short.
+            edge.Configure(o => o.SleepTimeout = Timeout.InfiniteTimeSpan);
+            edge.Services.AddSingleton<IEmbeddingGenerator>(new DeterministicEmbeddingGenerator(384));
+            edge.AddSqlite("second", o => o.DatabaseName = "second.db");
+            edge.AddVectorStore();
+            edge.AddVectorCollectionMigration<string, Note>(version: 1, "notes");
+            edge.AddVectorCollectionMigration<string, Note>(version: 1, "other", databaseName: "second");
+        });
+
+        var databases = host.Services.GetServices<IEdgeDatabase>().ToArray();
+        var writers = new List<Microsoft.Data.Sqlite.SqliteConnection>();
+        try
+        {
+            foreach (var database in databases)
+            {
+                var connection = await database.OpenConnectionAsync(Token);
+                writers.Add(connection);
+                await connection.ExecuteAsync("BEGIN IMMEDIATE;", cancellationToken: Token);
+            }
+
+            Assert.Equal(2, writers.Count);
+            var clock = Stopwatch.StartNew();
+            await host.Services.GetRequiredService<IEdgeLifecycle>().RaiseSleepingAsync(Token);
+            clock.Stop();
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(8), $"Sleep took {clock.Elapsed}.");
+        }
+        finally
+        {
+            foreach (var connection in writers)
+            {
+                await connection.ExecuteAsync("ROLLBACK;", cancellationToken: Token);
+                await connection.DisposeAsync().ConfigureAwait(true);
+            }
+        }
+
+        await host.Services.GetRequiredService<IEdgeLifecycle>().RaiseResumedAsync(Token);
+        foreach (var database in databases)
+        {
+            var connection = await database.OpenConnectionAsync(Token);
+            await using (connection.ConfigureAwait(false))
+            {
+                Assert.Equal(5000L, await connection.ScalarAsync<long>("PRAGMA busy_timeout;", cancellationToken: Token));
+            }
+        }
     }
 
     [Fact]

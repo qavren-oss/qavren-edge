@@ -14,6 +14,7 @@ public sealed class EdgeLifecycleHub : IEdgeLifecycle
     private readonly ILogger<EdgeLifecycleHub> _logger;
     private readonly TimeProvider _timeProvider;
     private readonly int _capacity;
+    private readonly TimeSpan _sleepTimeout;
     private readonly Lock _gate = new();
     private readonly LinkedList<EdgeLifecycleRecord> _history = new();
 
@@ -32,6 +33,12 @@ public sealed class EdgeLifecycleHub : IEdgeLifecycle
             EdgeEventIds.LifecycleObserverFailed,
             "Lifecycle observer {Observer} threw handling {Kind}.");
 
+    private static readonly Action<ILogger, string?, Exception?> s_observerCutOff =
+        LoggerMessage.Define<string?>(
+            LogLevel.Warning,
+            EdgeEventIds.LifecycleObserverCutOff,
+            "Stopped waiting for sleeping observer {Observer}.");
+
     /// <summary>Creates the hub over the DI-registered observers.</summary>
     public EdgeLifecycleHub(
         IEnumerable<IEdgeLifecycleObserver> observers,
@@ -46,6 +53,7 @@ public sealed class EdgeLifecycleHub : IEdgeLifecycle
         _logger = logger;
         _timeProvider = timeProvider;
         _capacity = Math.Max(1, options.Value.LifecycleHistoryCapacity);
+        _sleepTimeout = options.Value.SleepTimeout;
     }
 
     /// <inheritdoc />
@@ -85,13 +93,40 @@ public sealed class EdgeLifecycleHub : IEdgeLifecycle
         var started = _timeProvider.GetTimestamp();
         var failures = 0;
 
+        // Only sleeping is bounded. The source is never disposed: the timer and an observer the hub
+        // stopped waiting for can still use it. CancelAsync runs cancellation callbacks on the pool,
+        // so an observer whose callback blocks or throws cannot hold up or fault the hub.
+        var stop = kind == EdgeLifecycleEventKind.Sleeping ? new CancellationTokenSource() : null;
+        var cutOff = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void CutOff()
+        {
+            _ = ObserveAbandonedAsync(stop!.CancelAsync(), "cancellation callback", kind);
+            cutOff.TrySetResult();
+        }
+
+        using var timer = stop is null
+            ? null
+            : _timeProvider.CreateTimer(_ => CutOff(), null, _sleepTimeout, Timeout.InfiniteTimeSpan);
+        using var link = stop is null ? default : cancellationToken.UnsafeRegister(_ => CutOff(), null);
+        var observerToken = stop?.Token ?? cancellationToken;
+
         s_raised(_logger, kind, level, null);
 
         foreach (var observer in _observers)
         {
             try
             {
-                await invoke(observer, level, cancellationToken).ConfigureAwait(false);
+                var task = invoke(observer, level, observerToken);
+                if (stop is not null && !task.IsCompleted &&
+                    await Task.WhenAny(task, cutOff.Task).ConfigureAwait(false) != task)
+                {
+                    failures++;
+                    s_observerCutOff(_logger, observer.GetType().FullName, null);
+                    _ = ObserveAbandonedAsync(task, observer.GetType().FullName, kind);
+                    continue;
+                }
+
+                await task.ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -114,6 +149,22 @@ public sealed class EdgeLifecycleHub : IEdgeLifecycle
             {
                 _history.RemoveLast();
             }
+        }
+    }
+
+    private async Task ObserveAbandonedAsync(Task task, string? source, EdgeLifecycleEventKind kind)
+    {
+        try
+        {
+            await task.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // It stopped because it was asked to, and the cut-off is already logged.
+        }
+        catch (Exception ex)
+        {
+            s_observerFailed(_logger, source, kind, ex);
         }
     }
 }

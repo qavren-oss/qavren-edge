@@ -1,6 +1,9 @@
+using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Qavren.Edge.Lifecycle;
+using Qavren.Edge.Sqlite.Internal;
+using Qavren.Edge.Sqlite.Native;
 using Xunit;
 
 namespace Qavren.Edge.Sqlite.Tests;
@@ -23,6 +26,104 @@ public class SqliteLifecycleObserverTests
                     parameters,
                     ct).ConfigureAwait(false);
             }
+        }
+    }
+
+    [Fact]
+    public async Task Sleeping_WithTwoWalReaders_SharesTheDeadline()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var host = await EdgeTestHost.StartAsync(edge => edge.UseSqliteNative()
+            .AddSqlite(o => o.DatabaseName = "first.db")
+            .AddSqlite("second", o => o.DatabaseName = "second.db"), ct);
+        await using var hostScope = host.ConfigureAwait(false);
+        var readers = new List<SqliteConnection>();
+        try
+        {
+            foreach (var database in host.Services.GetServices<IEdgeDatabase>())
+            {
+                var writer = await database.OpenConnectionAsync(ct);
+                await using (writer.ConfigureAwait(false))
+                {
+                    await writer.ExecuteAsync("CREATE TABLE probe(value INTEGER); INSERT INTO probe VALUES (1);", cancellationToken: ct);
+                    var reader = await database.OpenConnectionAsync(ct);
+                    readers.Add(reader);
+                    await reader.ExecuteAsync("BEGIN; SELECT count(*) FROM probe;", cancellationToken: ct);
+                    await writer.ExecuteAsync("INSERT INTO probe VALUES (2);", cancellationToken: ct);
+                }
+            }
+
+            Assert.Equal(2, readers.Count);
+            var clock = Stopwatch.StartNew();
+            await host.Lifecycle.RaiseSleepingAsync(ct);
+            clock.Stop();
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"Sleep took {clock.Elapsed}.");
+        }
+        finally
+        {
+            foreach (var reader in readers)
+            {
+                await reader.ExecuteAsync("ROLLBACK;", cancellationToken: ct);
+                await reader.DisposeAsync().ConfigureAwait(true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Sleeping_WithWalReader_ReturnsPromptlyAndRestoresBusyTimeout()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var host = await EdgeTestHost.StartAsync(cancellationToken: ct);
+        await using var hostScope = host.ConfigureAwait(false);
+        await WriteWithoutCheckpointAsync(host, ct);
+
+        var reader = await host.Database.OpenConnectionAsync(ct);
+        await using (reader.ConfigureAwait(false))
+        {
+            await reader.ExecuteAsync("BEGIN; SELECT count(*) FROM wal_probe;", cancellationToken: ct);
+            await WriteWithoutCheckpointAsync(host, ct);
+
+            var clock = Stopwatch.StartNew();
+            await host.Lifecycle.RaiseSleepingAsync(ct);
+            clock.Stop();
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"Sleep took {clock.Elapsed}.");
+            await reader.ExecuteAsync("ROLLBACK;", cancellationToken: ct);
+        }
+
+        await host.Lifecycle.RaiseResumedAsync(ct);
+        var connection = await host.Database.OpenConnectionAsync(ct);
+        await using (connection.ConfigureAwait(false))
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = "PRAGMA busy_timeout;";
+            Assert.Equal(5000L, (long)(await command.ExecuteScalarAsync(ct))!);
+            await connection.ExecuteAsync("INSERT INTO wal_probe(blob) VALUES (X'01');", cancellationToken: ct);
+        }
+    }
+
+    [Fact]
+    public async Task SleepCommand_CancellationInterruptsARunningStatement()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var host = await EdgeTestHost.StartAsync(cancellationToken: ct);
+        await using var hostScope = host.ConfigureAwait(false);
+        var connection = await host.Database.OpenConnectionAsync(ct);
+        await using (connection.ConfigureAwait(false))
+        {
+            // The statement cancels itself, so cancellation always arrives while it is running.
+            using var stop = new CancellationTokenSource();
+            connection.CreateFunction("cancel_sleep", () =>
+            {
+                stop.Cancel();
+                return 1L;
+            });
+
+            var error = Assert.Throws<SqliteException>(() => SleepSqliteCommand.Execute(
+                connection,
+                "WITH RECURSIVE n(x) AS (SELECT cancel_sleep() UNION ALL SELECT x + 1 FROM n WHERE x < 20000000) SELECT count(*) FROM n;",
+                stop.Token));
+            Assert.Equal(SQLitePCL.raw.SQLITE_INTERRUPT, error.SqliteErrorCode);
+            Assert.Equal(5000L, await connection.ScalarAsync<long>("PRAGMA busy_timeout;", cancellationToken: ct));
         }
     }
 
