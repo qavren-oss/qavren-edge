@@ -111,7 +111,7 @@ public sealed partial class RealModelFacts
             new ChatOptions { MaxOutputTokens = 64 },
             Token).ConfigureAwait(true);
 
-        var answer = StripThinking(response.Text);
+        var answer = response.Text;
         var status = response.GetTurnStatus();
 
         Assert.NotNull(status);
@@ -207,7 +207,8 @@ public sealed partial class RealModelFacts
 
         var response = await host.Client.GetResponseAsync(
             [User(RagQuestion)],
-            new ChatOptions { MaxOutputTokens = 96, Seed = RagSeed },
+            // Qwen3 still thinks here despite /no_think, so the cap has to leave room for the answer.
+            new ChatOptions { MaxOutputTokens = 512, Seed = RagSeed },
             Token).ConfigureAwait(true);
 
         var sources = FindSources(response);
@@ -271,7 +272,7 @@ public sealed partial class RealModelFacts
         await using var host = Tier3ChatHost.Build();
         await host.LoadAsync(Token).ConfigureAwait(true);
 
-        const string q1 = "Name one primary colour.";
+        const string q1 = "Name one primary colour. /no_think";
         const string q2 = "And another?";
 
         var first = await host.Client.GetResponseAsync([User(q1)], new ChatOptions { MaxOutputTokens = 24 }, Token).ConfigureAwait(true);
@@ -299,9 +300,8 @@ public sealed partial class RealModelFacts
 
         if (!prefixHolds)
         {
-            // The template renders assistant history differently from the decoded text (Qwen3's
-            // template strips reasoning from earlier turns, for one), so the client rebuilds every
-            // follow-up for this preset. Recorded; the one-line fallback is
+            // The template renders assistant history differently from the answer text, so the client
+            // rebuilds every follow-up for this preset. Recorded; the one-line fallback is
             // EnableConversationCache = false in the preset's own definition.
             Assert.False(hit, "the prefix check failed but the client reported a cache hit");
             JobSummary.Record("tier3-cache-seam", "seamLossless", "(not reached: the prefix check rebuilds)");
@@ -395,8 +395,6 @@ public sealed partial class RealModelFacts
         return sequences[0].ToArray();
     }
 
-    private static string StripThinking(string text) => ThinkRegex().Replace(text, string.Empty).Trim();
-
     private static IReadOnlyList<RagSource> FindSources(ChatResponse response)
     {
         if (response.AdditionalProperties?.TryGetValue(RagCitations.SourcesPropertyKey, out var onResponse) == true
@@ -426,9 +424,6 @@ public sealed partial class RealModelFacts
 
     [GeneratedRegex("[A-Za-z]+", RegexOptions.CultureInvariant)]
     private static partial Regex WordRegex();
-
-    [GeneratedRegex("<think>.*?</think>", RegexOptions.Singleline | RegexOptions.CultureInvariant)]
-    private static partial Regex ThinkRegex();
 }
 
 /// <summary>

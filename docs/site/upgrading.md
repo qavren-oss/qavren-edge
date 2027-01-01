@@ -43,6 +43,10 @@ Pure-managed packages (`Core`, `Sqlite`, `VectorData`, `Ingestion`, `Ingestion.P
 
 ## Behavioral changes
 
+### Chat reasoning
+
+The `<think>` block a model such as Qwen3 opens its reply with is no longer part of `ChatResponse.Text` or `update.Text`. It arrives as `TextReasoningContent` in `Contents`. Remove any code that cuts the block out of the text, and read `Contents` if the app shows the thinking. A reply that runs out of tokens while still thinking has an empty `Text`.
+
 ### iOS and Mac Catalyst startup and diagnostics
 
 For scene-based MAUI apps, register a `MauiUISceneDelegate` and declare the scene in `Info.plist`. See the sample's [delegate](https://github.com/qavren-oss/qavren-edge/blob/main/foundation/samples/Qavren.Edge.Sample/Platforms/iOS/AppDelegate.cs) and [manifest](https://github.com/qavren-oss/qavren-edge/blob/main/foundation/samples/Qavren.Edge.Sample/Platforms/iOS/Info.plist). The sample uses the same scene configuration in `Platforms/MacCatalyst`. The MAUI bridge observes app-wide background and foreground notifications. Initial launch does not emit `Resumed`.
