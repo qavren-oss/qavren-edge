@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import platform
 import re
 import statistics
 import subprocess
@@ -261,6 +262,10 @@ def main():
     examples = json.loads(FIXTURE.read_text(encoding="utf-8"))["examples"]
     dev = [x for x in examples if x["split"] == "dev"]
     held = [x for x in examples if x["split"] == "held_out"]
+    print(f"\nRuntime: Python {platform.python_version()}, ONNX Runtime {ort.__version__}")
+    print(f"Fixture: {len(examples)} pairs; dev {len(dev)}, held-out {len(held)}")
+    for split, group in (("dev", dev), ("held-out", held)):
+        print(f"{split} labels: " + ", ".join(f"{label} {sum(x['label'] == label for x in group)}" for label in LABELS))
     _, overlap_threshold = choose_threshold([(x, overlap(x)) for x in dev])
     CACHE.mkdir(parents=True, exist_ok=True)
     empty_path = CACHE / "empty-process.json"

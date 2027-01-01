@@ -35,6 +35,10 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(set(counts), {(split, label) for split in ("dev", "held_out")
                                        for label in evaluate.LABELS})
         self.assertEqual(len(set(counts.values())), 1)
+        categories = collections.Counter((x["split"], x["class"]) for x in examples)
+        self.assertEqual(len(set(categories.values())), 1)
+        self.assertEqual({x["class"] for x in examples if x["split"] == "dev"},
+                         {x["class"] for x in examples if x["split"] == "held_out"})
         passages = {split: {p for x in examples if x["split"] == split for p in x["passages"]}
                     for split in ("dev", "held_out")}
         self.assertFalse(passages["dev"] & passages["held_out"])
