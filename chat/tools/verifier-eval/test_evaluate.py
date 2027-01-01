@@ -5,6 +5,7 @@ import re
 import unittest
 
 import evaluate
+import score_generated
 
 
 class EvaluationTests(unittest.TestCase):
@@ -58,7 +59,7 @@ class EvaluationTests(unittest.TestCase):
         old_passages = {passage for example in old for passage in example["passages"]}
         all_passages = []
         question_ids = []
-        labels = set(evaluate.LABELS) | {"refusal"}
+        judged = set(evaluate.LABELS) | {"refusal"}
         models = {"qwen3-0.6b-int4", "llama-3.2-1b-instruct-int4"}
         for scenario in scenarios:
             passages = scenario["passages"]
@@ -80,13 +81,26 @@ class EvaluationTests(unittest.TestCase):
                 for answer in answers:
                     self.assertTrue(answer["answer"])
                     self.assertTrue(answer["finishReason"])
-                    self.assertIn(answer["label"], labels)
                     self.assertTrue(answer["reason"])
+                    text = score_generated.visible(answer["answer"])
+                    if not score_generated.has_words(text):
+                        self.assertEqual(answer["label"], "marker_only" if text else "no_answer")
+                        continue
+                    self.assertIn(answer["label"], judged)
+                    self.assertIn(answer["absence"], ("none", "correct", "wrong"))
+                    self.assertIsInstance(answer["wrongSource"], bool)
                     self.assertIsInstance(answer["unsure"], bool)
         self.assertEqual(len(question_ids), 100)
         self.assertEqual(len(set(question_ids)), 100)
         self.assertEqual(len(all_passages), len(set(all_passages)))
         self.assertFalse(old_passages.intersection(all_passages))
+
+    def test_visible_answer_leaves_out_thinking(self):
+        self.assertEqual(score_generated.visible("<think>\nhm\n</think>\n\nTwo. [1]"), "Two. [1]")
+        self.assertEqual(score_generated.visible("<think>\ncut off"), "")
+        self.assertEqual(score_generated.visible(" Two. "), "Two.")
+        self.assertFalse(score_generated.has_words("[1] [2]."))
+        self.assertTrue(score_generated.has_words("11"))
 
 
 if __name__ == "__main__":

@@ -11,6 +11,9 @@ The command downloads only pinned model and tokenizer assets, verifies their has
 then tunes on dev and evaluates the held-out examples. It prints progress and tables;
 model files and intermediate output stay under `artifacts`.
 
+`score_generated.py` in the same folder scores the real on-device answers in
+`answer-verification-generated.json` with the settings found above. It tunes nothing.
+
 To generate new answers (not labels), run the presets separately from the repository root.
 The generator verifies the pinned files, appends each answer to `artifacts\verifier-eval-generated\answers.jsonl`, and resumes completed inputs.
 The warning override keeps NU1903 visible but nonfatal for the current SDK's ILCompiler dependency.
