@@ -90,7 +90,7 @@ not part of this: every question got its two passages.
 
 **Question.** Does any other small model do better on evidence of real size? We looked for
 models under about 200 MB at 8 bits that read at least 1,000 tokens of English, run in ONNX
-Runtime, and have no non-commercial terms. Five were measured. **None passed.**
+Runtime, and declare no non-commercial terms for the model or its training data. Five were measured. **None passed.**
 
 **Answers used.** The 130 real answers that state a fact, plus
 [159 constructed ones](../../../../chat/tests/fixtures/answer-verification-constructed.json):
@@ -193,8 +193,8 @@ Left out before measuring:
 
 **Not checked:** the Mac mini and phones, because no model passed; other languages; real
 user questions; passages that do not contain the answer because retrieval missed; removing source
-phrases before scoring; training a model on our own kind of answers. One person wrote and judged
-the constructed answers.
+phrases before scoring; training a model on our own kind of answers. One agent wrote and judged
+the constructed answers; nobody reviewed them independently.
 
 ## First measurement: method and fixed bar
 
