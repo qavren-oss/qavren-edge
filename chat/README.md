@@ -177,7 +177,7 @@ two-byte estimates as planning inputs. Measure peak use and leave room
 for the app on each target device.
 
 Answers from retrieved sources, two runs over 100 test questions with the default
-prompts ([record](../docs/superpowers/plans/2026-12-25-roadmap/13-rag-prompt-wording.md)):
+prompts ([record](https://github.com/qavren-oss/qavren-edge/blob/main/docs/superpowers/plans/2026-12-25-roadmap/13-rag-prompt-wording.md)):
 
 | | `Llama32_1BInstructInt4` | `Qwen3_600MInt4` |
 |---|---|---|
