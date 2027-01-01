@@ -93,8 +93,12 @@ public sealed class EdgeLifecycleHub : IEdgeLifecycle
         var started = _timeProvider.GetTimestamp();
         var failures = 0;
         using var deadline = kind == EdgeLifecycleEventKind.Sleeping && _sleepTimeout != Timeout.InfiniteTimeSpan
-            ? new CancellationTokenSource(_sleepTimeout, _timeProvider)
+            ? new CancellationTokenSource()
             : null;
+        using var timerStop = deadline is null ? null : new CancellationTokenSource();
+        var timerTask = deadline is null
+            ? null
+            : CancelAtDeadlineAsync(deadline, started, timerStop!.Token);
         using var linked = kind == EdgeLifecycleEventKind.Sleeping
             ? deadline is null
                 ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
@@ -103,45 +107,78 @@ public sealed class EdgeLifecycleHub : IEdgeLifecycle
         var observerToken = linked?.Token ?? cancellationToken;
         var cancelled = linked is null ? null : Task.Delay(Timeout.InfiniteTimeSpan, observerToken);
 
-        s_raised(_logger, kind, level, null);
-
-        foreach (var observer in _observers)
+        try
         {
-            try
+            s_raised(_logger, kind, level, null);
+
+            foreach (var observer in _observers)
             {
-                var task = invoke(observer, level, observerToken);
-                if (cancelled is not null && !task.IsCompleted &&
-                    await Task.WhenAny(task, cancelled).ConfigureAwait(false) != task)
+                try
+                {
+                    var task = invoke(observer, level, observerToken);
+                    if (cancelled is not null && !task.IsCompleted &&
+                        await Task.WhenAny(task, cancelled).ConfigureAwait(false) != task)
+                    {
+                        failures++;
+                        s_observerCutOff(_logger, observer.GetType().FullName, null);
+                        _ = ObserveAbandonedAsync(task, observer, kind);
+                        continue;
+                    }
+
+                    await task.ConfigureAwait(false);
+                }
+                catch (Exception ex)
                 {
                     failures++;
-                    s_observerCutOff(_logger, observer.GetType().FullName, null);
-                    _ = ObserveAbandonedAsync(task, observer, kind);
-                    continue;
+                    s_observerFailed(_logger, observer.GetType().FullName, kind, ex);
                 }
-
-                await task.ConfigureAwait(false);
             }
-            catch (Exception ex)
+
+            var record = new EdgeLifecycleRecord(
+                _timeProvider.GetUtcNow(),
+                kind,
+                level,
+                _timeProvider.GetElapsedTime(started),
+                failures);
+
+            lock (_gate)
             {
-                failures++;
-                s_observerFailed(_logger, observer.GetType().FullName, kind, ex);
+                _history.AddFirst(record);
+                while (_history.Count > _capacity)
+                {
+                    _history.RemoveLast();
+                }
             }
         }
-
-        var record = new EdgeLifecycleRecord(
-            _timeProvider.GetUtcNow(),
-            kind,
-            level,
-            _timeProvider.GetElapsedTime(started),
-            failures);
-
-        lock (_gate)
+        finally
         {
-            _history.AddFirst(record);
-            while (_history.Count > _capacity)
+            if (timerStop is not null)
             {
-                _history.RemoveLast();
+                await timerStop.CancelAsync().ConfigureAwait(false);
+                await timerTask!.ConfigureAwait(false);
             }
+        }
+    }
+
+    private async Task CancelAtDeadlineAsync(CancellationTokenSource deadline, long started, CancellationToken stop)
+    {
+        var maxDelay = TimeSpan.FromDays(40);
+        try
+        {
+            while (true)
+            {
+                var remaining = _sleepTimeout - _timeProvider.GetElapsedTime(started);
+                if (remaining < TimeSpan.FromMilliseconds(1))
+                {
+                    await deadline.CancelAsync().ConfigureAwait(false);
+                    return;
+                }
+
+                await Task.Delay(remaining > maxDelay ? maxDelay : remaining, _timeProvider, stop).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
         }
     }
 

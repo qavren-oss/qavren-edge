@@ -75,6 +75,32 @@ public class LifecycleHubTests
             TimeProvider.System);
 
     [Fact]
+    public async Task Sleeping_LongPositiveTimeoutRemainsValid()
+    {
+        var clock = new FakeTimeProvider();
+        var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hub = new EdgeLifecycleHub(
+            [new BlockingObserver(blocked.Task)],
+            Options.Create(new EdgeOptions { SleepTimeout = TimeSpan.FromDays(50) }),
+            NullLogger<EdgeLifecycleHub>.Instance,
+            clock);
+
+        var sleeping = hub.RaiseSleepingAsync(TestContext.Current.CancellationToken);
+        try
+        {
+            clock.Advance(TimeSpan.FromDays(49));
+            Assert.False(sleeping.IsCompleted);
+            clock.Advance(TimeSpan.FromDays(1));
+            Assert.Same(sleeping, await Task.WhenAny(sleeping, Task.Delay(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken)));
+            await sleeping.ConfigureAwait(true);
+        }
+        finally
+        {
+            blocked.TrySetResult();
+        }
+    }
+
+    [Fact]
     public async Task Sleeping_InfiniteTimeoutWaitsForObserver()
     {
         var clock = new FakeTimeProvider();
