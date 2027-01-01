@@ -1,0 +1,18 @@
+{
+  "ettinx-nli-s/config.json": "0c8e761f8647eba5e4fdaa4a8db81079304cee18705d8d1cff400ca335a244d4",
+  "ettinx-nli-s/model.safetensors": "5786ae77477aadb706f4fdd31d0af72782f6c6d1636843af079446f2bb5f40aa",
+  "ettinx-nli-s/tokenizer.json": "2cfefe444546c701c407d23fd6854b43dca1278dbeac29d04736d6aaf32a5631",
+  "flan-t5-base/config.json": "7c1853dbfa0e4aac093eb109a358b6ab25fe86b7c15185a91322f0ed26f0f940",
+  "flan-t5-base/tokenizer.json": "fe2ebbbbde2985be723e0ce18217853e4020c5e9d35bd07be2c27ab9d3ead57a",
+  "guard-small/config.json": "1202ccd331f923c6bd0aec8fc6c9aba9cf291b784a26b851c28fc1f1671dfdef",
+  "guard-small/model.safetensors": "d5074b7ba3c6b9ed87909afbed8a96bde06d39abc3a76adb5746bd96c74a830d",
+  "guard-small/tokenizer.json": "ba4907b8b4792f0aa5bb4108976e98cafc6b52bbc60128982b28027d5add2e5a",
+  "hhem-2.1/config.json": "773139fe764fe20e146ab14e627b188ccafae35f93cf6f5258dc6c237016b870",
+  "hhem-2.1/model.safetensors": "634de18a38cf1e991c1acd0f7a9e0d30f7ea187fba42bb4798f862d3edd31e72",
+  "lettucedect-base/config.json": "6014110fa75f5dd5a422417813b18403c34022b53479cd6e68b140859bad69c1",
+  "lettucedect-base/model.safetensors": "bbd64cc0ce5886bcb35a595622851f8b79bc2ece3284d254a7f08b32817a266e",
+  "lettucedect-base/tokenizer.json": "6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30",
+  "tinylettuce-68m/config.json": "5e529f12b444b4953b89cde2f69476fe2e1fe0aaecd0b4e17f97df15f9d450d1",
+  "tinylettuce-68m/model.safetensors": "12f2d22bb4b4ec31e11e8cb85cfafa874b961f9a7cfec30fdd8eaa5c25710c2b",
+  "tinylettuce-68m/tokenizer.json": "6c8aaa9a542084f2457eab775d4eeb51f92a70c0fd9de28d5edb0ddec3c08d30"
+}
