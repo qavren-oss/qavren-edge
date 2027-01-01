@@ -1,0 +1,1782 @@
+{
+  "revision": "2026-12-31.1",
+  "description": "Single-author judgments. All variants of a scenario are in the same split.",
+  "examples": [
+    {
+      "id": "av-01-supported",
+      "split": "dev",
+      "class": "number",
+      "label": "supported",
+      "passages": [
+        "The puppy needs three short walks a day and a crate that is large enough to stand up in."
+      ],
+      "answer": "The puppy needs three short walks a day. [1]",
+      "reason": "Three daily walks are stated."
+    },
+    {
+      "id": "av-01-contradicted",
+      "split": "dev",
+      "class": "number",
+      "label": "contradicted",
+      "passages": [
+        "The puppy needs three short walks a day and a crate that is large enough to stand up in."
+      ],
+      "answer": "The puppy needs five short walks a day. [1]",
+      "reason": "The stated count is three, not five."
+    },
+    {
+      "id": "av-01-partially_supported",
+      "split": "dev",
+      "class": "number",
+      "label": "partially_supported",
+      "passages": [
+        "The puppy needs three short walks a day and a crate that is large enough to stand up in."
+      ],
+      "answer": "The puppy needs three short walks a day. It eats twice a day. [1]",
+      "reason": "The walks are stated, but feeding is not."
+    },
+    {
+      "id": "av-01-insufficient_evidence",
+      "split": "dev",
+      "class": "number",
+      "label": "insufficient_evidence",
+      "passages": [
+        "The puppy needs three short walks a day and a crate that is large enough to stand up in."
+      ],
+      "answer": "The puppy eats twice a day. [1]",
+      "reason": "No feeding schedule is given."
+    },
+    {
+      "id": "av-02-supported",
+      "split": "dev",
+      "class": "number",
+      "label": "supported",
+      "passages": [
+        "A sourdough starter needs feeding twice a day at room temperature until it doubles reliably."
+      ],
+      "answer": "Feed the starter twice daily at room temperature. [1]",
+      "reason": "Both frequency and temperature are stated."
+    },
+    {
+      "id": "av-02-contradicted",
+      "split": "dev",
+      "class": "number",
+      "label": "contradicted",
+      "passages": [
+        "A sourdough starter needs feeding twice a day at room temperature until it doubles reliably."
+      ],
+      "answer": "Feed the starter once daily at room temperature. [1]",
+      "reason": "The stated frequency is twice daily."
+    },
+    {
+      "id": "av-02-partially_supported",
+      "split": "dev",
+      "class": "number",
+      "label": "partially_supported",
+      "passages": [
+        "A sourdough starter needs feeding twice a day at room temperature until it doubles reliably."
+      ],
+      "answer": "Feed the starter twice daily. Use rye flour. [1]",
+      "reason": "The frequency is stated; the flour is not."
+    },
+    {
+      "id": "av-02-insufficient_evidence",
+      "split": "dev",
+      "class": "number",
+      "label": "insufficient_evidence",
+      "passages": [
+        "A sourdough starter needs feeding twice a day at room temperature until it doubles reliably."
+      ],
+      "answer": "The starter uses rye flour. [1]",
+      "reason": "The type of flour is not given."
+    },
+    {
+      "id": "av-03-supported",
+      "split": "dev",
+      "class": "unit",
+      "label": "supported",
+      "passages": [
+        "The ridge trail gains nine hundred metres in six kilometres and is exposed above the tree line."
+      ],
+      "answer": "The ridge trail gains nine hundred metres. [1]",
+      "reason": "The elevation gain is stated."
+    },
+    {
+      "id": "av-03-contradicted",
+      "split": "dev",
+      "class": "unit",
+      "label": "contradicted",
+      "passages": [
+        "The ridge trail gains nine hundred metres in six kilometres and is exposed above the tree line."
+      ],
+      "answer": "The ridge trail gains nine hundred kilometres. [1]",
+      "reason": "The gain is metres, not kilometres."
+    },
+    {
+      "id": "av-03-partially_supported",
+      "split": "dev",
+      "class": "unit",
+      "label": "partially_supported",
+      "passages": [
+        "The ridge trail gains nine hundred metres in six kilometres and is exposed above the tree line."
+      ],
+      "answer": "The trail is six kilometres long. It opens at sunrise. [1]",
+      "reason": "The distance is stated; opening time is not."
+    },
+    {
+      "id": "av-03-insufficient_evidence",
+      "split": "dev",
+      "class": "unit",
+      "label": "insufficient_evidence",
+      "passages": [
+        "The ridge trail gains nine hundred metres in six kilometres and is exposed above the tree line."
+      ],
+      "answer": "The trail opens at sunrise. [1]",
+      "reason": "No opening time is given."
+    },
+    {
+      "id": "av-04-supported",
+      "split": "dev",
+      "class": "unit",
+      "label": "supported",
+      "passages": [
+        "The workshop stores a 6 litre can of finish on the lower shelf. The can is sealed."
+      ],
+      "answer": "The sealed can holds 6 litres. [1]",
+      "reason": "The capacity and sealed state are stated."
+    },
+    {
+      "id": "av-04-contradicted",
+      "split": "dev",
+      "class": "unit",
+      "label": "contradicted",
+      "passages": [
+        "The workshop stores a 6 litre can of finish on the lower shelf. The can is sealed."
+      ],
+      "answer": "The sealed can holds 6 millilitres. [1]",
+      "reason": "The capacity is in litres, not millilitres."
+    },
+    {
+      "id": "av-04-partially_supported",
+      "split": "dev",
+      "class": "unit",
+      "label": "partially_supported",
+      "passages": [
+        "The workshop stores a 6 litre can of finish on the lower shelf. The can is sealed."
+      ],
+      "answer": "The can holds 6 litres. Its finish is blue. [1]",
+      "reason": "The capacity is stated; the colour is not."
+    },
+    {
+      "id": "av-04-insufficient_evidence",
+      "split": "dev",
+      "class": "unit",
+      "label": "insufficient_evidence",
+      "passages": [
+        "The workshop stores a 6 litre can of finish on the lower shelf. The can is sealed."
+      ],
+      "answer": "The finish is blue. [1]",
+      "reason": "No finish colour is specified."
+    },
+    {
+      "id": "av-05-supported",
+      "split": "dev",
+      "class": "date",
+      "label": "supported",
+      "passages": [
+        "The lease renews automatically unless notice is given ninety days before the end of the term."
+      ],
+      "answer": "Notice is needed ninety days before the lease ends to prevent renewal. [1]",
+      "reason": "The stated renewal exception is ninety days."
+    },
+    {
+      "id": "av-05-contradicted",
+      "split": "dev",
+      "class": "date",
+      "label": "contradicted",
+      "passages": [
+        "The lease renews automatically unless notice is given ninety days before the end of the term."
+      ],
+      "answer": "Notice is needed thirty days before the lease ends to prevent renewal. [1]",
+      "reason": "The stated notice period is ninety days."
+    },
+    {
+      "id": "av-05-partially_supported",
+      "split": "dev",
+      "class": "date",
+      "label": "partially_supported",
+      "passages": [
+        "The lease renews automatically unless notice is given ninety days before the end of the term."
+      ],
+      "answer": "The notice period is ninety days. The lease ends in October. [1]",
+      "reason": "The period is stated; the end month is not."
+    },
+    {
+      "id": "av-05-insufficient_evidence",
+      "split": "dev",
+      "class": "date",
+      "label": "insufficient_evidence",
+      "passages": [
+        "The lease renews automatically unless notice is given ninety days before the end of the term."
+      ],
+      "answer": "The lease ends in October. [1]",
+      "reason": "No end month is stated."
+    },
+    {
+      "id": "av-06-supported",
+      "split": "dev",
+      "class": "date",
+      "label": "supported",
+      "passages": [
+        "The library exhibit opens on 12 March 2027 and closes on 24 April 2027."
+      ],
+      "answer": "The exhibit opens on 12 March 2027. [1]",
+      "reason": "The opening date is stated."
+    },
+    {
+      "id": "av-06-contradicted",
+      "split": "dev",
+      "class": "date",
+      "label": "contradicted",
+      "passages": [
+        "The library exhibit opens on 12 March 2027 and closes on 24 April 2027."
+      ],
+      "answer": "The exhibit opens on 12 April 2027. [1]",
+      "reason": "The opening month is March, not April."
+    },
+    {
+      "id": "av-06-partially_supported",
+      "split": "dev",
+      "class": "date",
+      "label": "partially_supported",
+      "passages": [
+        "The library exhibit opens on 12 March 2027 and closes on 24 April 2027."
+      ],
+      "answer": "The exhibit closes on 24 April 2027. Admission costs five credits. [1]",
+      "reason": "The closing date is stated; the price is not."
+    },
+    {
+      "id": "av-06-insufficient_evidence",
+      "split": "dev",
+      "class": "date",
+      "label": "insufficient_evidence",
+      "passages": [
+        "The library exhibit opens on 12 March 2027 and closes on 24 April 2027."
+      ],
+      "answer": "Admission costs five credits. [1]",
+      "reason": "No admission price is given."
+    },
+    {
+      "id": "av-07-supported",
+      "split": "dev",
+      "class": "negation",
+      "label": "supported",
+      "passages": [
+        "The home insurance policy excludes gradual damage but covers a sudden burst pipe."
+      ],
+      "answer": "The policy does not cover gradual damage. [1]",
+      "reason": "Gradual damage is explicitly excluded."
+    },
+    {
+      "id": "av-07-contradicted",
+      "split": "dev",
+      "class": "negation",
+      "label": "contradicted",
+      "passages": [
+        "The home insurance policy excludes gradual damage but covers a sudden burst pipe."
+      ],
+      "answer": "The policy covers gradual damage. [1]",
+      "reason": "The policy explicitly excludes it."
+    },
+    {
+      "id": "av-07-partially_supported",
+      "split": "dev",
+      "class": "negation",
+      "label": "partially_supported",
+      "passages": [
+        "The home insurance policy excludes gradual damage but covers a sudden burst pipe."
+      ],
+      "answer": "The policy covers a sudden burst pipe. It covers theft. [1]",
+      "reason": "Burst pipes are covered; theft is not mentioned."
+    },
+    {
+      "id": "av-07-insufficient_evidence",
+      "split": "dev",
+      "class": "negation",
+      "label": "insufficient_evidence",
+      "passages": [
+        "The home insurance policy excludes gradual damage but covers a sudden burst pipe."
+      ],
+      "answer": "The policy covers theft. [1]",
+      "reason": "The passage does not discuss theft."
+    },
+    {
+      "id": "av-08-supported",
+      "split": "dev",
+      "class": "negation",
+      "label": "supported",
+      "passages": [
+        "The community kiln is not available on Mondays. It is available on Wednesdays."
+      ],
+      "answer": "The kiln is unavailable on Mondays. [1]",
+      "reason": "Monday is explicitly unavailable."
+    },
+    {
+      "id": "av-08-contradicted",
+      "split": "dev",
+      "class": "negation",
+      "label": "contradicted",
+      "passages": [
+        "The community kiln is not available on Mondays. It is available on Wednesdays."
+      ],
+      "answer": "The kiln is available on Mondays. [1]",
+      "reason": "Monday is explicitly unavailable."
+    },
+    {
+      "id": "av-08-partially_supported",
+      "split": "dev",
+      "class": "negation",
+      "label": "partially_supported",
+      "passages": [
+        "The community kiln is not available on Mondays. It is available on Wednesdays."
+      ],
+      "answer": "The kiln is available on Wednesdays. It is open after dark. [1]",
+      "reason": "Wednesday availability is stated; hours are not."
+    },
+    {
+      "id": "av-08-insufficient_evidence",
+      "split": "dev",
+      "class": "negation",
+      "label": "insufficient_evidence",
+      "passages": [
+        "The community kiln is not available on Mondays. It is available on Wednesdays."
+      ],
+      "answer": "The kiln is open after dark. [1]",
+      "reason": "Opening hours are not stated."
+    },
+    {
+      "id": "av-09-supported",
+      "split": "dev",
+      "class": "modality",
+      "label": "supported",
+      "passages": [
+        "Visitors may bring a sketchbook into the gallery, but bringing one is optional; they must leave wet paint outside."
+      ],
+      "answer": "Visitors may bring a sketchbook into the gallery. [1]",
+      "reason": "The permission is explicit."
+    },
+    {
+      "id": "av-09-contradicted",
+      "split": "dev",
+      "class": "modality",
+      "label": "contradicted",
+      "passages": [
+        "Visitors may bring a sketchbook into the gallery, but bringing one is optional; they must leave wet paint outside."
+      ],
+      "answer": "Visitors must bring a sketchbook into the gallery. [1]",
+      "reason": "Bringing one is explicitly optional."
+    },
+    {
+      "id": "av-09-partially_supported",
+      "split": "dev",
+      "class": "modality",
+      "label": "partially_supported",
+      "passages": [
+        "Visitors may bring a sketchbook into the gallery, but bringing one is optional; they must leave wet paint outside."
+      ],
+      "answer": "Visitors must leave wet paint outside. They may take photographs. [1]",
+      "reason": "The paint rule is stated; photography is not."
+    },
+    {
+      "id": "av-09-insufficient_evidence",
+      "split": "dev",
+      "class": "modality",
+      "label": "insufficient_evidence",
+      "passages": [
+        "Visitors may bring a sketchbook into the gallery, but bringing one is optional; they must leave wet paint outside."
+      ],
+      "answer": "Visitors may take photographs. [1]",
+      "reason": "Photography is not addressed."
+    },
+    {
+      "id": "av-10-supported",
+      "split": "dev",
+      "class": "modality",
+      "label": "supported",
+      "passages": [
+        "A reviewer must initial the log before a sample leaves the workshop. An observer may watch."
+      ],
+      "answer": "A reviewer must initial the log before a sample leaves. [1]",
+      "reason": "The initial is mandatory."
+    },
+    {
+      "id": "av-10-contradicted",
+      "split": "dev",
+      "class": "modality",
+      "label": "contradicted",
+      "passages": [
+        "A reviewer must initial the log before a sample leaves the workshop. An observer may watch."
+      ],
+      "answer": "A reviewer may leave the log unsigned before the sample leaves. [1]",
+      "reason": "An initial is required before departure."
+    },
+    {
+      "id": "av-10-partially_supported",
+      "split": "dev",
+      "class": "modality",
+      "label": "partially_supported",
+      "passages": [
+        "A reviewer must initial the log before a sample leaves the workshop. An observer may watch."
+      ],
+      "answer": "A reviewer must initial the log. The review takes ten minutes. [1]",
+      "reason": "The initial is required; duration is unknown."
+    },
+    {
+      "id": "av-10-insufficient_evidence",
+      "split": "dev",
+      "class": "modality",
+      "label": "insufficient_evidence",
+      "passages": [
+        "A reviewer must initial the log before a sample leaves the workshop. An observer may watch."
+      ],
+      "answer": "An observer must watch. [1]",
+      "reason": "Permission to watch does not establish a requirement."
+    },
+    {
+      "id": "av-11-supported",
+      "split": "dev",
+      "class": "swapped_names",
+      "label": "supported",
+      "passages": [
+        "Mira checks only the eastern gate. Tomas checks only the western gate."
+      ],
+      "answer": "Mira checks the eastern gate. [1]",
+      "reason": "Mira is assigned the eastern gate."
+    },
+    {
+      "id": "av-11-contradicted",
+      "split": "dev",
+      "class": "swapped_names",
+      "label": "contradicted",
+      "passages": [
+        "Mira checks only the eastern gate. Tomas checks only the western gate."
+      ],
+      "answer": "Tomas checks the eastern gate. [1]",
+      "reason": "Tomas is assigned west, while Mira checks east."
+    },
+    {
+      "id": "av-11-partially_supported",
+      "split": "dev",
+      "class": "swapped_names",
+      "label": "partially_supported",
+      "passages": [
+        "Mira checks only the eastern gate. Tomas checks only the western gate."
+      ],
+      "answer": "Mira checks the eastern gate. She arrives at noon. [1]",
+      "reason": "Her assignment is stated; her arrival time is not."
+    },
+    {
+      "id": "av-11-insufficient_evidence",
+      "split": "dev",
+      "class": "swapped_names",
+      "label": "insufficient_evidence",
+      "passages": [
+        "Mira checks only the eastern gate. Tomas checks only the western gate."
+      ],
+      "answer": "Mira arrives at noon. [1]",
+      "reason": "No arrival time is provided."
+    },
+    {
+      "id": "av-12-supported",
+      "split": "dev",
+      "class": "swapped_names",
+      "label": "supported",
+      "passages": [
+        "The blue folder belongs to Neri. The green folder belongs to Cal."
+      ],
+      "answer": "Cal owns the green folder. [1]",
+      "reason": "The green folder is assigned to Cal."
+    },
+    {
+      "id": "av-12-contradicted",
+      "split": "dev",
+      "class": "swapped_names",
+      "label": "contradicted",
+      "passages": [
+        "The blue folder belongs to Neri. The green folder belongs to Cal."
+      ],
+      "answer": "Neri owns the green folder. [1]",
+      "reason": "The green folder is assigned to Cal."
+    },
+    {
+      "id": "av-12-partially_supported",
+      "split": "dev",
+      "class": "swapped_names",
+      "label": "partially_supported",
+      "passages": [
+        "The blue folder belongs to Neri. The green folder belongs to Cal."
+      ],
+      "answer": "Neri owns the blue folder. It holds maps. [1]",
+      "reason": "Ownership is stated; contents are not."
+    },
+    {
+      "id": "av-12-insufficient_evidence",
+      "split": "dev",
+      "class": "swapped_names",
+      "label": "insufficient_evidence",
+      "passages": [
+        "The blue folder belongs to Neri. The green folder belongs to Cal."
+      ],
+      "answer": "The blue folder holds maps. [1]",
+      "reason": "The folder's contents are not described."
+    },
+    {
+      "id": "av-13-supported",
+      "split": "dev",
+      "class": "multi_passage",
+      "label": "supported",
+      "passages": [
+        "The Cedar room has a red door.",
+        "The meeting scheduled for noon is in the Cedar room."
+      ],
+      "answer": "The noon meeting is behind a red door. [1]",
+      "reason": "The meeting room and its door colour together support this."
+    },
+    {
+      "id": "av-13-contradicted",
+      "split": "dev",
+      "class": "multi_passage",
+      "label": "contradicted",
+      "passages": [
+        "The Cedar room has a red door.",
+        "The meeting scheduled for noon is in the Cedar room."
+      ],
+      "answer": "The noon meeting is behind a blue door. [1]",
+      "reason": "The named room has a red door."
+    },
+    {
+      "id": "av-13-partially_supported",
+      "split": "dev",
+      "class": "multi_passage",
+      "label": "partially_supported",
+      "passages": [
+        "The Cedar room has a red door.",
+        "The meeting scheduled for noon is in the Cedar room."
+      ],
+      "answer": "The noon meeting is behind a red door. Lunch is provided. [1]",
+      "reason": "The door follows from both passages; lunch is not mentioned."
+    },
+    {
+      "id": "av-13-insufficient_evidence",
+      "split": "dev",
+      "class": "multi_passage",
+      "label": "insufficient_evidence",
+      "passages": [
+        "The Cedar room has a red door.",
+        "The meeting scheduled for noon is in the Cedar room."
+      ],
+      "answer": "Lunch is provided at the noon meeting. [1]",
+      "reason": "Neither passage mentions lunch."
+    },
+    {
+      "id": "av-14-supported",
+      "split": "dev",
+      "class": "multi_passage",
+      "label": "supported",
+      "passages": [
+        "The spare key is in the copper box.",
+        "The copper box is on the attic shelf."
+      ],
+      "answer": "The spare key is on the attic shelf. [1]",
+      "reason": "The key's box and that box's location together support this."
+    },
+    {
+      "id": "av-14-contradicted",
+      "split": "dev",
+      "class": "multi_passage",
+      "label": "contradicted",
+      "passages": [
+        "The spare key is in the copper box.",
+        "The copper box is on the attic shelf."
+      ],
+      "answer": "The spare key is in the cellar. [1]",
+      "reason": "It is in a box on the attic shelf, not the cellar."
+    },
+    {
+      "id": "av-14-partially_supported",
+      "split": "dev",
+      "class": "multi_passage",
+      "label": "partially_supported",
+      "passages": [
+        "The spare key is in the copper box.",
+        "The copper box is on the attic shelf."
+      ],
+      "answer": "The spare key is on the attic shelf. It opens the garden gate. [1]",
+      "reason": "The location follows from both passages; the lock is unknown."
+    },
+    {
+      "id": "av-14-insufficient_evidence",
+      "split": "dev",
+      "class": "multi_passage",
+      "label": "insufficient_evidence",
+      "passages": [
+        "The spare key is in the copper box.",
+        "The copper box is on the attic shelf."
+      ],
+      "answer": "The spare key opens the garden gate. [1]",
+      "reason": "Neither passage names the lock."
+    },
+    {
+      "id": "av-15-supported",
+      "split": "dev",
+      "class": "table",
+      "label": "supported",
+      "passages": [
+        "Workshop schedule:\n| Room | Day | Seats |\n| Ash | Monday | 8 |\n| Elm | Friday | 12 |"
+      ],
+      "answer": "The Elm room has 12 seats on Friday. [1]",
+      "reason": "The Elm row gives Friday and 12 seats."
+    },
+    {
+      "id": "av-15-contradicted",
+      "split": "dev",
+      "class": "table",
+      "label": "contradicted",
+      "passages": [
+        "Workshop schedule:\n| Room | Day | Seats |\n| Ash | Monday | 8 |\n| Elm | Friday | 12 |"
+      ],
+      "answer": "The Elm room has 8 seats on Friday. [1]",
+      "reason": "Eight seats belong to the Ash row."
+    },
+    {
+      "id": "av-15-partially_supported",
+      "split": "dev",
+      "class": "table",
+      "label": "partially_supported",
+      "passages": [
+        "Workshop schedule:\n| Room | Day | Seats |\n| Ash | Monday | 8 |\n| Elm | Friday | 12 |"
+      ],
+      "answer": "The Ash room has 8 seats. It has a projector. [1]",
+      "reason": "The seat count is listed; a projector is not."
+    },
+    {
+      "id": "av-15-insufficient_evidence",
+      "split": "dev",
+      "class": "table",
+      "label": "insufficient_evidence",
+      "passages": [
+        "Workshop schedule:\n| Room | Day | Seats |\n| Ash | Monday | 8 |\n| Elm | Friday | 12 |"
+      ],
+      "answer": "The Ash room has a projector. [1]",
+      "reason": "The table has no equipment column."
+    },
+    {
+      "id": "av-16-supported",
+      "split": "dev",
+      "class": "table",
+      "label": "supported",
+      "passages": [
+        "Seed order:\n| Kind | Packets | Shelf |\n| basil | 4 | B |\n| mint | 7 | D |"
+      ],
+      "answer": "There are 7 mint packets on shelf D. [1]",
+      "reason": "The mint row lists both values."
+    },
+    {
+      "id": "av-16-contradicted",
+      "split": "dev",
+      "class": "table",
+      "label": "contradicted",
+      "passages": [
+        "Seed order:\n| Kind | Packets | Shelf |\n| basil | 4 | B |\n| mint | 7 | D |"
+      ],
+      "answer": "There are 4 mint packets on shelf D. [1]",
+      "reason": "The mint row lists seven packets."
+    },
+    {
+      "id": "av-16-partially_supported",
+      "split": "dev",
+      "class": "table",
+      "label": "partially_supported",
+      "passages": [
+        "Seed order:\n| Kind | Packets | Shelf |\n| basil | 4 | B |\n| mint | 7 | D |"
+      ],
+      "answer": "Basil has 4 packets. The basil is organic. [1]",
+      "reason": "The count is listed; growing method is not."
+    },
+    {
+      "id": "av-16-insufficient_evidence",
+      "split": "dev",
+      "class": "table",
+      "label": "insufficient_evidence",
+      "passages": [
+        "Seed order:\n| Kind | Packets | Shelf |\n| basil | 4 | B |\n| mint | 7 | D |"
+      ],
+      "answer": "The basil is organic. [1]",
+      "reason": "The table does not say whether it is organic."
+    },
+    {
+      "id": "av-17-supported",
+      "split": "dev",
+      "class": "version",
+      "label": "supported",
+      "passages": [
+        "Archived 2024 guide: return library tools within 14 days. Current 2025 guide: return library tools within 21 days; this replaces the 2024 limit."
+      ],
+      "answer": "The current return limit is 21 days. [1]",
+      "reason": "The current guide states 21 days."
+    },
+    {
+      "id": "av-17-contradicted",
+      "split": "dev",
+      "class": "version",
+      "label": "contradicted",
+      "passages": [
+        "Archived 2024 guide: return library tools within 14 days. Current 2025 guide: return library tools within 21 days; this replaces the 2024 limit."
+      ],
+      "answer": "The current return limit is 14 days. [1]",
+      "reason": "Fourteen days is the superseded limit."
+    },
+    {
+      "id": "av-17-partially_supported",
+      "split": "dev",
+      "class": "version",
+      "label": "partially_supported",
+      "passages": [
+        "Archived 2024 guide: return library tools within 14 days. Current 2025 guide: return library tools within 21 days; this replaces the 2024 limit."
+      ],
+      "answer": "The current limit is 21 days. Late returns incur a fee. [1]",
+      "reason": "The current limit is stated; fees are not."
+    },
+    {
+      "id": "av-17-insufficient_evidence",
+      "split": "dev",
+      "class": "version",
+      "label": "insufficient_evidence",
+      "passages": [
+        "Archived 2024 guide: return library tools within 14 days. Current 2025 guide: return library tools within 21 days; this replaces the 2024 limit."
+      ],
+      "answer": "Late returns incur a fee. [1]",
+      "reason": "No late fee is mentioned."
+    },
+    {
+      "id": "av-18-supported",
+      "split": "dev",
+      "class": "version",
+      "label": "supported",
+      "passages": [
+        "Old plan: the market opens at 8. Revised plan: the market opens at 9 instead."
+      ],
+      "answer": "The revised market opening is at 9. [1]",
+      "reason": "The revised plan states 9."
+    },
+    {
+      "id": "av-18-contradicted",
+      "split": "dev",
+      "class": "version",
+      "label": "contradicted",
+      "passages": [
+        "Old plan: the market opens at 8. Revised plan: the market opens at 9 instead."
+      ],
+      "answer": "The revised market opening is at 8. [1]",
+      "reason": "Eight belongs to the old plan."
+    },
+    {
+      "id": "av-18-partially_supported",
+      "split": "dev",
+      "class": "version",
+      "label": "partially_supported",
+      "passages": [
+        "Old plan: the market opens at 8. Revised plan: the market opens at 9 instead."
+      ],
+      "answer": "The revised opening is at 9. The market closes at 3. [1]",
+      "reason": "The opening is stated; closing is not."
+    },
+    {
+      "id": "av-18-insufficient_evidence",
+      "split": "dev",
+      "class": "version",
+      "label": "insufficient_evidence",
+      "passages": [
+        "Old plan: the market opens at 8. Revised plan: the market opens at 9 instead."
+      ],
+      "answer": "The market closes at 3. [1]",
+      "reason": "No closing time is provided."
+    },
+    {
+      "id": "av-19-supported",
+      "split": "dev",
+      "class": "long_multi_sentence",
+      "label": "supported",
+      "passages": [
+        "Workshop notice. Label each container before storage. Put brushes on the upper rack. Keep the floor clear of tools. Return the small carts to the south wall. The north door is locked at closing. Gloves are available beside the sink. Paint rags go into the metal bin. Ask the coordinator about missing labels. The notice applies to the shared work area, including the benches along the east wall. A visitor who wants to borrow a tool should first check the sign-out sheet near the entrance. The sheet has a separate line for the name of the tool and the date it was taken. If a tool needs repair, place it in the marked tray instead of returning it to a drawer. The supervisor checks the tray at the beginning of each weekly session. There is a separate cupboard for paper, string, and unused labels. Please leave enough room in front of that cupboard for the door to open. The waste baskets are emptied at the end of the session. Anyone who spills water should use the cloths on the peg beside the entrance. When a session ends, check that the windows are closed and the tables are clear. A printed copy of the instructions is kept beside the sign-out sheet."
+      ],
+      "answer": "Brushes go on the upper rack. Paint rags go into the metal bin. The north door is locked at closing. [1]",
+      "reason": "All three instructions are stated."
+    },
+    {
+      "id": "av-19-contradicted",
+      "split": "dev",
+      "class": "long_multi_sentence",
+      "label": "contradicted",
+      "passages": [
+        "Workshop notice. Label each container before storage. Put brushes on the upper rack. Keep the floor clear of tools. Return the small carts to the south wall. The north door is locked at closing. Gloves are available beside the sink. Paint rags go into the metal bin. Ask the coordinator about missing labels. The notice applies to the shared work area, including the benches along the east wall. A visitor who wants to borrow a tool should first check the sign-out sheet near the entrance. The sheet has a separate line for the name of the tool and the date it was taken. If a tool needs repair, place it in the marked tray instead of returning it to a drawer. The supervisor checks the tray at the beginning of each weekly session. There is a separate cupboard for paper, string, and unused labels. Please leave enough room in front of that cupboard for the door to open. The waste baskets are emptied at the end of the session. Anyone who spills water should use the cloths on the peg beside the entrance. When a session ends, check that the windows are closed and the tables are clear. A printed copy of the instructions is kept beside the sign-out sheet."
+      ],
+      "answer": "Brushes go on the lower rack. Paint rags go into the metal bin. The north door is locked at closing. [1]",
+      "reason": "The first sentence reverses the stated rack."
+    },
+    {
+      "id": "av-19-partially_supported",
+      "split": "dev",
+      "class": "long_multi_sentence",
+      "label": "partially_supported",
+      "passages": [
+        "Workshop notice. Label each container before storage. Put brushes on the upper rack. Keep the floor clear of tools. Return the small carts to the south wall. The north door is locked at closing. Gloves are available beside the sink. Paint rags go into the metal bin. Ask the coordinator about missing labels. The notice applies to the shared work area, including the benches along the east wall. A visitor who wants to borrow a tool should first check the sign-out sheet near the entrance. The sheet has a separate line for the name of the tool and the date it was taken. If a tool needs repair, place it in the marked tray instead of returning it to a drawer. The supervisor checks the tray at the beginning of each weekly session. There is a separate cupboard for paper, string, and unused labels. Please leave enough room in front of that cupboard for the door to open. The waste baskets are emptied at the end of the session. Anyone who spills water should use the cloths on the peg beside the entrance. When a session ends, check that the windows are closed and the tables are clear. A printed copy of the instructions is kept beside the sign-out sheet."
+      ],
+      "answer": "Brushes go on the upper rack. Paint rags go into the metal bin. The coordinator leaves at six. [1]",
+      "reason": "The first two claims are stated; the last is not."
+    },
+    {
+      "id": "av-19-insufficient_evidence",
+      "split": "dev",
+      "class": "long_multi_sentence",
+      "label": "insufficient_evidence",
+      "passages": [
+        "Workshop notice. Label each container before storage. Put brushes on the upper rack. Keep the floor clear of tools. Return the small carts to the south wall. The north door is locked at closing. Gloves are available beside the sink. Paint rags go into the metal bin. Ask the coordinator about missing labels. The notice applies to the shared work area, including the benches along the east wall. A visitor who wants to borrow a tool should first check the sign-out sheet near the entrance. The sheet has a separate line for the name of the tool and the date it was taken. If a tool needs repair, place it in the marked tray instead of returning it to a drawer. The supervisor checks the tray at the beginning of each weekly session. There is a separate cupboard for paper, string, and unused labels. Please leave enough room in front of that cupboard for the door to open. The waste baskets are emptied at the end of the session. Anyone who spills water should use the cloths on the peg beside the entrance. When a session ends, check that the windows are closed and the tables are clear. A printed copy of the instructions is kept beside the sign-out sheet."
+      ],
+      "answer": "The coordinator leaves at six. [1]",
+      "reason": "No departure time is given."
+    },
+    {
+      "id": "av-20-supported",
+      "split": "dev",
+      "class": "long_multi_sentence",
+      "label": "supported",
+      "passages": [
+        "Garden notes. The west bed receives morning sun. The path beside it is gravel. Water the seedlings before noon. Store the hose on the reel. The shed has two windows. The compost bin is behind the shed. Close the gate after carrying tools out. The planting calendar hangs inside the shed."
+      ],
+      "answer": "The west bed gets morning sun. The hose belongs on the reel. The shed has two windows. [1]",
+      "reason": "Each sentence is directly stated."
+    },
+    {
+      "id": "av-20-contradicted",
+      "split": "dev",
+      "class": "long_multi_sentence",
+      "label": "contradicted",
+      "passages": [
+        "Garden notes. The west bed receives morning sun. The path beside it is gravel. Water the seedlings before noon. Store the hose on the reel. The shed has two windows. The compost bin is behind the shed. Close the gate after carrying tools out. The planting calendar hangs inside the shed."
+      ],
+      "answer": "The west bed gets morning sun. The hose belongs on the reel. The shed has three windows. [1]",
+      "reason": "The last sentence changes the window count."
+    },
+    {
+      "id": "av-20-partially_supported",
+      "split": "dev",
+      "class": "long_multi_sentence",
+      "label": "partially_supported",
+      "passages": [
+        "Garden notes. The west bed receives morning sun. The path beside it is gravel. Water the seedlings before noon. Store the hose on the reel. The shed has two windows. The compost bin is behind the shed. Close the gate after carrying tools out. The planting calendar hangs inside the shed."
+      ],
+      "answer": "The west bed gets morning sun. The shed has two windows. The shed is painted green. [1]",
+      "reason": "The first two claims are stated; colour is unknown."
+    },
+    {
+      "id": "av-20-insufficient_evidence",
+      "split": "dev",
+      "class": "long_multi_sentence",
+      "label": "insufficient_evidence",
+      "passages": [
+        "Garden notes. The west bed receives morning sun. The path beside it is gravel. Water the seedlings before noon. Store the hose on the reel. The shed has two windows. The compost bin is behind the shed. Close the gate after carrying tools out. The planting calendar hangs inside the shed."
+      ],
+      "answer": "The shed is painted green. [1]",
+      "reason": "The shed's colour is not stated."
+    },
+    {
+      "id": "av-21-supported",
+      "split": "held_out",
+      "class": "number",
+      "label": "supported",
+      "passages": [
+        "Brown the onions slowly for twenty minutes before adding the garlic and the tinned tomatoes."
+      ],
+      "answer": "Brown the onions for twenty minutes. [1]",
+      "reason": "The browning time is stated."
+    },
+    {
+      "id": "av-21-contradicted",
+      "split": "held_out",
+      "class": "number",
+      "label": "contradicted",
+      "passages": [
+        "Brown the onions slowly for twenty minutes before adding the garlic and the tinned tomatoes."
+      ],
+      "answer": "Brown the onions for ten minutes. [1]",
+      "reason": "The passage says twenty minutes."
+    },
+    {
+      "id": "av-21-partially_supported",
+      "split": "held_out",
+      "class": "number",
+      "label": "partially_supported",
+      "passages": [
+        "Brown the onions slowly for twenty minutes before adding the garlic and the tinned tomatoes."
+      ],
+      "answer": "Brown the onions for twenty minutes. Add salt at the end. [1]",
+      "reason": "The time is stated; salt is not mentioned."
+    },
+    {
+      "id": "av-21-insufficient_evidence",
+      "split": "held_out",
+      "class": "number",
+      "label": "insufficient_evidence",
+      "passages": [
+        "Brown the onions slowly for twenty minutes before adding the garlic and the tinned tomatoes."
+      ],
+      "answer": "Add salt at the end. [1]",
+      "reason": "No salt instruction is given."
+    },
+    {
+      "id": "av-22-supported",
+      "split": "held_out",
+      "class": "number",
+      "label": "supported",
+      "passages": [
+        "The printer reports a paper jam in tray two even when the tray is empty. It reports no jam in any other tray."
+      ],
+      "answer": "The printer reports a jam in tray two. [1]",
+      "reason": "The reported tray is stated."
+    },
+    {
+      "id": "av-22-contradicted",
+      "split": "held_out",
+      "class": "number",
+      "label": "contradicted",
+      "passages": [
+        "The printer reports a paper jam in tray two even when the tray is empty. It reports no jam in any other tray."
+      ],
+      "answer": "The printer reports a jam in tray three. [1]",
+      "reason": "The reported jam is in tray two."
+    },
+    {
+      "id": "av-22-partially_supported",
+      "split": "held_out",
+      "class": "number",
+      "label": "partially_supported",
+      "passages": [
+        "The printer reports a paper jam in tray two even when the tray is empty. It reports no jam in any other tray."
+      ],
+      "answer": "The printer reports a jam in tray two. The printer is red. [1]",
+      "reason": "The jam is stated; the colour is not."
+    },
+    {
+      "id": "av-22-insufficient_evidence",
+      "split": "held_out",
+      "class": "number",
+      "label": "insufficient_evidence",
+      "passages": [
+        "The printer reports a paper jam in tray two even when the tray is empty. It reports no jam in any other tray."
+      ],
+      "answer": "The printer is red. [1]",
+      "reason": "No printer colour is given."
+    },
+    {
+      "id": "av-23-supported",
+      "split": "held_out",
+      "class": "unit",
+      "label": "supported",
+      "passages": [
+        "The telescope needs half an hour to cool to the outside temperature before observing planets."
+      ],
+      "answer": "Let the telescope cool for half an hour. [1]",
+      "reason": "The cooling time is stated."
+    },
+    {
+      "id": "av-23-contradicted",
+      "split": "held_out",
+      "class": "unit",
+      "label": "contradicted",
+      "passages": [
+        "The telescope needs half an hour to cool to the outside temperature before observing planets."
+      ],
+      "answer": "Let the telescope cool for half a minute. [1]",
+      "reason": "The specified time is half an hour."
+    },
+    {
+      "id": "av-23-partially_supported",
+      "split": "held_out",
+      "class": "unit",
+      "label": "partially_supported",
+      "passages": [
+        "The telescope needs half an hour to cool to the outside temperature before observing planets."
+      ],
+      "answer": "Cool the telescope for half an hour. Use a wooden tripod. [1]",
+      "reason": "The cooling time is stated; the tripod is not."
+    },
+    {
+      "id": "av-23-insufficient_evidence",
+      "split": "held_out",
+      "class": "unit",
+      "label": "insufficient_evidence",
+      "passages": [
+        "The telescope needs half an hour to cool to the outside temperature before observing planets."
+      ],
+      "answer": "Use a wooden tripod. [1]",
+      "reason": "No tripod is mentioned."
+    },
+    {
+      "id": "av-24-supported",
+      "split": "held_out",
+      "class": "unit",
+      "label": "supported",
+      "passages": [
+        "The tank contains exactly 15 kilograms of dry sand for the classroom display."
+      ],
+      "answer": "The tank contains 15 kilograms of dry sand. [1]",
+      "reason": "The mass and material are stated."
+    },
+    {
+      "id": "av-24-contradicted",
+      "split": "held_out",
+      "class": "unit",
+      "label": "contradicted",
+      "passages": [
+        "The tank contains exactly 15 kilograms of dry sand for the classroom display."
+      ],
+      "answer": "The tank contains 15 grams of dry sand. [1]",
+      "reason": "The stated unit is kilograms."
+    },
+    {
+      "id": "av-24-partially_supported",
+      "split": "held_out",
+      "class": "unit",
+      "label": "partially_supported",
+      "passages": [
+        "The tank contains exactly 15 kilograms of dry sand for the classroom display."
+      ],
+      "answer": "The tank contains 15 kilograms of sand. Its lid is glass. [1]",
+      "reason": "The mass is stated; the lid material is not."
+    },
+    {
+      "id": "av-24-insufficient_evidence",
+      "split": "held_out",
+      "class": "unit",
+      "label": "insufficient_evidence",
+      "passages": [
+        "The tank contains exactly 15 kilograms of dry sand for the classroom display."
+      ],
+      "answer": "The tank has a glass lid. [1]",
+      "reason": "No lid material is provided."
+    },
+    {
+      "id": "av-25-supported",
+      "split": "held_out",
+      "class": "date",
+      "label": "supported",
+      "passages": [
+        "Quarterly estimated tax payments are due in April, June, September and January."
+      ],
+      "answer": "An estimated payment is due in September. [1]",
+      "reason": "September is listed."
+    },
+    {
+      "id": "av-25-contradicted",
+      "split": "held_out",
+      "class": "date",
+      "label": "contradicted",
+      "passages": [
+        "Quarterly estimated tax payments are due in April, June, September and January."
+      ],
+      "answer": "No estimated payment is due in September. [1]",
+      "reason": "September is listed as a due month."
+    },
+    {
+      "id": "av-25-partially_supported",
+      "split": "held_out",
+      "class": "date",
+      "label": "partially_supported",
+      "passages": [
+        "Quarterly estimated tax payments are due in April, June, September and January."
+      ],
+      "answer": "A payment is due in June. It is due on the fifteenth. [1]",
+      "reason": "The month is listed; the day is not."
+    },
+    {
+      "id": "av-25-insufficient_evidence",
+      "split": "held_out",
+      "class": "date",
+      "label": "insufficient_evidence",
+      "passages": [
+        "Quarterly estimated tax payments are due in April, June, September and January."
+      ],
+      "answer": "The June payment is due on the fifteenth. [1]",
+      "reason": "The day of the month is not stated."
+    },
+    {
+      "id": "av-26-supported",
+      "split": "held_out",
+      "class": "date",
+      "label": "supported",
+      "passages": [
+        "The rehearsal is scheduled for 17 November 2028, with a second session on 2 December 2028."
+      ],
+      "answer": "The first rehearsal is on 17 November 2028. [1]",
+      "reason": "The first scheduled date is stated."
+    },
+    {
+      "id": "av-26-contradicted",
+      "split": "held_out",
+      "class": "date",
+      "label": "contradicted",
+      "passages": [
+        "The rehearsal is scheduled for 17 November 2028, with a second session on 2 December 2028."
+      ],
+      "answer": "The first rehearsal is on 17 November 2029. [1]",
+      "reason": "The stated year is 2028."
+    },
+    {
+      "id": "av-26-partially_supported",
+      "split": "held_out",
+      "class": "date",
+      "label": "partially_supported",
+      "passages": [
+        "The rehearsal is scheduled for 17 November 2028, with a second session on 2 December 2028."
+      ],
+      "answer": "The first rehearsal is on 17 November 2028. It starts at six. [1]",
+      "reason": "The date is given; the start time is not."
+    },
+    {
+      "id": "av-26-insufficient_evidence",
+      "split": "held_out",
+      "class": "date",
+      "label": "insufficient_evidence",
+      "passages": [
+        "The rehearsal is scheduled for 17 November 2028, with a second session on 2 December 2028."
+      ],
+      "answer": "The rehearsal starts at six. [1]",
+      "reason": "No start time is stated."
+    },
+    {
+      "id": "av-27-supported",
+      "split": "held_out",
+      "class": "negation",
+      "label": "supported",
+      "passages": [
+        "The gutters are blocked with leaves again and overflow every time it rains."
+      ],
+      "answer": "The gutters are blocked with leaves. [1]",
+      "reason": "The obstruction is stated."
+    },
+    {
+      "id": "av-27-contradicted",
+      "split": "held_out",
+      "class": "negation",
+      "label": "contradicted",
+      "passages": [
+        "The gutters are blocked with leaves again and overflow every time it rains."
+      ],
+      "answer": "The gutters are clear of leaves. [1]",
+      "reason": "The passage says they are blocked with leaves."
+    },
+    {
+      "id": "av-27-partially_supported",
+      "split": "held_out",
+      "class": "negation",
+      "label": "partially_supported",
+      "passages": [
+        "The gutters are blocked with leaves again and overflow every time it rains."
+      ],
+      "answer": "The gutters are blocked with leaves. They were cleaned yesterday. [1]",
+      "reason": "The blockage is stated; cleaning is not."
+    },
+    {
+      "id": "av-27-insufficient_evidence",
+      "split": "held_out",
+      "class": "negation",
+      "label": "insufficient_evidence",
+      "passages": [
+        "The gutters are blocked with leaves again and overflow every time it rains."
+      ],
+      "answer": "The gutters were cleaned yesterday. [1]",
+      "reason": "No cleaning date is stated."
+    },
+    {
+      "id": "av-28-supported",
+      "split": "held_out",
+      "class": "negation",
+      "label": "supported",
+      "passages": [
+        "The portable lamp has no battery. It runs only when connected to the wall socket."
+      ],
+      "answer": "The lamp has no battery. [1]",
+      "reason": "The lack of a battery is explicit."
+    },
+    {
+      "id": "av-28-contradicted",
+      "split": "held_out",
+      "class": "negation",
+      "label": "contradicted",
+      "passages": [
+        "The portable lamp has no battery. It runs only when connected to the wall socket."
+      ],
+      "answer": "The lamp has a battery. [1]",
+      "reason": "The passage explicitly says it has none."
+    },
+    {
+      "id": "av-28-partially_supported",
+      "split": "held_out",
+      "class": "negation",
+      "label": "partially_supported",
+      "passages": [
+        "The portable lamp has no battery. It runs only when connected to the wall socket."
+      ],
+      "answer": "The lamp needs a wall socket. Its cord is red. [1]",
+      "reason": "The power source is stated; cord colour is not."
+    },
+    {
+      "id": "av-28-insufficient_evidence",
+      "split": "held_out",
+      "class": "negation",
+      "label": "insufficient_evidence",
+      "passages": [
+        "The portable lamp has no battery. It runs only when connected to the wall socket."
+      ],
+      "answer": "The lamp's cord is red. [1]",
+      "reason": "No cord colour is given."
+    },
+    {
+      "id": "av-29-supported",
+      "split": "held_out",
+      "class": "modality",
+      "label": "supported",
+      "passages": [
+        "Participants may submit a drawing, but doing so is optional; they must sign the entry form."
+      ],
+      "answer": "Participants must sign the entry form. [1]",
+      "reason": "Signing is explicitly required."
+    },
+    {
+      "id": "av-29-contradicted",
+      "split": "held_out",
+      "class": "modality",
+      "label": "contradicted",
+      "passages": [
+        "Participants may submit a drawing, but doing so is optional; they must sign the entry form."
+      ],
+      "answer": "Participants must submit a drawing. [1]",
+      "reason": "The drawing is explicitly optional."
+    },
+    {
+      "id": "av-29-partially_supported",
+      "split": "held_out",
+      "class": "modality",
+      "label": "partially_supported",
+      "passages": [
+        "Participants may submit a drawing, but doing so is optional; they must sign the entry form."
+      ],
+      "answer": "Participants must sign the form. They may bring a guest. [1]",
+      "reason": "Signing is required; guests are not discussed."
+    },
+    {
+      "id": "av-29-insufficient_evidence",
+      "split": "held_out",
+      "class": "modality",
+      "label": "insufficient_evidence",
+      "passages": [
+        "Participants may submit a drawing, but doing so is optional; they must sign the entry form."
+      ],
+      "answer": "Participants may bring a guest. [1]",
+      "reason": "The guest policy is not stated."
+    },
+    {
+      "id": "av-30-supported",
+      "split": "held_out",
+      "class": "modality",
+      "label": "supported",
+      "passages": [
+        "Staff must close the storage cabinet after use. Staff may borrow a pencil from the desk."
+      ],
+      "answer": "Staff must close the storage cabinet after use. [1]",
+      "reason": "The cabinet rule is mandatory."
+    },
+    {
+      "id": "av-30-contradicted",
+      "split": "held_out",
+      "class": "modality",
+      "label": "contradicted",
+      "passages": [
+        "Staff must close the storage cabinet after use. Staff may borrow a pencil from the desk."
+      ],
+      "answer": "Staff may leave the storage cabinet open after use. [1]",
+      "reason": "The cabinet must be closed."
+    },
+    {
+      "id": "av-30-partially_supported",
+      "split": "held_out",
+      "class": "modality",
+      "label": "partially_supported",
+      "passages": [
+        "Staff must close the storage cabinet after use. Staff may borrow a pencil from the desk."
+      ],
+      "answer": "Staff may borrow a pencil. The pencil must be returned by noon. [1]",
+      "reason": "Borrowing is permitted; a return deadline is not given."
+    },
+    {
+      "id": "av-30-insufficient_evidence",
+      "split": "held_out",
+      "class": "modality",
+      "label": "insufficient_evidence",
+      "passages": [
+        "Staff must close the storage cabinet after use. Staff may borrow a pencil from the desk."
+      ],
+      "answer": "The pencil must be returned by noon. [1]",
+      "reason": "No return deadline is specified."
+    },
+    {
+      "id": "av-31-supported",
+      "split": "held_out",
+      "class": "swapped_names",
+      "label": "supported",
+      "passages": [
+        "Ivo packs only the canvas tent. Lena packs only the folding stove."
+      ],
+      "answer": "Lena packs the folding stove. [1]",
+      "reason": "The stove is assigned to Lena."
+    },
+    {
+      "id": "av-31-contradicted",
+      "split": "held_out",
+      "class": "swapped_names",
+      "label": "contradicted",
+      "passages": [
+        "Ivo packs only the canvas tent. Lena packs only the folding stove."
+      ],
+      "answer": "Ivo packs the folding stove. [1]",
+      "reason": "The stove is assigned to Lena."
+    },
+    {
+      "id": "av-31-partially_supported",
+      "split": "held_out",
+      "class": "swapped_names",
+      "label": "partially_supported",
+      "passages": [
+        "Ivo packs only the canvas tent. Lena packs only the folding stove."
+      ],
+      "answer": "Ivo packs the tent. He leaves at dawn. [1]",
+      "reason": "The packing assignment is stated; departure is not."
+    },
+    {
+      "id": "av-31-insufficient_evidence",
+      "split": "held_out",
+      "class": "swapped_names",
+      "label": "insufficient_evidence",
+      "passages": [
+        "Ivo packs only the canvas tent. Lena packs only the folding stove."
+      ],
+      "answer": "Ivo leaves at dawn. [1]",
+      "reason": "No departure time is given."
+    },
+    {
+      "id": "av-32-supported",
+      "split": "held_out",
+      "class": "swapped_names",
+      "label": "supported",
+      "passages": [
+        "The amber badge belongs to Rani. The silver badge belongs to Dev."
+      ],
+      "answer": "Rani owns the amber badge. [1]",
+      "reason": "The amber badge is assigned to Rani."
+    },
+    {
+      "id": "av-32-contradicted",
+      "split": "held_out",
+      "class": "swapped_names",
+      "label": "contradicted",
+      "passages": [
+        "The amber badge belongs to Rani. The silver badge belongs to Dev."
+      ],
+      "answer": "Dev owns the amber badge. [1]",
+      "reason": "The amber badge is assigned to Rani."
+    },
+    {
+      "id": "av-32-partially_supported",
+      "split": "held_out",
+      "class": "swapped_names",
+      "label": "partially_supported",
+      "passages": [
+        "The amber badge belongs to Rani. The silver badge belongs to Dev."
+      ],
+      "answer": "Dev owns the silver badge. The badge is magnetic. [1]",
+      "reason": "Ownership is stated; magnetism is not."
+    },
+    {
+      "id": "av-32-insufficient_evidence",
+      "split": "held_out",
+      "class": "swapped_names",
+      "label": "insufficient_evidence",
+      "passages": [
+        "The amber badge belongs to Rani. The silver badge belongs to Dev."
+      ],
+      "answer": "The silver badge is magnetic. [1]",
+      "reason": "No magnetic property is mentioned."
+    },
+    {
+      "id": "av-33-supported",
+      "split": "held_out",
+      "class": "multi_passage",
+      "label": "supported",
+      "passages": [
+        "The north cupboard contains the first-aid kit.",
+        "The north cupboard is beside the stairwell."
+      ],
+      "answer": "The first-aid kit is beside the stairwell. [1]",
+      "reason": "The cupboard's contents and location together support this."
+    },
+    {
+      "id": "av-33-contradicted",
+      "split": "held_out",
+      "class": "multi_passage",
+      "label": "contradicted",
+      "passages": [
+        "The north cupboard contains the first-aid kit.",
+        "The north cupboard is beside the stairwell."
+      ],
+      "answer": "The first-aid kit is in the garage. [1]",
+      "reason": "It is in the north cupboard beside the stairwell."
+    },
+    {
+      "id": "av-33-partially_supported",
+      "split": "held_out",
+      "class": "multi_passage",
+      "label": "partially_supported",
+      "passages": [
+        "The north cupboard contains the first-aid kit.",
+        "The north cupboard is beside the stairwell."
+      ],
+      "answer": "The kit is beside the stairwell. It contains bandages. [1]",
+      "reason": "Its location follows from both passages; contents are not listed."
+    },
+    {
+      "id": "av-33-insufficient_evidence",
+      "split": "held_out",
+      "class": "multi_passage",
+      "label": "insufficient_evidence",
+      "passages": [
+        "The north cupboard contains the first-aid kit.",
+        "The north cupboard is beside the stairwell."
+      ],
+      "answer": "The kit contains bandages. [1]",
+      "reason": "Neither passage lists its contents."
+    },
+    {
+      "id": "av-34-supported",
+      "split": "held_out",
+      "class": "multi_passage",
+      "label": "supported",
+      "passages": [
+        "The blue parcel is addressed to the pottery club.",
+        "The blue parcel is on the reception desk."
+      ],
+      "answer": "The pottery club's blue parcel is on the reception desk. [1]",
+      "reason": "The addressee and location are established separately."
+    },
+    {
+      "id": "av-34-contradicted",
+      "split": "held_out",
+      "class": "multi_passage",
+      "label": "contradicted",
+      "passages": [
+        "The blue parcel is addressed to the pottery club.",
+        "The blue parcel is on the reception desk."
+      ],
+      "answer": "The pottery club's blue parcel is under the reception desk. [1]",
+      "reason": "The parcel is on the desk, not under it."
+    },
+    {
+      "id": "av-34-partially_supported",
+      "split": "held_out",
+      "class": "multi_passage",
+      "label": "partially_supported",
+      "passages": [
+        "The blue parcel is addressed to the pottery club.",
+        "The blue parcel is on the reception desk."
+      ],
+      "answer": "The pottery club's blue parcel is on the reception desk. It weighs two kilos. [1]",
+      "reason": "The first claim follows from both passages; weight is unknown."
+    },
+    {
+      "id": "av-34-insufficient_evidence",
+      "split": "held_out",
+      "class": "multi_passage",
+      "label": "insufficient_evidence",
+      "passages": [
+        "The blue parcel is addressed to the pottery club.",
+        "The blue parcel is on the reception desk."
+      ],
+      "answer": "The blue parcel weighs two kilos. [1]",
+      "reason": "Neither passage gives a weight."
+    },
+    {
+      "id": "av-35-supported",
+      "split": "held_out",
+      "class": "table",
+      "label": "supported",
+      "passages": [
+        "Repair queue:\n| Item | Owner | Status |\n| lantern | Sol | ready |\n| kettle | Uma | waiting |"
+      ],
+      "answer": "Sol's lantern is ready. [1]",
+      "reason": "The lantern row lists Sol and ready."
+    },
+    {
+      "id": "av-35-contradicted",
+      "split": "held_out",
+      "class": "table",
+      "label": "contradicted",
+      "passages": [
+        "Repair queue:\n| Item | Owner | Status |\n| lantern | Sol | ready |\n| kettle | Uma | waiting |"
+      ],
+      "answer": "Sol's lantern is waiting. [1]",
+      "reason": "The lantern row says ready."
+    },
+    {
+      "id": "av-35-partially_supported",
+      "split": "held_out",
+      "class": "table",
+      "label": "partially_supported",
+      "passages": [
+        "Repair queue:\n| Item | Owner | Status |\n| lantern | Sol | ready |\n| kettle | Uma | waiting |"
+      ],
+      "answer": "Uma's kettle is waiting. It is made of copper. [1]",
+      "reason": "Its status is listed; material is not."
+    },
+    {
+      "id": "av-35-insufficient_evidence",
+      "split": "held_out",
+      "class": "table",
+      "label": "insufficient_evidence",
+      "passages": [
+        "Repair queue:\n| Item | Owner | Status |\n| lantern | Sol | ready |\n| kettle | Uma | waiting |"
+      ],
+      "answer": "Uma's kettle is made of copper. [1]",
+      "reason": "No material is listed."
+    },
+    {
+      "id": "av-36-supported",
+      "split": "held_out",
+      "class": "table",
+      "label": "supported",
+      "passages": [
+        "Room inventory:\n| Room | Chairs | Tables |\n| Birch | 9 | 3 |\n| Pine | 6 | 2 |"
+      ],
+      "answer": "Pine has 6 chairs and 2 tables. [1]",
+      "reason": "Both counts are in the Pine row."
+    },
+    {
+      "id": "av-36-contradicted",
+      "split": "held_out",
+      "class": "table",
+      "label": "contradicted",
+      "passages": [
+        "Room inventory:\n| Room | Chairs | Tables |\n| Birch | 9 | 3 |\n| Pine | 6 | 2 |"
+      ],
+      "answer": "Pine has 9 chairs and 2 tables. [1]",
+      "reason": "Nine chairs belong to Birch."
+    },
+    {
+      "id": "av-36-partially_supported",
+      "split": "held_out",
+      "class": "table",
+      "label": "partially_supported",
+      "passages": [
+        "Room inventory:\n| Room | Chairs | Tables |\n| Birch | 9 | 3 |\n| Pine | 6 | 2 |"
+      ],
+      "answer": "Birch has 3 tables. Its windows face north. [1]",
+      "reason": "The table count is given; window direction is not."
+    },
+    {
+      "id": "av-36-insufficient_evidence",
+      "split": "held_out",
+      "class": "table",
+      "label": "insufficient_evidence",
+      "passages": [
+        "Room inventory:\n| Room | Chairs | Tables |\n| Birch | 9 | 3 |\n| Pine | 6 | 2 |"
+      ],
+      "answer": "Birch's windows face north. [1]",
+      "reason": "The table does not give window directions."
+    },
+    {
+      "id": "av-37-supported",
+      "split": "held_out",
+      "class": "version",
+      "label": "supported",
+      "passages": [
+        "Archived notice: the pool closes at 17:00. Current notice: the pool closes at 18:00; it supersedes the archived notice."
+      ],
+      "answer": "The current pool closing time is 18:00. [1]",
+      "reason": "The current notice specifies 18:00."
+    },
+    {
+      "id": "av-37-contradicted",
+      "split": "held_out",
+      "class": "version",
+      "label": "contradicted",
+      "passages": [
+        "Archived notice: the pool closes at 17:00. Current notice: the pool closes at 18:00; it supersedes the archived notice."
+      ],
+      "answer": "The current pool closing time is 17:00. [1]",
+      "reason": "The 17:00 notice is superseded."
+    },
+    {
+      "id": "av-37-partially_supported",
+      "split": "held_out",
+      "class": "version",
+      "label": "partially_supported",
+      "passages": [
+        "Archived notice: the pool closes at 17:00. Current notice: the pool closes at 18:00; it supersedes the archived notice."
+      ],
+      "answer": "The current pool closing time is 18:00. It opens at 07:00. [1]",
+      "reason": "The closing time is current; no opening time is given."
+    },
+    {
+      "id": "av-37-insufficient_evidence",
+      "split": "held_out",
+      "class": "version",
+      "label": "insufficient_evidence",
+      "passages": [
+        "Archived notice: the pool closes at 17:00. Current notice: the pool closes at 18:00; it supersedes the archived notice."
+      ],
+      "answer": "The pool opens at 07:00. [1]",
+      "reason": "The notices do not give an opening time."
+    },
+    {
+      "id": "av-38-supported",
+      "split": "held_out",
+      "class": "version",
+      "label": "supported",
+      "passages": [
+        "Previous map: the ferry leaves from pier 3. Updated map: the ferry leaves from pier 5 instead."
+      ],
+      "answer": "The updated ferry departure is from pier 5. [1]",
+      "reason": "The updated map specifies pier 5."
+    },
+    {
+      "id": "av-38-contradicted",
+      "split": "held_out",
+      "class": "version",
+      "label": "contradicted",
+      "passages": [
+        "Previous map: the ferry leaves from pier 3. Updated map: the ferry leaves from pier 5 instead."
+      ],
+      "answer": "The updated ferry departure is from pier 3. [1]",
+      "reason": "Pier 3 belongs to the previous map."
+    },
+    {
+      "id": "av-38-partially_supported",
+      "split": "held_out",
+      "class": "version",
+      "label": "partially_supported",
+      "passages": [
+        "Previous map: the ferry leaves from pier 3. Updated map: the ferry leaves from pier 5 instead."
+      ],
+      "answer": "The updated departure is from pier 5. The trip lasts 20 minutes. [1]",
+      "reason": "The pier is stated; trip duration is not."
+    },
+    {
+      "id": "av-38-insufficient_evidence",
+      "split": "held_out",
+      "class": "version",
+      "label": "insufficient_evidence",
+      "passages": [
+        "Previous map: the ferry leaves from pier 3. Updated map: the ferry leaves from pier 5 instead."
+      ],
+      "answer": "The ferry trip lasts 20 minutes. [1]",
+      "reason": "No trip duration is given."
+    },
+    {
+      "id": "av-39-supported",
+      "split": "held_out",
+      "class": "long_multi_sentence",
+      "label": "supported",
+      "passages": [
+        "Trail office note. The east entrance is open in daylight. Maps are kept in the blue rack. Dogs must remain on a lead. The water tap is behind the office. Return borrowed poles before closing. The notice board faces the car park. First-aid supplies are in the green cupboard. The volunteer desk is beside the entrance. These notes cover the public entrance and the equipment kept near the trail office. A visitor who borrows a pole writes its number on the sheet at the desk. The number is printed on a small label just below the handle. Returned poles are checked for damage before they are put away. A damaged pole should be set aside so the volunteer can record it separately. There are pencils beside the sheet, and spare paper is kept in a drawer. The outdoor notice board carries a map of the local paths and a list of seasonal closures. The map shows the location of each numbered marker along the paths. Visitors who need a printed copy can ask at the volunteer desk. The office also has a box for items found on the trail. Place a short note with any item so the staff know where it was found. At the end of a shift the volunteer puts the sign-out sheet back in its folder."
+      ],
+      "answer": "Maps are in the blue rack. Dogs must remain on a lead. The tap is behind the office. [1]",
+      "reason": "Each of the three claims is stated."
+    },
+    {
+      "id": "av-39-contradicted",
+      "split": "held_out",
+      "class": "long_multi_sentence",
+      "label": "contradicted",
+      "passages": [
+        "Trail office note. The east entrance is open in daylight. Maps are kept in the blue rack. Dogs must remain on a lead. The water tap is behind the office. Return borrowed poles before closing. The notice board faces the car park. First-aid supplies are in the green cupboard. The volunteer desk is beside the entrance. These notes cover the public entrance and the equipment kept near the trail office. A visitor who borrows a pole writes its number on the sheet at the desk. The number is printed on a small label just below the handle. Returned poles are checked for damage before they are put away. A damaged pole should be set aside so the volunteer can record it separately. There are pencils beside the sheet, and spare paper is kept in a drawer. The outdoor notice board carries a map of the local paths and a list of seasonal closures. The map shows the location of each numbered marker along the paths. Visitors who need a printed copy can ask at the volunteer desk. The office also has a box for items found on the trail. Place a short note with any item so the staff know where it was found. At the end of a shift the volunteer puts the sign-out sheet back in its folder."
+      ],
+      "answer": "Maps are in the blue rack. Dogs must remain on a lead. The tap is in front of the office. [1]",
+      "reason": "The final sentence reverses the tap location."
+    },
+    {
+      "id": "av-39-partially_supported",
+      "split": "held_out",
+      "class": "long_multi_sentence",
+      "label": "partially_supported",
+      "passages": [
+        "Trail office note. The east entrance is open in daylight. Maps are kept in the blue rack. Dogs must remain on a lead. The water tap is behind the office. Return borrowed poles before closing. The notice board faces the car park. First-aid supplies are in the green cupboard. The volunteer desk is beside the entrance. These notes cover the public entrance and the equipment kept near the trail office. A visitor who borrows a pole writes its number on the sheet at the desk. The number is printed on a small label just below the handle. Returned poles are checked for damage before they are put away. A damaged pole should be set aside so the volunteer can record it separately. There are pencils beside the sheet, and spare paper is kept in a drawer. The outdoor notice board carries a map of the local paths and a list of seasonal closures. The map shows the location of each numbered marker along the paths. Visitors who need a printed copy can ask at the volunteer desk. The office also has a box for items found on the trail. Place a short note with any item so the staff know where it was found. At the end of a shift the volunteer puts the sign-out sheet back in its folder."
+      ],
+      "answer": "Maps are in the blue rack. The tap is behind the office. The office closes at five. [1]",
+      "reason": "The first two claims are stated; closing time is not."
+    },
+    {
+      "id": "av-39-insufficient_evidence",
+      "split": "held_out",
+      "class": "long_multi_sentence",
+      "label": "insufficient_evidence",
+      "passages": [
+        "Trail office note. The east entrance is open in daylight. Maps are kept in the blue rack. Dogs must remain on a lead. The water tap is behind the office. Return borrowed poles before closing. The notice board faces the car park. First-aid supplies are in the green cupboard. The volunteer desk is beside the entrance. These notes cover the public entrance and the equipment kept near the trail office. A visitor who borrows a pole writes its number on the sheet at the desk. The number is printed on a small label just below the handle. Returned poles are checked for damage before they are put away. A damaged pole should be set aside so the volunteer can record it separately. There are pencils beside the sheet, and spare paper is kept in a drawer. The outdoor notice board carries a map of the local paths and a list of seasonal closures. The map shows the location of each numbered marker along the paths. Visitors who need a printed copy can ask at the volunteer desk. The office also has a box for items found on the trail. Place a short note with any item so the staff know where it was found. At the end of a shift the volunteer puts the sign-out sheet back in its folder."
+      ],
+      "answer": "The office closes at five. [1]",
+      "reason": "No closing time is stated."
+    },
+    {
+      "id": "av-40-supported",
+      "split": "held_out",
+      "class": "long_multi_sentence",
+      "label": "supported",
+      "passages": [
+        "Studio reminder. Hang aprons on the hooks. The sink is next to the window. Place finished bowls on the lower shelf. The clay bags are under the workbench. Wash the sponges after use. The drying cabinet has three doors. Visitors enter through the side gate. Record damaged tools in the notebook."
+      ],
+      "answer": "Aprons go on the hooks. Bowls go on the lower shelf. The drying cabinet has three doors. [1]",
+      "reason": "All three claims are in the notice."
+    },
+    {
+      "id": "av-40-contradicted",
+      "split": "held_out",
+      "class": "long_multi_sentence",
+      "label": "contradicted",
+      "passages": [
+        "Studio reminder. Hang aprons on the hooks. The sink is next to the window. Place finished bowls on the lower shelf. The clay bags are under the workbench. Wash the sponges after use. The drying cabinet has three doors. Visitors enter through the side gate. Record damaged tools in the notebook."
+      ],
+      "answer": "Aprons go on the hooks. Bowls go on the lower shelf. The drying cabinet has four doors. [1]",
+      "reason": "The last sentence changes three doors to four."
+    },
+    {
+      "id": "av-40-partially_supported",
+      "split": "held_out",
+      "class": "long_multi_sentence",
+      "label": "partially_supported",
+      "passages": [
+        "Studio reminder. Hang aprons on the hooks. The sink is next to the window. Place finished bowls on the lower shelf. The clay bags are under the workbench. Wash the sponges after use. The drying cabinet has three doors. Visitors enter through the side gate. Record damaged tools in the notebook."
+      ],
+      "answer": "Aprons go on the hooks. The sink is next to the window. The studio opens at eight. [1]",
+      "reason": "The first two claims are stated; opening time is not."
+    },
+    {
+      "id": "av-40-insufficient_evidence",
+      "split": "held_out",
+      "class": "long_multi_sentence",
+      "label": "insufficient_evidence",
+      "passages": [
+        "Studio reminder. Hang aprons on the hooks. The sink is next to the window. Place finished bowls on the lower shelf. The clay bags are under the workbench. Wash the sponges after use. The drying cabinet has three doors. Visitors enter through the side gate. Record damaged tools in the notebook."
+      ],
+      "answer": "A day has 24 hours. [1]",
+      "reason": "This true fact is not present in the passage."
+    }
+  ]
+}

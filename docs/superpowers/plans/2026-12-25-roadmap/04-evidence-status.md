@@ -32,7 +32,7 @@
 
 ## 4. Optional verification decision
 
-- [ ] Use [05](05-retrieval-evaluation.md) to compare a concrete verifier against labeled supported, contradicted, partially supported and insufficient-evidence examples. Measure latency, native memory and false positives. Approve a separate public interface only after the evaluator demonstrates value.
+- [x] Use [05](05-retrieval-evaluation.md) to compare a concrete verifier against labeled supported, contradicted, partially supported and insufficient-evidence examples. Measure latency, native memory and false positives. See the [measurement](04-verifier-measurement.md). Approve a separate public interface only after the evaluator demonstrates value.
 - [ ] If approved, pass the completed answer and only the evidence actually shown to the model. Require explicit opt-in for any external processing. Define supported, contradicted, inconclusive and failed outcomes. A timeout or absent verifier can never produce a positive verdict. Keep cancellation distinct. A streaming verdict arrives at the end and cannot retract text already displayed.
 
 ## Verification
