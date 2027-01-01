@@ -66,6 +66,12 @@ serial CI runs (seven hours on 2026-11-11).
   minutes on a hosted macOS runner, and running it in the queue as well
   doubled the time to merge. The cost: a device-only break that appears only
   when two pull requests combine shows up on `main`, not in the queue.
+- `test (macos-15)` does not run in the queue either, for the same reason and
+  at the same cost. The Apple native leg runs on Linux when its exact cache
+  entry exists, because it then only restores files. So the queue needs a
+  hosted macOS runner only for a change under `foundation/native/` or to
+  `native.yml`. Hosted macOS runners can be unavailable for 15 minutes, which
+  cancels the job and drops the pull request.
 - Repository admins can bypass the queue (`gh pr merge <n> --squash --admin`).
   That is for a jammed queue, not for skipping a red lane.
 - The ruleset is not applied from the file automatically. After editing
