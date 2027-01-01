@@ -3,7 +3,13 @@ name: tier0-genai-smoke
 # Spec 16.0 / spec 19 item 1. workflow_dispatch ONLY: kept as the manual proof for an ORT/GenAI pin bump
 # (see docs/maintainers.md); it first answered three go/no-go questions before sub-project 4 had any API. It is not
 # in ci.yml and it is not in ci-gate's needs, by construction - it cannot gate anything.
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      packages_run_id:
+        description: CI run whose `packages` artifact to test
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -18,6 +24,7 @@ env:
 
 jobs:
   tier0-windows:
+    if: inputs.packages_run_id == ''
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v7
@@ -27,6 +34,7 @@ jobs:
       - run: dotnet run --project ${{ env.SMOKE }} -c Release
 
   tier0-linux:
+    if: inputs.packages_run_id == ''
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -39,6 +47,7 @@ jobs:
   # PACKAGED MSIX resolution path spec 16.0 item 1(b) also names is NOT covered here, and the
   # README says so rather than implying it was tested.
   tier0-winui:
+    if: inputs.packages_run_id == ''
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v7
@@ -54,30 +63,38 @@ jobs:
           -p:VSTestLogger=trx%3BLogFileName=tier0-winui.trx
 
   tier0-android:
+    if: inputs.packages_run_id == ''
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0, filter: 'tree:0' }
       - uses: actions/setup-dotnet@v4
         with: { global-json-file: global.json }
-      - uses: actions/setup-java@v6
+      - &android_java
+        uses: actions/setup-java@v6
         with: { distribution: microsoft, java-version: '21' }
-      - run: dotnet workload install maui-android --version 10.0.201
-      - run: dotnet tool restore
-      - name: Install Android SDK packages
+      - &android_workload
+        run: dotnet workload install maui-android --version 10.0.201
+      - &android_tools
+        run: dotnet tool restore
+      - &android_sdk
+        name: Install Android SDK packages
         run: dotnet android sdk install --package 'platform-tools' --package 'emulator' --package 'system-images;android-36;google_apis;x86_64'
-      - name: Set AVD environment variables
+      - &android_avd_env
+        name: Set AVD environment variables
         run: |
           mkdir -p "$HOME/.android/avd"
           echo "ANDROID_AVD_HOME=$HOME/.android/avd" >> "$GITHUB_ENV"
           echo "ANDROID_EMULATOR_HOME=$HOME/.android" >> "$GITHUB_ENV"
           echo "ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL=1" >> "$GITHUB_ENV"
-      - name: Enable KVM
+      - &android_kvm
+        name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Create and start emulator
+      - &android_start
+        name: Create and start emulator
         run: |
           dotnet android avd create --name Tier0Emulator --sdk 'system-images;android-36;google_apis;x86_64' --force
           dotnet android avd start -p 5554 --name Tier0Emulator --no-window --gpu swiftshader_indirect \
@@ -91,7 +108,135 @@ jobs:
           -p:AndroidSdkDirectory=$ANDROID_SDK_ROOT
           -p:VSTestLogger=trx%3BLogFileName=tier0-android.trx
 
+  android-packages:
+    if: inputs.packages_run_id != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0, filter: 'tree:0' }
+      - uses: actions/setup-dotnet@v4
+        with: { global-json-file: global.json }
+      - *android_java
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: artifacts/packages
+          run-id: ${{ inputs.packages_run_id }}
+          github-token: ${{ github.token }}
+      - name: Identify package version and host
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+
+          pattern = re.compile(r"Qavren\.Edge\.Onnx\.(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)\.nupkg")
+          versions = [m.group(1) for p in pathlib.Path("artifacts/packages").iterdir()
+                      if (m := pattern.fullmatch(p.name))]
+          if len(versions) != 1:
+              raise SystemExit(f"Expected exactly one Qavren.Edge.Onnx package, found {len(versions)}")
+          version = versions[0]
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
+              print(f"QAVREN_PACKAGE_VERSION={version}", file=output)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as output:
+              print(f"Package version: {version}", file=output)
+          print(f"Package version: {version}")
+          PY
+          metadata=$(curl -fsS --noproxy '*' --max-time 2 -H 'Metadata: true' \
+            'http://169.254.169.254/metadata/instance/compute?api-version=2021-02-01' 2>/dev/null || true)
+          region=$(printf '%s' "$metadata" | jq -r '.location // empty' 2>/dev/null || true)
+          if [[ "$region" =~ ^[a-zA-Z0-9-]+$ ]]; then
+            echo "Host provider: Azure; region: $region" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Host provider: not identified as Azure; region: unknown" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - *android_workload
+      - *android_tools
+      - *android_sdk
+      - *android_avd_env
+      - *android_kvm
+      - *android_start
+      - name: Build and run the packed-package smoke
+        run: |
+          set -o pipefail
+          dotnet build "$DEVICE_HEAD" -f net10.0-android -c Release -t:VSTest \
+            -p:AndroidSdkDirectory="$ANDROID_SDK_ROOT" \
+            -p:QavrenPackageVersion="$QAVREN_PACKAGE_VERSION" \
+            -p:RestoreAdditionalProjectSources="$GITHUB_WORKSPACE/artifacts/packages" \
+            -p:VSTestLogger=trx%3BLogFileName=tier0-packages.trx 2>&1 | tee tier0-packages-build.log
+      - name: Report guard activity
+        if: always()
+        run: |
+          if [[ -f tier0-packages-build.log ]]; then
+            count=$(grep -c 'Kept a glibc native out of the APK' tier0-packages-build.log || true)
+            echo "Glibc guard occurrences: $count" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Glibc guard occurrences: build did not start" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Verify restored packages and smoke results
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import xml.etree.ElementTree as ET
+
+          assets = pathlib.Path("chat/tools/tier0-genai-smoke/Qavren.Edge.Tier0Smoke.Device/obj/project.assets.json")
+          data = json.loads(assets.read_text(encoding="utf-8"))
+          found = set()
+          for name, info in data["libraries"].items():
+              package, version = name.split("/", 1)
+              if not package.startswith("Qavren.Edge."):
+                  continue
+              found.add(package)
+              if package in {"Qavren.Edge.Onnx", "Qavren.Edge.Chat.Onnx"} and version != os.environ["QAVREN_PACKAGE_VERSION"]:
+                  raise SystemExit(f"Unexpected package version: {name}")
+              artifact = pathlib.Path("artifacts/packages") / f"{package}.{version}.nupkg"
+              digest = base64.b64encode(hashlib.sha512(artifact.read_bytes()).digest()).decode()
+              if digest != info["sha512"]:
+                  raise SystemExit(f"Restored package does not match artifact: {name}")
+              print(f"Restored package matches artifact: {name}")
+          if not {"Qavren.Edge.Onnx", "Qavren.Edge.Chat.Onnx"} <= found:
+              raise SystemExit("Required Qavren packages were not restored")
+          paths = list(pathlib.Path("chat/tools/tier0-genai-smoke").rglob("tier0-packages.trx"))
+          if len(paths) != 1:
+              raise SystemExit(f"Expected one smoke TRX, found {len(paths)}")
+          results = list(ET.parse(paths[0]).getroot().iter("{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}UnitTestResult"))
+          smoke = [r for r in results if "Tier0SmokeFacts.LoadsAndGeneratesOneToken" in r.get("testName", "")]
+          if len(smoke) != 1 or any(r.get("outcome") != "Passed" for r in results):
+              raise SystemExit("Smoke fact did not run and pass, or another test failed")
+          print("Smoke fact passed: GenAI generation and ORT environment")
+          PY
+      - name: Inspect signed APK native dependencies
+        if: always()
+        run: |
+          set -o pipefail
+          mapfile -t apks < <(find chat/tools/tier0-genai-smoke/Qavren.Edge.Tier0Smoke.Device/bin -name '*-Signed.apk' -type f 2>/dev/null)
+          if [[ ${#apks[@]} != 1 ]]; then
+            echo "Expected one signed APK, found ${#apks[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          python3 foundation/tools/ci-checks/assert-android-apk.py "${apks[0]}" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        continue-on-error: true
+        with:
+          name: tier0-android-packages
+          path: |
+            **/tier0-packages.trx
+            **/test-results/logcat.txt
+            tier0-packages-build.log
+      - if: always()
+        run: dotnet android avd delete --name Tier0Emulator --force || true
+
   tier0-ios:
+    if: inputs.packages_run_id == ''
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v7
@@ -120,6 +265,7 @@ jobs:
   # RID-graph fallback to runtimes/ios/native/. The failure mode is a runtime DllNotFoundException,
   # which is why no restore assertion substitutes for this job.
   tier0-maccatalyst:
+    if: inputs.packages_run_id == ''
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v7

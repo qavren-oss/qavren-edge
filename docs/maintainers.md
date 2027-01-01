@@ -118,6 +118,9 @@ depending on a prerelease one — see "DataIngestion stays prerelease" below.
    on nuget.org, the GitHub release marked prerelease, and
    `dotnet add package Qavren.Edge --prerelease` resolving `1.0.0-rc.1` in a
    scratch project.
+   Dispatch `ci.yml` at the release candidate tag, then run
+   `tier0-genai-smoke.yml` with `packages_run_id` set to that CI run. It proves
+   the affected host case only if the summary says Azure.
 5. Tag `v1.0.0` on the same commit and push it:
    ```
    git tag -a v1.0.0 <sha> -m "Qavren.Edge 1.0.0"

@@ -1,3 +1,4 @@
+using Microsoft.ML.OnnxRuntime;
 using Xunit;
 
 namespace Qavren.Edge.Tier0Smoke.Device;
@@ -13,5 +14,6 @@ public class Tier0SmokeFacts
         var exitCode = await Tier0Smoke.RunAsync(output);
 
         Assert.True(exitCode == 0, $"tier-0 device leg failed:\n{output}");
+        Assert.NotNull(OrtEnv.Instance());
     }
 }
