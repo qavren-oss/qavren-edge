@@ -382,7 +382,7 @@ jobs:
 
       - name: Publish JUnit results
         if: always()
-        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
+        uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
         with:
           name: device tests (android)
           path: artifacts/junit/*.xml
@@ -456,7 +456,7 @@ jobs:
 
       - name: Publish JUnit results
         if: always()
-        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
+        uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
         with:
           name: device tests (ios)
           path: artifacts/junit/*.xml
@@ -521,7 +521,7 @@ jobs:
 
       - name: Publish JUnit results
         if: always()
-        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
+        uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
         with:
           name: device tests (maccatalyst)
           path: artifacts/junit/*.xml
@@ -573,7 +573,7 @@ jobs:
 
       - name: Publish JUnit results
         if: always()
-        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
+        uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
         with:
           name: device tests (windows)
           path: artifacts/junit/*.xml
