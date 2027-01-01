@@ -357,7 +357,11 @@ for job in ("device-tests-android", "device-tests-ios", "device-tests-maccatalys
         problems.append("ci.yml " + job + " must skip the merge queue: if: github.event_name != 'merge_group'")
 test_os = str(ci["jobs"].get("test", {}).get("strategy", {}).get("matrix", {}).get("os", ""))
 if "merge_group" not in test_os or test_os.count("macos-15") != 1:
-    problems.append("ci.yml test must run on macos-15 everywhere except the merge queue")
+    problems.append("ci.yml test must run on macos-15 everywhere except the merge queue and a maintainer's own pull request")
+# The Mac that stands in for macos-15 tests only branches of this repo. Without the head-repo half a
+# maintainer's pull request from a fork would be tested on no Mac at all.
+if "head.repo.full_name == github.repository && github.event.pull_request.user.login ==" not in test_os:
+    problems.append("ci.yml test may skip macos-15 only for a maintainer's branch inside this repo")
 if "success|skipped" not in str(ci["jobs"].get("ci-gate", {}).get("steps", "")):
     problems.append("ci.yml ci-gate must pass a skipped lane, or skipping the device lanes in the queue turns it red")
 mq_path = w.parent / "merge-queue-ruleset.json"
