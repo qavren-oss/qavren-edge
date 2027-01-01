@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection;
 using Qavren.Edge.Diagnostics;
@@ -150,6 +151,37 @@ public sealed class BuilderRegistrationTests
 
         // vec_version() returns "v0.1.9" - WITH the leading v, as sub-project 1 documents.
         Assert.StartsWith("v", details["database[(default)].vecVersion"], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Sleeping_WithWriteLock_DoesNotWaitForFtsMerge()
+    {
+        using var host = await VectorTestHost.StartAsync(edge =>
+        {
+            edge.Services.AddSingleton<IEmbeddingGenerator>(new DeterministicEmbeddingGenerator(384));
+            edge.AddVectorStore();
+            edge.AddVectorCollectionMigration<string, Note>(version: 1, "notes");
+        });
+
+        var connection = await host.Database.OpenConnectionAsync(Token);
+        await using (connection.ConfigureAwait(false))
+        {
+            await connection.ExecuteAsync("BEGIN IMMEDIATE;", cancellationToken: Token);
+            var clock = Stopwatch.StartNew();
+            try
+            {
+                await host.Services.GetRequiredService<IEdgeLifecycle>().RaiseSleepingAsync(Token);
+                clock.Stop();
+            }
+            finally
+            {
+                await connection.ExecuteAsync("ROLLBACK;", cancellationToken: Token);
+            }
+
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"Sleep took {clock.Elapsed}.");
+        }
+
+        Assert.Equal(0L, await host.CountAsync("notes_fts_docsize"));
     }
 
     [Fact]

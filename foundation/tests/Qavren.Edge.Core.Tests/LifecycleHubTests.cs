@@ -1,5 +1,7 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Qavren.Edge.Lifecycle;
 using Xunit;
 
@@ -7,6 +9,39 @@ namespace Qavren.Edge.Core.Tests;
 
 public class LifecycleHubTests
 {
+    private sealed class BlockingObserver(Task task) : EdgeLifecycleObserver
+    {
+        public override Task OnSleepingAsync(CancellationToken cancellationToken) => task;
+    }
+
+    private sealed class TokenObserver(List<bool> cancellations) : EdgeLifecycleObserver
+    {
+        public override Task OnSleepingAsync(CancellationToken cancellationToken)
+        {
+            cancellations.Add(cancellationToken.IsCancellationRequested);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class ExceptionLogger : ILogger<EdgeLifecycleHub>
+    {
+        public TaskCompletionSource<Exception> Exception { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (exception is not null)
+            {
+                Exception.TrySetResult(exception);
+            }
+        }
+    }
+
     private sealed class Recorder(List<string> log, string name, bool throwOnSleeping = false)
         : EdgeLifecycleObserver
     {
@@ -31,6 +66,84 @@ public class LifecycleHubTests
             Options.Create(new EdgeOptions { LifecycleHistoryCapacity = capacity }),
             NullLogger<EdgeLifecycleHub>.Instance,
             TimeProvider.System);
+
+    [Fact]
+    public async Task Sleeping_CallerCancellationStopsWaitingAndReachesLaterObservers()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancellations = new List<bool>();
+        var hub = Create([new BlockingObserver(blocked.Task), new TokenObserver(cancellations)]);
+        var sleeping = hub.RaiseSleepingAsync(cancellation.Token);
+        try
+        {
+            await cancellation.CancelAsync();
+            Assert.Same(sleeping, await Task.WhenAny(sleeping, Task.Delay(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken)));
+            await sleeping.ConfigureAwait(true);
+            Assert.Equal([true], cancellations);
+        }
+        finally
+        {
+            blocked.TrySetResult();
+            await sleeping.ConfigureAwait(true);
+        }
+    }
+
+    [Fact]
+    public async Task Sleeping_LogsExceptionFromObserverAfterDeadline()
+    {
+        var clock = new FakeTimeProvider();
+        var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var logger = new ExceptionLogger();
+        var hub = new EdgeLifecycleHub(
+            [new BlockingObserver(blocked.Task)],
+            Options.Create(new EdgeOptions()),
+            logger,
+            clock);
+        var sleeping = hub.RaiseSleepingAsync(TestContext.Current.CancellationToken);
+        var failure = new InvalidOperationException("late failure");
+        try
+        {
+            clock.Advance(TimeSpan.FromSeconds(4));
+            Assert.Same(sleeping, await Task.WhenAny(sleeping, Task.Delay(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken)));
+            await sleeping.ConfigureAwait(true);
+            blocked.SetException(failure);
+            Assert.Same(failure, await logger.Exception.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken));
+        }
+        finally
+        {
+            blocked.TrySetResult();
+            await sleeping.ConfigureAwait(true);
+        }
+    }
+
+    [Fact]
+    public async Task Sleeping_DeadlineStopsWaitingAndInvokesLaterObservers()
+    {
+        var clock = new FakeTimeProvider();
+        var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var log = new List<string>();
+        var hub = new EdgeLifecycleHub(
+            [new BlockingObserver(blocked.Task), new Recorder(log, "later")],
+            Options.Create(new EdgeOptions()),
+            NullLogger<EdgeLifecycleHub>.Instance,
+            clock);
+
+        var sleeping = hub.RaiseSleepingAsync(TestContext.Current.CancellationToken);
+        try
+        {
+            clock.Advance(TimeSpan.FromSeconds(4));
+            Assert.Same(sleeping, await Task.WhenAny(sleeping, Task.Delay(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken)));
+            await sleeping.ConfigureAwait(true);
+            Assert.Equal(["later:sleeping"], log);
+            Assert.Equal(1, hub.RecentEvents[0].ObserverFailures);
+        }
+        finally
+        {
+            blocked.TrySetResult();
+            await sleeping.ConfigureAwait(true);
+        }
+    }
 
     [Fact]
     public async Task Observers_RunInRegistrationOrder()
