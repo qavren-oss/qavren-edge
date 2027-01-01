@@ -14,7 +14,7 @@ Each numbered plan is independently reviewable. Numbers identify documents, incl
 | Next release | [02A · Index migration safety](02-index-migrations.md) | 3 | Reject incompatible reads and repair failed checkpoints before enabling live migration. |
 | Next release | [12 · Documentation and release checks](12-docs-release.md) | Release | Reconcile upstream fixes first. Update behavior examples alongside 01 and 02A. |
 | Following release | [03 · Scoped retrieval](03-scoped-retrieval.md) | 1 | Filter existing fields first. Use 02A's compatibility checks for the ingestion adapter. |
-| Following release | [04 · Evidence status](04-evidence-status.md) | 5 | Publish per-answer facts. Defer semantic verification until a verifier is evaluated. |
+| Following release | [04 · Evidence status](04-evidence-status.md) | 5 | Publish per-answer facts. Semantic verification was measured and is not built ([record](04-verifier-measurement.md)). |
 | Following release | [05 · Retrieval evaluation](05-retrieval-evaluation.md) | New | Establish the current baseline early. Add scope and evidence cases as 03 and 04 land. |
 | Following release | [06 · Hybrid explanations](06-hybrid-explanations.md) | 8 | Compare both search paths with 05. Preserve ordinary result ordering. |
 | Later | [07 · Structured chunking](07-structured-chunking.md) | 6 | Extend the recipe from 02A. Compare quality with 05. |
