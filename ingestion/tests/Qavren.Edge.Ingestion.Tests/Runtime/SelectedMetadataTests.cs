@@ -625,7 +625,7 @@ public sealed class SelectedMetadataTests
     {
         await OverOneDatabaseAsync(async root =>
         {
-            using (var declared = await IngestionTestHost.StartAsync(Declare, root: root).ConfigureAwait(true))
+            using (var declared = await IngestionTestHost.StartAsync(Display, root: root).ConfigureAwait(true))
             {
                 await RunAsync(declared, Item("a.txt", "alpha", "red")).ConfigureAwait(true);
             }
@@ -635,12 +635,21 @@ public sealed class SelectedMetadataTests
                 Assert.Equal(1, (await RunAsync(undeclared, Item("a.txt", "beta", "red")).ConfigureAwait(true)).DocumentsIndexed);
             }
 
-            using var restored = await IngestionTestHost.StartAsync(Declare, root: root).ConfigureAwait(true);
+            using var restored = await IngestionTestHost.StartAsync(Display, root: root).ConfigureAwait(true);
             var run = await RunAsync(restored, Item("a.txt", "beta", "red")).ConfigureAwait(true);
 
             Assert.Equal(0, run.EmbedCalls);
             Assert.Equal(("red", null), (await RowsAsync(restored).ConfigureAwait(true))["a.txt"]);
         });
+
+        // An access field cannot be left out while its column is there.
+        static void Display(IngestionOptions o)
+        {
+            o.SkipUnchangedByTimestamp = true;
+            o.MetadataFields.Add(new("tenant"));
+            o.MetadataFields.Add(new("title"));
+            o.MetadataMigrationVersion = 3;
+        }
     }
 
     [Fact]
@@ -924,6 +933,347 @@ public sealed class SelectedMetadataTests
         }
     }
 
+    [Theory]
+    [InlineData(IngestionMetadataKind.Access, IngestionMetadataKind.Display, 3)]
+    [InlineData(IngestionMetadataKind.Access, IngestionMetadataKind.Display, 4)]
+    [InlineData(IngestionMetadataKind.Display, IngestionMetadataKind.Access, 3)]
+    [InlineData(IngestionMetadataKind.Display, IngestionMetadataKind.Access, 4)]
+    public async Task A_kind_other_than_the_recorded_one_is_refused_before_anything_is_written(
+        IngestionMetadataKind recorded, IngestionMetadataKind declared, int version)
+    {
+        await OverOneDatabaseAsync(async root =>
+        {
+            using (var before = await IngestionTestHost.StartAsync(o => Tenant(o, recorded), root: root).ConfigureAwait(true))
+            {
+                await RunAsync(before, Item("a.txt", "alpha", "red")).ConfigureAwait(true);
+            }
+
+            // Raising the version does not change a recorded kind either.
+            using var after = await IngestionTestHost.StartAsync(
+                o => Tenant(o, declared, version), root: root).ConfigureAwait(true);
+            var error = await RefusedAsync(after).ConfigureAwait(true);
+
+            Assert.Contains("'tenant'", error, StringComparison.Ordinal);
+            Assert.Contains(recorded.ToString(), error, StringComparison.Ordinal);
+            Assert.Contains(declared.ToString(), error, StringComparison.Ordinal);
+            Assert.Contains($"For {declared}, declare a field under a new name", error, StringComparison.Ordinal);
+            Assert.Equal(
+                declared == IngestionMetadataKind.Access,
+                error.Contains("do not filter for access on it", StringComparison.Ordinal));
+            Assert.Equal(["red"], await ColumnAsync(after, """SELECT "tenant" FROM "chunks" """).ConfigureAwait(true));
+        });
+    }
+
+    [Fact]
+    public async Task A_display_field_becomes_an_access_field_under_a_new_name_without_the_documents_own_values()
+    {
+        await OverOneDatabaseAsync(async root =>
+        {
+            using (var display = await StartAsync("tenant", IngestionMetadataKind.Display, 3).ConfigureAwait(true))
+            {
+                await RunAsync(display, Item("a.txt", "alpha", null), Item("b.txt", "beta", null)).ConfigureAwait(true);
+                Assert.Equal(["own", "own"], await ColumnAsync(display, """SELECT "tenant" FROM "chunks" """).ConfigureAwait(true));
+            }
+
+            using (var sameName = await StartAsync("tenant", IngestionMetadataKind.Access, 4).ConfigureAwait(true))
+            {
+                await RefusedAsync(sameName).ConfigureAwait(true);
+            }
+
+            using var newName = await StartAsync("tenant_access", IngestionMetadataKind.Access, 5).ConfigureAwait(true);
+            const string Stored = """SELECT "document_id" || '|' || coalesce("tenant_access", '-') FROM "chunks" ORDER BY 1""";
+            Assert.Equal(["a.txt|-", "b.txt|-"], await ColumnAsync(newName, Stored).ConfigureAwait(true));
+
+            var hosted = Item("b.txt", "beta", null) with
+            {
+                Metadata = new Dictionary<string, string>(StringComparer.Ordinal) { ["tenant_access"] = "blue" },
+            };
+            var run = await RunAsync(newName, Item("a.txt", "alpha", null), hosted).ConfigureAwait(true);
+
+            Assert.Equal(EdgeErrorCode.IngestionMetadataInvalid, Assert.Single(run.Failures).Failure!.Code);
+            Assert.Equal(["b.txt|blue"], await ColumnAsync(newName, Stored).ConfigureAwait(true));
+
+            Task<IngestionTestHost> StartAsync(string field, IngestionMetadataKind kind, int version) =>
+                IngestionTestHost.StartAsync(
+                    o =>
+                    {
+                        o.Extractors.Add(new SelfTaggingExtractor(field));
+                        o.MetadataFields.Add(new(field, kind));
+                        o.MetadataMigrationVersion = version;
+                    },
+                    root: root);
+        });
+    }
+
+    [Fact]
+    public async Task Columns_without_a_recorded_kind_are_refused_until_the_migration_runs_again()
+    {
+        await OverOneDatabaseAsync(async root =>
+        {
+            using (var preview = await IngestionTestHost.StartAsync(Declare, root: root).ConfigureAwait(true))
+            {
+                await RunAsync(preview, Item("a.txt", "alpha", "red")).ConfigureAwait(true);
+                await ExecuteAsync(preview, $"""DROP TABLE IF EXISTS "{KindTable}" """).ConfigureAwait(true);
+            }
+
+            using (var unrecorded = await IngestionTestHost.StartAsync(Declare, root: root).ConfigureAwait(true))
+            {
+                var error = await RefusedAsync(unrecorded).ConfigureAwait(true);
+                Assert.Contains("'tenant'", error, StringComparison.Ordinal);
+                Assert.Contains("no record", error, StringComparison.Ordinal);
+                Assert.Contains("MetadataMigrationVersion", error, StringComparison.Ordinal);
+            }
+
+            using (var recorded = await StartAsync(IngestionMetadataKind.Access, 4).ConfigureAwait(true))
+            {
+                var run = await RunAsync(recorded, Item("a.txt", "alpha", "red")).ConfigureAwait(true);
+                Assert.Equal(1, run.DocumentsSkipped);
+                Assert.Equal(("red", null), (await RowsAsync(recorded).ConfigureAwait(true))["a.txt"]);
+            }
+
+            using var changed = await StartAsync(IngestionMetadataKind.Display, 5).ConfigureAwait(true);
+            await RefusedAsync(changed).ConfigureAwait(true);
+
+            Task<IngestionTestHost> StartAsync(IngestionMetadataKind kind, int version) => IngestionTestHost.StartAsync(
+                o =>
+                {
+                    Declare(o);
+                    o.MetadataFields[0] = new("tenant", kind) { MaxLength = 16, IsIndexed = true };
+                    o.MetadataMigrationVersion = version;
+                },
+                root: root);
+        });
+    }
+
+    [Theory]
+    [InlineData("DROP TABLE \"" + KindTable + "\"", false)]
+    [InlineData("DROP TABLE \"" + KindTable + "\"", true)]
+    [InlineData("DELETE FROM \"" + KindTable + "\"", false)]
+    public async Task Unrecorded_columns_nobody_declares_are_refused_until_they_are_declared_or_dropped(string lose, bool drop)
+    {
+        await OverOneDatabaseAsync(async root =>
+        {
+            // Both collections keep their state under one prefix, and "notes" has a column of the host's own.
+            using (var before = await StartAsync(Declare).ConfigureAwait(true))
+            {
+                await RunAsync(before, "chunks", "red").ConfigureAwait(true);
+                await RunAsync(before, "notes", null).ConfigureAwait(true);
+                await ExecuteAsync(before, """ALTER TABLE "notes" ADD COLUMN "remark" TEXT""").ConfigureAwait(true);
+                await ExecuteAsync(before, lose).ConfigureAwait(true);
+            }
+
+            using (var undeclared = await StartAsync(null).ConfigureAwait(true))
+            {
+                var error = await RefusedAsync(undeclared, "chunks").ConfigureAwait(true);
+                Assert.Contains("'tenant', 'title'", error, StringComparison.Ordinal);
+                Assert.Contains("MetadataMigrationVersion", error, StringComparison.Ordinal);
+                Assert.Equal(1, (await RunAsync(undeclared, "notes", null).ConfigureAwait(true)).DocumentsSkipped);
+
+                if (drop)
+                {
+                    await ExecuteAsync(
+                        undeclared,
+                        """
+                        DROP INDEX "chunks_tenant_index";
+                        ALTER TABLE "chunks" DROP COLUMN "tenant";
+                        ALTER TABLE "chunks" DROP COLUMN "title";
+                        """).ConfigureAwait(true);
+                    Assert.Equal(1, (await RunAsync(undeclared, "chunks", null).ConfigureAwait(true)).DocumentsSkipped);
+                    return;
+                }
+            }
+
+            using var declared = await StartAsync(o =>
+            {
+                Declare(o);
+                o.MetadataMigrationVersion = 6;
+            }).ConfigureAwait(true);
+            Assert.Equal(1, (await RunAsync(declared, "chunks", "red").ConfigureAwait(true)).DocumentsSkipped);
+
+            Task<IngestionTestHost> StartAsync(Action<IngestionOptions>? configure) => IngestionTestHost.StartAsync(
+                configure,
+                configure: edge => edge.AddIngestion(4, o =>
+                {
+                    o.CollectionName = "notes";
+                    o.Model = o.Model with { EmbeddingRevision = "recording-v1" };
+                }),
+                root: root);
+
+            static Task<IngestionRunResult> RunAsync(IngestionTestHost host, string collection, string? tenant) =>
+                host.Pipeline.RunAsync(
+                    IngestionSource.Items([Item("a.txt", "alpha", tenant)], "memory"), collection, cancellationToken: Token);
+        });
+    }
+
+    [Fact]
+    public async Task A_host_whose_own_column_outlives_the_dropped_fields_can_clear_the_fingerprints()
+    {
+        await OverOneDatabaseAsync(async root =>
+        {
+            using (var before = await IngestionTestHost.StartAsync(Declare, root: root).ConfigureAwait(true))
+            {
+                await RunAsync(before, Item("a.txt", "alpha", "red")).ConfigureAwait(true);
+                await ExecuteAsync(
+                    before,
+                    $"""
+                     DROP TABLE "{KindTable}";
+                     DROP INDEX "chunks_tenant_index";
+                     ALTER TABLE "chunks" DROP COLUMN "tenant";
+                     ALTER TABLE "chunks" DROP COLUMN "title";
+                     ALTER TABLE "chunks" ADD COLUMN "remark" TEXT;
+                     ALTER TABLE "chunks" ADD COLUMN " " TEXT;
+                     """).ConfigureAwait(true);
+            }
+
+            using var after = await IngestionTestHost.StartAsync(root: root).ConfigureAwait(true);
+            var error = await RefusedAsync(after).ConfigureAwait(true);
+            Assert.Contains("'remark'", error, StringComparison.Ordinal);
+            Assert.Contains("set metadata_hash to NULL in the collection's rows of 'qedge_ingest_document'", error, StringComparison.Ordinal);
+
+            await ExecuteAsync(
+                after, """UPDATE "qedge_ingest_document" SET "metadata_hash" = NULL WHERE "collection" = 'chunks'""").ConfigureAwait(true);
+            Assert.Equal(1, (await RunAsync(after, Item("a.txt", "alpha", null)).ConfigureAwait(true)).DocumentsSkipped);
+        });
+    }
+
+    [Fact]
+    public async Task A_hosts_own_table_under_the_records_name_does_not_stop_a_run_without_fields()
+    {
+        using var host = await IngestionTestHost.StartAsync();
+        await ExecuteAsync(
+            host,
+            $"""
+             CREATE TABLE "{KindTable}" ("collection" TEXT, "field" TEXT, "kind" TEXT);
+             INSERT INTO "{KindTable}" VALUES('chunks', 'remark', 'Access');
+             ALTER TABLE "chunks" ADD COLUMN "remark" TEXT;
+             """);
+
+        Assert.Equal(1, (await RunAsync(host, Item("a.txt", "alpha", null))).DocumentsIndexed);
+    }
+
+    [Fact]
+    public async Task The_record_is_found_whatever_the_case_of_its_table_name()
+    {
+        using var host = await IngestionTestHost.StartAsync(Declare);
+        await ExecuteAsync(
+            host,
+            $"""ALTER TABLE "{KindTable}" RENAME TO "x"; ALTER TABLE "x" RENAME TO "{KindTable.ToUpperInvariant()}" """);
+
+        Assert.Equal(1, (await RunAsync(host, Item("a.txt", "alpha", "red"))).DocumentsIndexed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_recorded_access_field_nobody_declares_is_refused_while_its_column_is_there(bool declareAnother)
+    {
+        await OverOneDatabaseAsync(async root =>
+        {
+            using (var before = await IngestionTestHost.StartAsync(Declare, root: root).ConfigureAwait(true))
+            {
+                await RunAsync(before, Item("a.txt", "alpha", "red")).ConfigureAwait(true);
+            }
+
+            using var after = await IngestionTestHost.StartAsync(
+                o =>
+                {
+                    if (declareAnother)
+                    {
+                        o.MetadataFields.Add(new("title") { MaxLength = 8 });
+                        o.MetadataMigrationVersion = 3;
+                    }
+                },
+                root: root).ConfigureAwait(true);
+            Assert.Contains("'tenant'", await RefusedAsync(after).ConfigureAwait(true), StringComparison.Ordinal);
+
+            await ExecuteAsync(after, """DROP INDEX "chunks_tenant_index" """).ConfigureAwait(true);
+            await ExecuteAsync(after, """ALTER TABLE "chunks" DROP COLUMN "tenant" """).ConfigureAwait(true);
+            Assert.Equal(
+                IngestionRunOutcome.Completed,
+                (await RunAsync(after, Item("a.txt", "alpha", null)).ConfigureAwait(true)).Outcome);
+        });
+    }
+
+    [Fact]
+    public async Task Two_collections_in_one_database_each_keep_their_own_kind()
+    {
+        await OverOneDatabaseAsync(async root =>
+        {
+            using (var host = await StartAsync(IngestionMetadataKind.Access, IngestionMetadataKind.Display).ConfigureAwait(true))
+            {
+                Assert.Single((await IngestAsync(host, "chunks").ConfigureAwait(true)).Failures);
+                Assert.Empty((await IngestAsync(host, "notes").ConfigureAwait(true)).Failures);
+            }
+
+            using var swapped = await StartAsync(IngestionMetadataKind.Display, IngestionMetadataKind.Access).ConfigureAwait(true);
+            await RefusedAsync(swapped, "chunks").ConfigureAwait(true);
+            await RefusedAsync(swapped, "notes").ConfigureAwait(true);
+
+            Task<IngestionTestHost> StartAsync(IngestionMetadataKind chunks, IngestionMetadataKind notes) =>
+                IngestionTestHost.StartAsync(
+                    o => Tenant(o, chunks),
+                    configure: edge => edge.AddIngestion(4, o =>
+                    {
+                        o.CollectionName = "notes";
+                        o.StateTablePrefix = "notes_state";
+                        o.Model = o.Model with { EmbeddingRevision = "recording-v1" };
+                        Tenant(o, notes, 6);
+                    }),
+                    root: root);
+
+            static Task<IngestionRunResult> IngestAsync(IngestionTestHost host, string collection) => host.Pipeline.RunAsync(
+                IngestionSource.Items([Item("a.txt", "alpha", null)], "memory"), collection, cancellationToken: Token);
+        });
+    }
+
+    [Theory]
+    [InlineData("chunks", "other_state")]
+    [InlineData("CHUNKS", "qedge_ingest")]
+    [InlineData("CHUNKS", "other_state")]
+    public async Task Another_prefix_or_spelling_of_the_collection_finds_the_same_record(string collection, string prefix)
+    {
+        await OverOneDatabaseAsync(async root =>
+        {
+            // Nothing is written, so no embedding claim is there to refuse the second registration.
+            using (await IngestionTestHost.StartAsync(o => Tenant(o, IngestionMetadataKind.Access), root: root).ConfigureAwait(true))
+            {
+            }
+
+            using var after = await IngestionTestHost.StartAsync(
+                o =>
+                {
+                    o.CollectionName = collection;
+                    o.StateTablePrefix = prefix;
+                    Tenant(o, IngestionMetadataKind.Display, 6);
+                },
+                migrationVersion: 4,
+                root: root).ConfigureAwait(true);
+            Assert.Contains("Access", await RefusedAsync(after).ConfigureAwait(true), StringComparison.Ordinal);
+        });
+    }
+
+    [Theory]
+    [InlineData("\"unrelated\" TEXT")]
+    [InlineData("\"collection\" TEXT, \"field\" TEXT, \"kind\" TEXT")]
+    public async Task A_kind_that_cannot_be_recorded_takes_its_column_back(string hostColumns)
+    {
+        await OverOneDatabaseAsync(async root =>
+        {
+            using (var before = await IngestionTestHost.StartAsync(root: root).ConfigureAwait(true))
+            {
+                await ExecuteAsync(before, $"""CREATE TABLE "{KindTable}" ({hostColumns})""").ConfigureAwait(true);
+            }
+
+            await Assert.ThrowsAnyAsync<EdgeException>(
+                () => IngestionTestHost.StartAsync(Declare, root: root)).ConfigureAwait(true);
+
+            using var after = await IngestionTestHost.StartAsync(root: root).ConfigureAwait(true);
+            Assert.DoesNotContain(
+                "tenant", await ColumnAsync(after, "SELECT name FROM pragma_table_info('chunks')").ConfigureAwait(true));
+            Assert.Equal(["0"], await ColumnAsync(after, $"SELECT CAST(COUNT(*) AS TEXT) FROM \"{KindTable}\"").ConfigureAwait(true));
+        });
+    }
+
     [Fact]
     public async Task An_index_name_another_table_owns_is_refused()
     {
@@ -1038,6 +1388,40 @@ public sealed class SelectedMetadataTests
         o.MetadataFields.Add(new("tenant", IngestionMetadataKind.Access) { MaxLength = 16, IsIndexed = true });
         o.MetadataFields.Add(new("title") { MaxLength = 8 });
         o.MetadataMigrationVersion = 3;
+    }
+
+    private const string KindTable = "qedge_ingest_metadata_kind";
+
+    private static void Tenant(IngestionOptions o, IngestionMetadataKind kind, int version = 3)
+    {
+        o.MetadataFields.Add(new("tenant", kind));
+        o.MetadataMigrationVersion = version;
+    }
+
+    /// <summary>The message of a run refused before it embedded or wrote anything.</summary>
+    private static async Task<string> RefusedAsync(IngestionTestHost host, string? collection = null)
+    {
+        var read = false;
+        var error = await Assert.ThrowsAsync<EdgeConfigurationException>(() => host.Pipeline.RunAsync(
+            IngestionSource.Items(_ => StreamAsync(), "memory"), collection, cancellationToken: Token)).ConfigureAwait(false);
+        Assert.Equal(EdgeErrorCode.IngestionCollectionSchemaMismatch, error.Code);
+        Assert.False(read);
+        Assert.Equal(0, host.Generator.CallCount);
+        return error.Message;
+
+        async IAsyncEnumerable<DocumentSourceItem> StreamAsync()
+        {
+            read = true;
+            await Task.Yield();
+            yield return Item("a.txt", "alpha", null);
+        }
+    }
+
+    private static async Task<IReadOnlyList<string>> ColumnAsync(IngestionTestHost host, string sql)
+    {
+        var connection = await host.Database.OpenConnectionAsync(Token).ConfigureAwait(false);
+        await using var lease = connection.ConfigureAwait(false);
+        return await connection.QueryAsync(sql, reader => reader.GetString(0), cancellationToken: Token).ConfigureAwait(false);
     }
 
     private static DocumentSourceItem Item(string id, string text, string? tenant, string? title = null)
@@ -1215,5 +1599,26 @@ public sealed class SelectedMetadataTests
         public ValueTask<ExtractedDocument> ExtractAsync(
             DocumentSourceItem item, ExtractionContext context, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+    }
+
+    /// <summary>Finds a value for <paramref name="field"/> in every document it opens, as one that tags itself would supply.</summary>
+    private sealed class SelfTaggingExtractor(string field) : IDocumentExtractor
+    {
+        public string Id => "self-tagging";
+
+        public int Version => 1;
+
+        public IReadOnlyList<string> Extensions => [".txt"];
+
+        public IReadOnlyList<string> MediaTypes => [IngestionMediaTypes.PlainText];
+
+        public bool CanExtract(DocumentSourceItem item) => true;
+
+        public async ValueTask<ExtractedDocument> ExtractAsync(
+            DocumentSourceItem item, ExtractionContext context, CancellationToken cancellationToken)
+        {
+            var document = await new PlainTextExtractor().ExtractAsync(item, context, cancellationToken).ConfigureAwait(false);
+            return document with { Metadata = new Dictionary<string, string>(StringComparer.Ordinal) { [field] = "own" } };
+        }
     }
 }

@@ -643,10 +643,15 @@ Also raised when a run starts, for a selected metadata field: its column is
 missing, its column does not have the affinity of the declared type (`TEXT`
 for `string`, `INTEGER` for `long`), an `Access` field of type `string` has a
 column whose collation is not `BINARY`, or another table owns its index name.
-The message names the field.
-`EdgeVectorStoreMediWriter` also refuses non-`BINARY` string `Access` columns,
-undeclared metadata-affinity columns, and collection models that do not expose
-the declared fields with matching types.
+Also when its kind differs from the one the migration recorded, when no kind is
+recorded for it, or when a recorded `Access` field is not declared while its
+column is there. The message names the field, and both kinds when they differ.
+Also when no field is declared and the collection has no recorded kind, but an
+earlier run wrote its rows under declared fields. The message then names the
+columns that can be such a field.
+`EdgeVectorStoreMediWriter` makes the same checks on kind and collation before it
+reads a chunk. It also refuses undeclared metadata-affinity columns, and
+collection models that do not expose the declared fields with matching types.
 
 Remediation: Pass the same shaping values to `AddIngestion`'s
 `ConfigureCollection` that you passed to `AddVectorStore` — including
@@ -654,12 +659,16 @@ Remediation: Pass the same shaping values to `AddIngestion`'s
 `EdgeVectorStoreCollectionOptions.RemoveDiacritics` is `internal` and cannot
 otherwise be set to match from outside `Qavren.Edge.VectorData`. For a
 metadata field, raise `MetadataMigrationVersion` to add a missing column or
-index. A column's type or collation cannot change in place and an index name
-cannot be shared: declare the field under a new name.
+index, or to record the kinds of a database from a preview build. A column's
+type, collation or recorded kind cannot change in place and an index name
+cannot be shared: declare the field under a new name. An `Access` column left
+behind has to stay declared or be dropped, with its index. Columns with no
+recorded kind have to be declared with the kinds they had, under a raised
+`MetadataMigrationVersion`, or be dropped, with their indexes. If the columns the
+message names are your own and never were fields, set `metadata_hash` to `NULL` in
+the collection's rows of `<prefix>_document`.
 For the MEDI writer, declare undeclared columns in both the writer's and
-collection's lists, or drop them. To replace a non-`BINARY` access column,
-drop it or declare it as `Display` in both lists and stop filtering on it,
-then use a new `BINARY` column for access.
+collection's lists, or drop them.
 
 ### Sub-project 3 — `Qavren.Edge.Ingestion` (6051–6056): source
 

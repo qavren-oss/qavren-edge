@@ -55,7 +55,9 @@ internal sealed class MediTestHost : IDisposable
     }
 
     public static async Task<MediTestHost> StartAsync(
-        Action<IngestionOptions>? configure = null, Action<SqliteOptions>? configureSqlite = null)
+        Action<IngestionOptions>? configure = null,
+        Action<SqliteOptions>? configureSqlite = null,
+        Action<EdgeBuilder>? configureEdge = null)
     {
         var root = Path.Combine(Path.GetTempPath(), "qedge-medi-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -82,6 +84,7 @@ internal sealed class MediTestHost : IDisposable
                 o.Model = o.Model with { EmbeddingRevision = "recording-v1" };
                 configure?.Invoke(o);
             });
+            configureEdge?.Invoke(edge);
         });
 
         var provider = services.BuildServiceProvider();

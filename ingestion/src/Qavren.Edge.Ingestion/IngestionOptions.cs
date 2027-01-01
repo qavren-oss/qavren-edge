@@ -162,7 +162,9 @@ public sealed class IngestionOptions
     /// <summary>
     /// The migration that adds the <see cref="MetadataFields"/> columns. Above both versions
     /// <c>AddIngestion</c> claims, and unique across the database. It adds only what is missing, so
-    /// assign a new, higher version each time a field is added.
+    /// assign a new, higher version each time a field is added. It also records each field's
+    /// <see cref="IngestionMetadataField.Kind"/>, which does not change afterwards: a run that
+    /// declares another kind, or leaves out a recorded access field, is refused with 6011.
     /// </summary>
     public int? MetadataMigrationVersion { get; set; }
 

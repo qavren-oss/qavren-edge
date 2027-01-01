@@ -106,6 +106,8 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
     /// does, and a chunk without a valid one fails the write after the document's stored chunks are
     /// deleted. An access value belongs to the document: every chunk of one document must carry
     /// the same one. Earlier chunks with different access values are deleted before embedding.
+    /// Each field's kind must be the one <c>AddIngestion</c> recorded for the collection. A
+    /// collection with no record is refused.
     /// </summary>
     public IReadOnlyList<IngestionMetadataField> MetadataFields
     {
@@ -339,11 +341,12 @@ public sealed class EdgeVectorStoreMediWriter : IngestionChunkWriter<string>
                         EdgeErrorCode.IngestionCollectionSchemaMismatch,
                         $"Access field '{field.Name}' in collection '{_dataTable}' is not known to compare as BINARY; " +
                         "a filter for one value could match others. " +
-                        "Remediation: drop the old column, or declare it as Display in both lists and stop filtering on it; " +
-                        "use a new BINARY column for access.");
+                        "Remediation: declare the field under a new name and drop this column.");
                 }
             }
         }
+
+        await MetadataKindRecord.VerifyAsync(_database, _dataTable, MetadataFields, cancellationToken).ConfigureAwait(false);
 
         static bool MatchesAffinity(string type, Type expected)
         {
