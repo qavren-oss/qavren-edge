@@ -1,9 +1,9 @@
 /*
  * qedge_init.c - the single SQLITE_EXTRA_INIT hook for Qavren.Edge.
  *
- * SQLCipher 4.19 hard-#errors unless SQLITE_EXTRA_INIT and SQLITE_EXTRA_SHUTDOWN are
- * defined, and sqlite-vec's documented static-registration path also wants
- * SQLITE_EXTRA_INIT. Only one symbol can own it, so this file owns it and chains.
+ * SQLCipher requires SQLITE_EXTRA_INIT and SQLITE_EXTRA_SHUTDOWN, and sqlite-vec's
+ * documented static-registration path also wants SQLITE_EXTRA_INIT. Only one symbol
+ * can own it, so this file owns it and chains.
  *
  * SQLite calls SQLITE_EXTRA_INIT from sqlite3_initialize(), which runs before any
  * connection exists. sqlite3_auto_extension therefore applies to every physical

@@ -13,9 +13,9 @@ SHA3-256, so `fetch-sources.ps1` hashes with python rather than `Get-FileHash`.
 
 `SQLITE_EXTRA_INIT` is owned by `qedge_extra_init`, which chains
 `sqlcipher_extra_init` (cipher build only) then registers `sqlite3_vec_init` and the
-`qedge_version()` scalar through `sqlite3_auto_extension`. SQLCipher 4.19 hard-`#error`s
-if `SQLITE_EXTRA_INIT`/`SQLITE_EXTRA_SHUTDOWN` are undefined, so chaining is mandatory,
-not stylistic.
+`qedge_version()` scalar through `sqlite3_auto_extension`. The cipher build also calls
+`sqlcipher_extra_init` through `SQLITE_EXTRA_INIT_MUTEXED` so initialization completes
+under SQLite's initialization mutex. SQLCipher requires the init and shutdown hooks.
 
 ## Local
 
