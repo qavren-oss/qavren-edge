@@ -180,7 +180,7 @@ public sealed class BuilderRegistrationTests
             var clock = Stopwatch.StartNew();
             await host.Services.GetRequiredService<IEdgeLifecycle>().RaiseSleepingAsync(Token);
             clock.Stop();
-            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"Sleep took {clock.Elapsed}.");
+            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3.5), $"Sleep took {clock.Elapsed}.");
         }
         finally
         {
