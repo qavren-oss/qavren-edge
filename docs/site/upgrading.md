@@ -1,6 +1,6 @@
 # Upgrading
 
-Guidance for NuGet consumers moving an existing `1.0.x` (`1.0.0` or `1.0.1`) application to the next `Qavren.Edge` release.
+Guidance for NuGet consumers moving an existing `1.0.x` (`1.0.0`, `1.0.1` or `1.0.2`) application to the next `Qavren.Edge` release.
 
 ## Package combinations and versions
 
@@ -23,10 +23,11 @@ dotnet add package Qavren.Edge.Ingestion.DataIngestion --prerelease
 
 Check your application's direct package pins for conflicts when upgrading:
 
-- `Microsoft.Extensions.AI`, `Microsoft.Extensions.AI.Abstractions` and `Microsoft.Extensions.VectorData.Abstractions` move from `10.10.0` (`1.0.0`) / `10.11.0` (`1.0.1`) to `10.11.1`.
+- `Microsoft.Extensions.AI`, `Microsoft.Extensions.AI.Abstractions` and `Microsoft.Extensions.VectorData.Abstractions` move from `10.10.0` (`1.0.0`) / `10.11.0` (`1.0.1` and `1.0.2`) to `10.11.1`.
 - `Microsoft.Data.Sqlite.Core`, `System.IO.Hashing` and `Microsoft.Extensions.{DependencyInjection,Hosting,Logging,Options}.Abstractions` move to `10.0.16`.
-- `Microsoft.ML.Tokenizers` moves to `2.0.1` and `Markdig` moves to `1.6.0`.
-- `Microsoft.ML.OnnxRuntime` (`1.30.0`), `Microsoft.ML.OnnxRuntimeGenAI` (`0.15.2`), `PdfPig` (`0.1.16`), `DocumentFormat.OpenXml` (`3.5.1`) and `SQLitePCLRaw.core` (`3.0.5`) retain their `1.0.1` versions.
+- `Markdig` moves to `1.6.0`. `Microsoft.ML.Tokenizers` stays at the `2.0.1` of `1.0.1` and `1.0.2`; `1.0.0` used `2.0.0`.
+- `Microsoft.Maui.Controls` moves from `10.0.101` (`1.0.0`) / `10.0.120` (`1.0.1` and `1.0.2`) to `10.0.130`. An app that references `Qavren.Edge.Maui` and pins an older version, directly or through `MauiVersion`, must raise the pin. Otherwise restore reports a package downgrade (`NU1605`).
+- `Microsoft.ML.OnnxRuntime` (`1.30.0`), `Microsoft.ML.OnnxRuntimeGenAI` (`0.15.2`), `PdfPig` (`0.1.16`), `DocumentFormat.OpenXml` (`3.5.1`) and `SQLitePCLRaw.core` (`3.0.5`) keep the versions they had in `1.0.1` and `1.0.2`.
 
 ## Supported targets and native provider choice
 
@@ -91,7 +92,7 @@ DI-managed ingestion collections now pin `active_embedding:<collection>` inside 
 
 - **ONNX bridge:** `AddOnnxIngestion` computes a deterministic `ChunkModelProfile.EmbeddingRevision` from the preset's ordered manifest file paths, roles and SHA-256 digests, tokenizer configuration, pooling, normalization, tensor names and sequence buckets. Changing any of those invalidates compatibility even when dimensions match. This release also changed the [tokenization itself](#5-token-ids-now-match-the-reference-tokenizer).
 - **External generators:** Applications using `AddIngestion` without `AddOnnxIngestion` must set a non-empty `EmbeddingRevision` on `IngestionOptions.Model` (`o.Model = o.Model with { EmbeddingRevision = "my-encoder-v1" };`). Omitting it fails with `IngestionOptionsInvalid` (`6005`) before opening the source.
-- **Pre-existing `1.0.x` ingestion collections:** A populated ingestion collection created by `1.0.0` or `1.0.1` has rows in its data/vector tables without an `active_embedding:<collection>` entry. To prevent silent cross-model corruption, managed `RunAsync`, `EdgeVectorStoreMediWriter.WriteAsync`, and DI-resolved `SearchAsync` / `HybridSearchAsync` / `UpsertAsync` reject that collection with `EdgeIngestionException` (`IngestionRecipeChanged`, `6009`) before opening sources or calling the embedding generator. `GetStatusAsync`, `RemoveDocumentAsync`, `RemoveSourceAsync` and standalone non-ingestion `EdgeVectorStore` collections (such as typed `AddVectorCollectionMigration<TKey, TRecord>` tables) continue to work unchanged.
+- **Pre-existing `1.0.x` ingestion collections:** A populated ingestion collection created by `1.0.0`, `1.0.1` or `1.0.2` has rows in its data/vector tables without an `active_embedding:<collection>` entry. To prevent silent cross-model corruption, managed `RunAsync`, `EdgeVectorStoreMediWriter.WriteAsync`, and DI-resolved `SearchAsync` / `HybridSearchAsync` / `UpsertAsync` reject that collection with `EdgeIngestionException` (`IngestionRecipeChanged`, `6009`) before opening sources or calling the embedding generator. `GetStatusAsync`, `RemoveDocumentAsync`, `RemoveSourceAsync` and standalone non-ingestion `EdgeVectorStore` collections (such as typed `AddVectorCollectionMigration<TKey, TRecord>` tables) continue to work unchanged.
 - **Recovery path (separate-collection rebuild):** Keep the database's existing migration numbers intact, register a new collection name at two unused migration versions above your highest existing version, and re-ingest from your source documents. See [Rebuilding after a model change](../../ingestion/README.md#rebuilding-after-a-model-change).
 
 ### 3. Failed-refresh recovery and `StrictRecipe`
@@ -155,6 +156,24 @@ produce the ids of the Hugging Face tokenizer at each preset's pinned revision.
   time that grows with the square of its length when it is cut into many chunks.
   With a tokenizer you supply, or with special tokens you spell your own way,
   that can happen for any paragraph without a space.
+
+### 6. Sleep has a deadline
+
+In `1.0.x`, going to the background waited for every lifecycle observer,
+however long it took. The whole sleeping chain now shares one deadline,
+`EdgeOptions.SleepTimeout`, which defaults to four seconds.
+
+- At the deadline the token passed to `OnSleepingAsync` is cancelled and the hub
+  stops waiting for the current observer. Event 202 (`LifecycleObserverCutOff`)
+  names it. Later observers are still called, with a token that is already
+  cancelled.
+- If you wrote an `IEdgeLifecycleObserver`, pass that token to your work and
+  return the task promptly. The deadline cannot interrupt code that blocks
+  before its first `await`.
+- Full-text merges and WAL checkpoints that do not fit are skipped. No
+  committed data is lost.
+- To change the limit, use `edge.Configure(o => o.SleepTimeout = TimeSpan.FromSeconds(2))`.
+  `Timeout.InfiniteTimeSpan` removes it.
 
 ## Optional staged migration
 
