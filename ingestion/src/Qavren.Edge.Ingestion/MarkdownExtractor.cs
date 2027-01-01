@@ -82,6 +82,8 @@ public sealed class MarkdownExtractor : IDocumentExtractor
     public string Id => "markdown";
 
     /// <inheritdoc/>
+    // Not bumped for Markdig 1.8.0, which moves a few block boundaries (a paragraph directly below link
+    // definitions, some list items): a bump re-embeds every stored Markdown document.
     public int Version => 1;
 
     /// <inheritdoc/>
