@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using Qavren.Edge.Lifecycle;
+using Qavren.Edge.Sqlite.Internal;
 using Qavren.Edge.Sqlite.Native;
 using Xunit;
 
@@ -97,6 +98,32 @@ public class SqliteLifecycleObserverTests
             command.CommandText = "PRAGMA busy_timeout;";
             Assert.Equal(5000L, (long)(await command.ExecuteScalarAsync(ct))!);
             await connection.ExecuteAsync("INSERT INTO wal_probe(blob) VALUES (X'01');", cancellationToken: ct);
+        }
+    }
+
+    [Fact]
+    public async Task SleepCommand_CancellationInterruptsARunningStatement()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var host = await EdgeTestHost.StartAsync(cancellationToken: ct);
+        await using var hostScope = host.ConfigureAwait(false);
+        var connection = await host.Database.OpenConnectionAsync(ct);
+        await using (connection.ConfigureAwait(false))
+        {
+            using var stop = new CancellationTokenSource();
+            var running = Task.Run(
+                () =>
+                {
+                    stop.CancelAfter(TimeSpan.FromMilliseconds(500));
+                    return SleepSqliteCommand.Execute(
+                        connection,
+                        "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n) SELECT count(*) FROM n;",
+                        stop.Token);
+                },
+                ct);
+
+            var error = await Assert.ThrowsAsync<SqliteException>(() => running.WaitAsync(TimeSpan.FromSeconds(20), ct));
+            Assert.Equal(SQLitePCL.raw.SQLITE_INTERRUPT, error.SqliteErrorCode);
         }
     }
 

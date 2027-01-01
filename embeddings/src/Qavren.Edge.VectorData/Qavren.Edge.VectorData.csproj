@@ -22,4 +22,10 @@
     <PackageReference Include="Microsoft.Extensions.VectorData.Abstractions" />
     <ProjectReference Include="..\..\..\foundation\src\Qavren.Edge.Sqlite\Qavren.Edge.Sqlite.csproj" />
   </ItemGroup>
+
+  <!-- One source file compiled into both packages. A link rather than an InternalsVisibleTo
+       grant: the two are separate on nuget.org, and a grant would make it a binary contract. -->
+  <ItemGroup>
+    <Compile Include="..\..\..\foundation\src\Qavren.Edge.Sqlite\Internal\SleepSqliteCommand.cs" Link="Internal\Shared\SleepSqliteCommand.cs" />
+  </ItemGroup>
 </Project>

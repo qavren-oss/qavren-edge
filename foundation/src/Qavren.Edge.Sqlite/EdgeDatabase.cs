@@ -426,7 +426,6 @@ public sealed partial class EdgeDatabase : IEdgeDatabase, IDisposable
                     s_checkpointBusy(_logger, Name, null);
                 }
             }
-
         }
         // Best effort by contract: a checkpoint failure must never fault a lifecycle transition.
         catch (Exception ex)

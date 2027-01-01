@@ -92,93 +92,63 @@ public sealed class EdgeLifecycleHub : IEdgeLifecycle
     {
         var started = _timeProvider.GetTimestamp();
         var failures = 0;
-        using var deadline = kind == EdgeLifecycleEventKind.Sleeping && _sleepTimeout != Timeout.InfiniteTimeSpan
-            ? new CancellationTokenSource()
-            : null;
-        using var timerStop = deadline is null ? null : new CancellationTokenSource();
-        var timerTask = deadline is null
-            ? null
-            : CancelAtDeadlineAsync(deadline, started, timerStop!.Token);
-        using var linked = kind == EdgeLifecycleEventKind.Sleeping
-            ? deadline is null
-                ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
-                : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token)
-            : null;
-        var observerToken = linked?.Token ?? cancellationToken;
-        var cancelled = linked is null ? null : Task.Delay(Timeout.InfiniteTimeSpan, observerToken);
 
-        try
+        // Only sleeping is bounded. The source is never disposed: the timer and an observer the hub
+        // stopped waiting for can still use it. CancelAsync runs cancellation callbacks on the pool,
+        // so an observer whose callback blocks or throws cannot hold up or fault the hub.
+        var stop = kind == EdgeLifecycleEventKind.Sleeping ? new CancellationTokenSource() : null;
+        var cutOff = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void CutOff()
         {
-            s_raised(_logger, kind, level, null);
+            _ = stop!.CancelAsync();
+            cutOff.TrySetResult();
+        }
 
-            foreach (var observer in _observers)
+        using var timer = stop is null
+            ? null
+            : _timeProvider.CreateTimer(_ => CutOff(), null, _sleepTimeout, Timeout.InfiniteTimeSpan);
+        using var link = stop is null ? default : cancellationToken.UnsafeRegister(_ => CutOff(), null);
+        var observerToken = stop?.Token ?? cancellationToken;
+
+        s_raised(_logger, kind, level, null);
+
+        foreach (var observer in _observers)
+        {
+            try
             {
-                try
-                {
-                    var task = invoke(observer, level, observerToken);
-                    if (cancelled is not null && !task.IsCompleted &&
-                        await Task.WhenAny(task, cancelled).ConfigureAwait(false) != task)
-                    {
-                        failures++;
-                        s_observerCutOff(_logger, observer.GetType().FullName, null);
-                        _ = ObserveAbandonedAsync(task, observer, kind);
-                        continue;
-                    }
-
-                    await task.ConfigureAwait(false);
-                }
-                catch (Exception ex)
+                var task = invoke(observer, level, observerToken);
+                if (stop is not null && !task.IsCompleted &&
+                    await Task.WhenAny(task, cutOff.Task).ConfigureAwait(false) != task)
                 {
                     failures++;
-                    s_observerFailed(_logger, observer.GetType().FullName, kind, ex);
-                }
-            }
-
-            var record = new EdgeLifecycleRecord(
-                _timeProvider.GetUtcNow(),
-                kind,
-                level,
-                _timeProvider.GetElapsedTime(started),
-                failures);
-
-            lock (_gate)
-            {
-                _history.AddFirst(record);
-                while (_history.Count > _capacity)
-                {
-                    _history.RemoveLast();
-                }
-            }
-        }
-        finally
-        {
-            if (timerStop is not null)
-            {
-                await timerStop.CancelAsync().ConfigureAwait(false);
-                await timerTask!.ConfigureAwait(false);
-            }
-        }
-    }
-
-    private async Task CancelAtDeadlineAsync(CancellationTokenSource deadline, long started, CancellationToken stop)
-    {
-        var maxDelay = TimeSpan.FromDays(40);
-        try
-        {
-            while (true)
-            {
-                var remaining = _sleepTimeout - _timeProvider.GetElapsedTime(started);
-                if (remaining < TimeSpan.FromMilliseconds(1))
-                {
-                    await deadline.CancelAsync().ConfigureAwait(false);
-                    return;
+                    s_observerCutOff(_logger, observer.GetType().FullName, null);
+                    _ = ObserveAbandonedAsync(task, observer, kind);
+                    continue;
                 }
 
-                await Task.Delay(remaining > maxDelay ? maxDelay : remaining, _timeProvider, stop).ConfigureAwait(false);
+                await task.ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                failures++;
+                s_observerFailed(_logger, observer.GetType().FullName, kind, ex);
             }
         }
-        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+
+        var record = new EdgeLifecycleRecord(
+            _timeProvider.GetUtcNow(),
+            kind,
+            level,
+            _timeProvider.GetElapsedTime(started),
+            failures);
+
+        lock (_gate)
         {
+            _history.AddFirst(record);
+            while (_history.Count > _capacity)
+            {
+                _history.RemoveLast();
+            }
         }
     }
 
@@ -187,6 +157,10 @@ public sealed class EdgeLifecycleHub : IEdgeLifecycle
         try
         {
             await task.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // It stopped because it was asked to, and the cut-off is already logged.
         }
         catch (Exception ex)
         {

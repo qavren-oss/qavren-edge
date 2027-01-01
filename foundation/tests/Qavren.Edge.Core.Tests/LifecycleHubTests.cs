@@ -23,6 +23,15 @@ public class LifecycleHubTests
         }
     }
 
+    private sealed class CallbackObserver(Action callback) : EdgeLifecycleObserver
+    {
+        public override Task OnSleepingAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.Register(callback);
+            return new TaskCompletionSource().Task;
+        }
+    }
+
     private sealed class OtherEventsBlockingObserver(Task task) : EdgeLifecycleObserver
     {
         public override Task OnResumedAsync(CancellationToken cancellationToken) => task;
@@ -74,29 +83,31 @@ public class LifecycleHubTests
             NullLogger<EdgeLifecycleHub>.Instance,
             TimeProvider.System);
 
-    [Fact]
-    public async Task Sleeping_LongPositiveTimeoutRemainsValid()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sleeping_CancellationCallbackCannotHoldOrFaultTheHub(bool throws)
     {
+        using var gate = new ManualResetEventSlim();
         var clock = new FakeTimeProvider();
-        var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancellations = new List<bool>();
         var hub = new EdgeLifecycleHub(
-            [new BlockingObserver(blocked.Task)],
-            Options.Create(new EdgeOptions { SleepTimeout = TimeSpan.FromDays(50) }),
+            [new CallbackObserver(throws ? () => throw new InvalidOperationException("callback") : gate.Wait), new TokenObserver(cancellations)],
+            Options.Create(new EdgeOptions()),
             NullLogger<EdgeLifecycleHub>.Instance,
             clock);
 
         var sleeping = hub.RaiseSleepingAsync(TestContext.Current.CancellationToken);
         try
         {
-            clock.Advance(TimeSpan.FromDays(49));
-            Assert.False(sleeping.IsCompleted);
-            clock.Advance(TimeSpan.FromDays(1));
-            Assert.Same(sleeping, await Task.WhenAny(sleeping, Task.Delay(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken)));
-            await sleeping.ConfigureAwait(true);
+            clock.Advance(TimeSpan.FromSeconds(4));
+            await sleeping.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
+            Assert.Equal([true], cancellations);
+            Assert.Equal(1, hub.RecentEvents[0].ObserverFailures);
         }
         finally
         {
-            blocked.TrySetResult();
+            gate.Set();
         }
     }
 
@@ -141,7 +152,8 @@ public class LifecycleHubTests
     [Theory]
     [InlineData(0)]
     [InlineData(-2)]
-    public void SleepTimeout_RejectsInvalidDurations(int milliseconds)
+    [InlineData(int.MaxValue + 1L)]
+    public void SleepTimeout_RejectsInvalidDurations(long milliseconds)
     {
         var options = new EdgeOptions();
         Assert.Throws<ArgumentOutOfRangeException>(() => options.SleepTimeout = TimeSpan.FromMilliseconds(milliseconds));

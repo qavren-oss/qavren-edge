@@ -20,13 +20,13 @@ public sealed class EdgeOptions
 
     /// <summary>
     /// Overall time to wait for sleeping observers. Defaults to four seconds;
-    /// <see cref="Timeout.InfiniteTimeSpan"/> disables the deadline.
+    /// <see cref="Timeout.InfiniteTimeSpan"/> disables the deadline. The most is <see cref="int.MaxValue"/> milliseconds.
     /// </summary>
     public TimeSpan SleepTimeout
     {
         get;
-        set => field = value == Timeout.InfiniteTimeSpan || value > TimeSpan.Zero
+        set => field = value == Timeout.InfiniteTimeSpan || (value > TimeSpan.Zero && value.TotalMilliseconds <= int.MaxValue)
             ? value
-            : throw new ArgumentOutOfRangeException(nameof(value), "Sleep timeout must be positive or infinite.");
+            : throw new ArgumentOutOfRangeException(nameof(value), "Sleep timeout must be positive and at most Int32.MaxValue milliseconds, or infinite.");
     } = TimeSpan.FromSeconds(4);
 }
