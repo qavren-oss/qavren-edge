@@ -44,7 +44,9 @@ jobs:
       matrix:
         # No macOS on the merge queue: the pull request already ran it, and the push to main runs it
         # again on the merged result. A hosted macOS runner that never arrives drops the pull request.
-        os: ${{ fromJSON(github.event_name == 'merge_group' && '["windows-2025", "ubuntu-24.04"]' || '["windows-2025", "ubuntu-24.04", "macos-15"]') }}
+        # No macOS on a maintainer's own pull request either: the maintainer's Mac runs these steps and
+        # posts the status `macos (mini)` (docs/maintainers.md, Merging). Forks and Dependabot run it here.
+        os: ${{ fromJSON((github.event_name == 'merge_group' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'stevenfackley')) && '["windows-2025", "ubuntu-24.04"]' || '["windows-2025", "ubuntu-24.04", "macos-15"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
