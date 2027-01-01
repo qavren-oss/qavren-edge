@@ -25,6 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       native: ${{ steps.filter.outputs.native }}
+      apple_cached: ${{ steps.apple.outputs.cache-hit }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -34,6 +35,13 @@ jobs:
             native:
               - 'foundation/native/**'
               - '.github/workflows/native.yml'
+      # Must be the Apple leg's exact key and path: see `runs-on` below.
+      - uses: actions/cache/restore@v6.1.0
+        id: apple
+        with:
+          path: foundation/native/artifacts
+          key: qedge-native-apple-${{ hashFiles('foundation/native/versions.json', 'foundation/native/CMakeLists.txt', 'foundation/native/src/**', 'foundation/native/cmake/**', 'foundation/native/scripts/**', '.github/workflows/native.yml') }}
+          lookup-only: true
 
   build:
     needs: changes
@@ -52,7 +60,10 @@ jobs:
           - { os: windows-2025,  name: windows }
           - { os: ubuntu-24.04,  name: linux-android }
           - { os: macos-15,      name: apple }
-    runs-on: ${{ matrix.os }}
+    # When these exact native inputs are already built, the Apple leg only restores and uploads
+    # files, so it runs on Linux. Hosted macOS runners are often unavailable for 15 minutes, which
+    # cancels the job and drops the pull request from the merge queue.
+    runs-on: ${{ matrix.name == 'apple' && needs.changes.outputs.apple_cached == 'true' && 'ubuntu-24.04' || matrix.os }}
     steps:
       - uses: actions/checkout@v7
 

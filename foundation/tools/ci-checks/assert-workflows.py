@@ -51,8 +51,15 @@ if "force" in nat_text: problems.append("native.yml still carries a `force` bypa
 for token in ("path: foundation/native/artifacts", "qedge-native-${{ matrix.name }}-",
               "foundation/native/CMakeLists.txt", "'.github/workflows/native.yml'"):
     if token not in nat_text: problems.append("native.yml artifact cache key is incomplete (" + token + ")")
-if nat_text.count("actions/cache/restore@v6.1.0") != 3:
+if str(nat["jobs"].get("reuse", {})).count("actions/cache/restore@v6.1.0") != 3:
     problems.append("native.yml reuse job must restore all three OS caches")
+# The Apple leg leaves macOS only when its exact cache entry exists, so the lookup has to ask for the
+# entry that leg restores. A different key or path would send a real Apple build to Linux.
+apple_lookup = next((s.get("with", {}) for s in nat["jobs"].get("changes", {}).get("steps", []) if s.get("id") == "apple"), {})
+apple_restore = next((s.get("with", {}) for s in nat["jobs"].get("build", {}).get("steps", []) if s.get("id") == "native-cache"), {})
+if (not apple_lookup.get("lookup-only") or apple_lookup.get("path") != apple_restore.get("path")
+        or apple_lookup.get("key") != str(apple_restore.get("key")).replace("${{ matrix.name }}", "apple")):
+    problems.append("native.yml changes job must look up the same cache key and path the Apple build leg restores")
 # A cache entry can be absent while the artifact still exists (an interrupted save, an eviction).
 # The reuse job must repair that instead of taking a managed-only PR red.
 if nat_text.count("reuse-native-artifact.sh") != 3:
@@ -348,6 +355,9 @@ if "merge_group" not in ci_on:
 for job in ("device-tests-android", "device-tests-ios", "device-tests-maccatalyst", "device-tests-windows"):
     if str(ci["jobs"].get(job, {}).get("if", "")).strip() != "github.event_name != 'merge_group'":
         problems.append("ci.yml " + job + " must skip the merge queue: if: github.event_name != 'merge_group'")
+test_os = str(ci["jobs"].get("test", {}).get("strategy", {}).get("matrix", {}).get("os", ""))
+if "merge_group" not in test_os or test_os.count("macos-15") != 1:
+    problems.append("ci.yml test must run on macos-15 everywhere except the merge queue")
 if "success|skipped" not in str(ci["jobs"].get("ci-gate", {}).get("steps", "")):
     problems.append("ci.yml ci-gate must pass a skipped lane, or skipping the device lanes in the queue turns it red")
 mq_path = w.parent / "merge-queue-ruleset.json"

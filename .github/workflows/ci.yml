@@ -42,7 +42,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, ubuntu-24.04, macos-15]
+        # No macOS on the merge queue: the pull request already ran it, and the push to main runs it
+        # again on the merged result. A hosted macOS runner that never arrives drops the pull request.
+        os: ${{ fromJSON(github.event_name == 'merge_group' && '["windows-2025", "ubuntu-24.04"]' || '["windows-2025", "ubuntu-24.04", "macos-15"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
