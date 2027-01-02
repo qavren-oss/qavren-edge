@@ -90,7 +90,8 @@ not part of this: every question got its two passages.
 
 **Question.** Does any other small model do better on evidence of real size? We looked for
 models under about 200 MB at 8 bits that read at least 1,000 tokens of English, run in ONNX
-Runtime, and declare no non-commercial terms for the model or its training data. Five were measured. **None passed.**
+Runtime, and whose publishers declare no non-commercial terms. That does not settle their
+training data, see [Licences](#licences). Five were measured. **None passed.**
 
 **Answers used.** The 130 real answers that state a fact, plus
 [159 constructed ones](../../../../chat/tests/fixtures/answer-verification-constructed.json):
@@ -117,7 +118,7 @@ on the real and on the constructed answers separately, within one second.
 Brackets are 95% Wilson intervals. They treat answers as independent, but several come from
 one scenario, so they may be too narrow. Five real unsupported answers are too few to measure
 a rate; the changed answers carry that question. Even the top of every recall interval on real
-answers is below 80%, so a larger sample would not rescue these settings.
+answers is far below 80%.
 
 Time is the median of five runs for three sentences against three passages of about 48 words
 with four threads on the Ryzen 7 5825U. Other jobs took 4 to 15% of the processor just after
@@ -127,6 +128,20 @@ each run, and 35% after EttinX.
 the threshold picked on those same answers, no model gets past 33% recall at 5% false support. A supported answer
 outscores an unsupported one 73% of the time for EttinX, 71% for HHEM, 65% for
 groundedness-guard, 62% for LettuceDetect and 56% for TinyLettuce. A coin gives 50%.
+
+**Other settings do not help either.** The settings chosen on dev could hide a better result:
+four models saw at most one passage at a time, and only LettuceDetect and TinyLettuce saw the
+question. So every model was scored again on the held-out answers with every setting, also all
+passages joined and the question added, and with the best threshold picked on those same answers.
+That is the most each could reach, not a result to expect:
+
+| Model | All 83 supported answers | The 63 real ones |
+|---|---:|---:|
+| EttinX-nli-s | 37% | 40% |
+| groundedness-guard-small | 31% | 32% |
+| HHEM 2.1 | 27% | 29% |
+| LettuceDetect base | 23% | 27% |
+| TinyLettuce 68M | 19% | 21% |
 
 **What they get wrong.** This was looked at afterwards, on EttinX. It recognized 18 of 31 plain
 answers, but 7 of 32 that mention their source ("as stated in source [2]"), which our
@@ -193,8 +208,13 @@ Left out before measuring:
 
 **Not checked:** the Mac mini and phones, because no model passed; other languages; real
 user questions; passages that do not contain the answer because retrieval missed; removing source
-phrases before scoring; training a model on our own kind of answers. One agent wrote and judged
-the constructed answers; nobody reviewed them independently.
+phrases before scoring; training a model on our own kind of answers.
+
+**Labels.** One agent wrote and judged the constructed answers. A model from another vendor then
+read all 159 and found no label that is clearly wrong. It questioned three real answers
+labeled supported (`gen-13-q4` Llama, `gen-15-q2` Qwen, `gen-24-q3` Qwen). They stay, because
+changing labels after the scores are known is not fair. With all three flipped, EttinX recognizes
+25 of 60 (42%) and LettuceDetect accepts 1 of 8 unsupported answers instead of 0 of 5.
 
 ## First measurement: method and fixed bar
 

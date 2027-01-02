@@ -57,9 +57,12 @@ and no other count got worse. An app that uses Llama can set B through
 `RagOptions.CitationsPrompt`. It is not the default because the default serves both
 models, and Qwen admitted a missing answer 16 times instead of 22.
 
-Two counting rules changed after the choosing runs and before any held-back answer
-of B was read. A citation-only answer no longer counts as a cited answer, and the
-pattern for admissions accepts "cannot be determined".
+The plan changed twice, each time before any held-back answer of B was read:
+
+- After Llama's choosing runs: a citation-only answer no longer counts as a cited
+  answer, and the third wording was dropped. The plan had two wordings going to Qwen.
+  Only B did, with A kept as a fallback that was not needed.
+- After Qwen's choosing run: the pattern for admissions accepts "cannot be determined".
 
 ## What else the runs show
 

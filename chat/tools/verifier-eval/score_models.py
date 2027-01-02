@@ -295,6 +295,7 @@ def once(name, variant, stage, group):
     target = results(name, variant, stage)
     marker = target.with_suffix(".started")
     if target.exists():
+        print(f"{target.name} exists and was not measured again; delete it after changing the fixtures or the model")
         return
     setting, threshold = frozen(name, variant)
     marker.open("x").close()  # a second held-out pass must be a deliberate act

@@ -4,7 +4,7 @@ Phase 4 feasibility review · [Plan 10](10-background-transfers.md) section 1. F
 
 ## Newer verifier models · 2027-01-01
 
-- [Record](04-verifier-measurement.md#third-measurement-newer-models-2027-01-01). Five newer models under 200 MB recognized 19% to 40% of the correct real answers on held-out questions, where the bar is 80%. No threshold fixes that, and 8-bit weights are not the cause. The verifier is not built.
+- [Record](04-verifier-measurement.md#third-measurement-newer-models-2027-01-01). Five newer models under 200 MB recognized 19% to 40% of the correct real answers on held-out questions, where the bar is 80%. No threshold fixes that. Full-precision weights do not help the two best models. The verifier is not built.
 - Empty answers and bare citation markers were more common than unsupported answers: 35 against 11 of 200. Plain code can find those.
 
 ## RAG prompt wording · 2027-01-01
