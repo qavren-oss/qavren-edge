@@ -1,6 +1,14 @@
 # Upgrading
 
-Guidance for NuGet consumers moving an existing `1.0.x` (`1.0.0`, `1.0.1` or `1.0.2`) application to the next `Qavren.Edge` release.
+Guidance for NuGet consumers moving an existing `1.0.x` (`1.0.0`, `1.0.1` or `1.0.2`) application to the latest `Qavren.Edge` release. Coming from `1.1.0`, read the next section only.
+
+## From `1.1.0` to `1.2.0`
+
+- **No index rebuild.** Databases written by `1.1.0`, plain or SQLCipher, open, search and take writes as before.
+- **Chat reasoning** left the answer text. See [Chat reasoning](#chat-reasoning).
+- **`Markdig` moves to `1.8.0`.** It splits a few Markdown blocks differently, such as a paragraph directly below link definitions. Stored documents keep their chunks until they change.
+- **The bundled SQLite moves to `3.55.0` and SQLCipher to `4.22.0`.**
+- **New and optional:** [`Qavren.Edge.Ingestion.Ocr`](../../ingestion/src/Qavren.Edge.Ingestion.Ocr/README.md) reads photos and scanned PDFs, and `AddCompositeRetriever` in `Qavren.Edge.Rag` searches several stores in one question. Text recognition in PDFs stays off until you set `PdfOcrMode.ScannedPages`.
 
 ## Package combinations and versions
 
@@ -8,7 +16,7 @@ Keep every installed `Qavren.Edge.*` package on the same release version. Mixing
 
 - **Standard SQLite stack:** Install `Qavren.Edge` (metapackage pulling `Qavren.Edge.Core`, `Qavren.Edge.Sqlite` and `Qavren.Edge.Sqlite.Native`). Add `Qavren.Edge.Maui` in `.NET MAUI` apps.
 - **Encrypted SQLite stack:** Do **not** reference the `Qavren.Edge` metapackage (it brings `Qavren.Edge.Sqlite.Native`). Reference `Qavren.Edge.Core`, `Qavren.Edge.Sqlite` and `Qavren.Edge.Sqlite.Native.Cipher` directly, plus `Qavren.Edge.Maui` if on MAUI.
-- **Embeddings, vector search and ingestion:** Add `Qavren.Edge.Embeddings.Onnx`, `Qavren.Edge.VectorData` and `Qavren.Edge.Ingestion`, plus only the satellites you use: `Qavren.Edge.Ingestion.Onnx` (preset tokenizer, model revision projection and resource throttle), `Qavren.Edge.Ingestion.Pdf` (PdfPig, **Apache-2.0**), `Qavren.Edge.Ingestion.OpenXml` (DOCX), `Qavren.Edge.Ingestion.Rag` (scoped retrieval) and `Qavren.Edge.Ingestion.DataIngestion`.
+- **Embeddings, vector search and ingestion:** Add `Qavren.Edge.Embeddings.Onnx`, `Qavren.Edge.VectorData` and `Qavren.Edge.Ingestion`, plus only the satellites you use: `Qavren.Edge.Ingestion.Onnx` (preset tokenizer, model revision projection and resource throttle), `Qavren.Edge.Ingestion.Pdf` (PdfPig, **Apache-2.0**), `Qavren.Edge.Ingestion.OpenXml` (DOCX), `Qavren.Edge.Ingestion.Ocr` (photos and scanned PDFs), `Qavren.Edge.Ingestion.Rag` (scoped retrieval) and `Qavren.Edge.Ingestion.DataIngestion`.
 - **Chat and RAG:** Add `Qavren.Edge.Chat.Onnx` for on-device ONNX Runtime GenAI chat and `Qavren.Edge.Rag` for retrieval-augmented generation and citations (`Qavren.Edge.Rag` has no ONNX dependency and works standalone over remote or extractive `IChatClient` implementations).
 
 ### The `DataIngestion` prerelease exception
@@ -25,7 +33,7 @@ Check your application's direct package pins for conflicts when upgrading:
 
 - `Microsoft.Extensions.AI`, `Microsoft.Extensions.AI.Abstractions` and `Microsoft.Extensions.VectorData.Abstractions` move from `10.10.0` (`1.0.0`) / `10.11.0` (`1.0.1` and `1.0.2`) to `10.11.1`.
 - `Microsoft.Data.Sqlite.Core`, `System.IO.Hashing` and `Microsoft.Extensions.{DependencyInjection,Hosting,Logging,Options}.Abstractions` move to `10.0.16`.
-- `Markdig` moves to `1.6.0`. `Microsoft.ML.Tokenizers` stays at the `2.0.1` of `1.0.1` and `1.0.2`; `1.0.0` used `2.0.0`.
+- `Markdig` moves to `1.8.0`. `Microsoft.ML.Tokenizers` stays at the `2.0.1` of `1.0.1` and `1.0.2`; `1.0.0` used `2.0.0`.
 - `Microsoft.Maui.Controls` moves from `10.0.101` (`1.0.0`) / `10.0.120` (`1.0.1` and `1.0.2`) to `10.0.130`. An app that references `Qavren.Edge.Maui` and pins an older version, directly or through `MauiVersion`, must raise the pin. Otherwise restore reports a package downgrade (`NU1605`).
 - `Microsoft.ML.OnnxRuntime` (`1.30.0`), `Microsoft.ML.OnnxRuntimeGenAI` (`0.15.2`), `PdfPig` (`0.1.16`), `DocumentFormat.OpenXml` (`3.5.1`) and `SQLitePCLRaw.core` (`3.0.5`) keep the versions they had in `1.0.1` and `1.0.2`.
 
