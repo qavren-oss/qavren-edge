@@ -176,6 +176,20 @@ a second generator was close to **four** bytes per KV element. Treat the
 two-byte estimates as planning inputs. Measure peak use and leave room
 for the app on each target device.
 
+Answers from retrieved sources, two runs over 100 test questions with the default
+prompts ([record](https://github.com/qavren-oss/qavren-edge/blob/main/docs/superpowers/plans/2026-12-25-roadmap/13-rag-prompt-wording.md)):
+
+| | `Llama32_1BInstructInt4` | `Qwen3_600MInt4` |
+|---|---|---|
+| Key fact given, of 50 answerable | 31 / 28 | **46 / 44** |
+| Missing answer admitted, of 25 | 12 / 11 | **24 / 22** |
+| Only a citation such as `[1]` | 23 / 21 | 1 / 1 |
+| No answer text | 0 / 0 | 11 / 22 |
+
+Qwen is the better choice for answers from documents. It can use all its tokens on
+thinking, so raise `MaxOutputTokens` above the default 512 if answers come back
+empty.
+
 ## Nothing downloads implicitly
 
 `AcquireAsync` on an unprovisioned model throws `ChatModelNotProvisioned`

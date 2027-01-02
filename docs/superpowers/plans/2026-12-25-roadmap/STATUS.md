@@ -2,11 +2,22 @@
 
 Phase 4 feasibility review · [Plan 10](10-background-transfers.md) section 1. Foreground measurements complete on the Pixel and Mac mini simulator. OS adapters and Plan 11 expansion stay deferred. Review follow-up on [Plan 03](03-scoped-retrieval.md) covers identifier isolation.
 
+## Newer verifier models · 2027-01-01
+
+- [Record](04-verifier-measurement.md#third-measurement-newer-models-2027-01-01). Five newer models under 200 MB recognized 19% to 40% of the correct real answers on held-out questions, where the bar is 80%. No threshold fixes that. Full-precision weights do not help the two best models. The verifier is not built.
+- Empty answers and bare citation markers were more common than unsupported answers: 35 against 11 of 200. Plain code can find those.
+
+## RAG prompt wording · 2027-01-01
+
+- [Record](13-rag-prompt-wording.md). A wording that asks for a full sentence and shows an example cut Llama's citation-only answers on 52 held-back questions from 7 to 4, where at most 1 was allowed. Qwen admitted a missing answer 7 times instead of 11. The default stays.
+- The wording does help Llama alone, and an app can set it through `RagOptions.CitationsPrompt`.
+- With the default prompts Qwen gave the key fact in 46 and 44 of 50 answerable questions over two runs, Llama in 31 and 28. Qwen's weak point is the output limit: 11 and 22 of 100 answers had no text.
+
 ## Answer verifier on real answers · 2027-01-01
 
 - [Record](04-verifier-measurement.md#second-measurement-real-answers-2027-01-01). The same model and settings on 200 answers from the two chat presets: 20 of 119 correct answers recognized (17%, bar 80%) and 3 of 11 unsupported ones accepted. The verifier is not built.
 - Cause: the evidence was about 89 words instead of 16. Checking sentence by sentence reaches 61% and accepts 5 of 11.
-- The answers showed two other problems. Qwen's thinking text comes back as part of the answer, and 11 of its 100 answers had nothing after it. 23 of Llama's 100 answers were only a citation marker.
+- The answers showed two other problems. Qwen's thinking text came back as part of the answer (fixed in [#139](https://github.com/qavren-oss/qavren-edge/pull/139)), and 11 of its 100 answers had nothing after it. 23 of Llama's 100 answers were only a citation marker.
 
 ## Sleep deadline · 2026-12-31
 

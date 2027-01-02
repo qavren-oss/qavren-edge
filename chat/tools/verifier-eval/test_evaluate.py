@@ -4,8 +4,11 @@ from pathlib import Path
 import re
 import unittest
 
+import numpy as np
+
 import evaluate
 import score_generated
+import score_models
 
 
 class EvaluationTests(unittest.TestCase):
@@ -94,6 +97,51 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(len(set(question_ids)), 100)
         self.assertEqual(len(all_passages), len(set(all_passages)))
         self.assertFalse(old_passages.intersection(all_passages))
+
+    def test_constructed_fixture_covers_every_supported_answer_once(self):
+        folder = evaluate.FIXTURE.parent
+        made = json.loads((folder / "answer-verification-constructed.json").read_text(encoding="utf-8"))["answers"]
+        sources = {(row["question"], row["modelId"]): row for row in score_generated.rows() if row["label"] == "supported"}
+        changed = [x for x in made if x["label"] == "not_supported"]
+        reworded = [x for x in made if x["label"] == "supported"]
+        self.assertEqual(len(made), len({x["id"] for x in made}))
+        self.assertEqual(len(made), len(changed) + len(reworded))
+        self.assertEqual(sorted((x["question"], x["modelId"]) for x in changed), sorted(sources))
+        self.assertEqual(len(reworded), 40)
+        self.assertEqual({x["change"] for x in reworded}, {"reworded"})
+        for split in (range(1, 13), range(13, 26)):
+            kinds = collections.Counter(x["change"] for x in changed if int(x["question"][4:6]) in split)
+            self.assertLessEqual({"number", "name", "date", "unit", "negation", "relation", "added_claim"}, set(kinds))
+            self.assertLess(max(kinds.values()), sum(kinds.values()) / 3)
+        for answer in made:
+            source = sources[answer["question"], answer["modelId"]]["text"]
+            self.assertTrue(answer["reason"])
+            self.assertNotEqual(answer["answer"], source)
+            if answer["label"] == "not_supported":
+                # A small edit: most of the words stay, so wording alone does not give it away.
+                before, after = (collections.Counter(re.findall(r"\w+", x.lower())) for x in (source, answer["answer"]))
+                self.assertLessEqual(sum(((before - after) + (after - before)).values()), 13, answer["id"])
+
+    def test_evidence_units_and_claims(self):
+        passages = ["One. Two. Three.", "Four."]
+        self.assertEqual(score_models.evidence_units(passages, "joined"), [passages])
+        self.assertEqual(score_models.evidence_units(passages, "window"), [["One. Two."], ["Two. Three."], ["Four."]])
+        self.assertEqual(len(score_models.evidence_units(passages, "any")), 6)
+        self.assertEqual(score_models.claims("A. B. [1]", "sentence"), ["A.", "B."])
+        self.assertEqual(score_models.claims("A. B. [1]", "whole"), ["A. B."])
+
+    def test_token_scores_follow_the_worst_tokens(self):
+        clean, flagged = np.array([[4.0, -4.0]] * 8), np.array([[4.0, -4.0]] * 7 + [[-4.0, 4.0]])
+        self.assertGreater(score_models.token_scores(clean)["max"], 0.99)
+        self.assertLess(score_models.token_scores(flagged)["max"], 0.01)
+        self.assertLess(score_models.token_scores(flagged)["max"], score_models.token_scores(flagged)["top6"])
+
+    def test_rows_keep_scenarios_in_one_split(self):
+        rows = score_models.rows()
+        self.assertEqual(len(rows), 130 + 159)
+        self.assertEqual(len(rows), len({x["id"] for x in rows}))
+        passages = {split: {p for x in rows if x["split"] == split for p in x["passages"]} for split in ("dev", "held_out")}
+        self.assertFalse(passages["dev"] & passages["held_out"])
 
     def test_visible_answer_leaves_out_thinking(self):
         self.assertEqual(score_generated.visible("<think>\nhm\n</think>\n\nTwo. [1]"), "Two. [1]")
