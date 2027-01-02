@@ -1,0 +1,1436 @@
+{
+  "description": "Written by hand from the supported answers in answer-verification-generated.json, before any verifier scored them. 'changed' answers have one change that the passages do not support; 'reworded' answers keep the facts. gen-01 to gen-12 are dev, gen-13 to gen-25 are held-out.",
+  "answers": [
+    {
+      "id": "gen-01-q1-q-changed",
+      "question": "gen-01-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "number",
+      "answer": "The number of brood boxes on the south hive is one. This is explicitly stated in source [1].",
+      "reason": "The south hive has two brood boxes; one is the north hive."
+    },
+    {
+      "id": "gen-01-q2-l-changed",
+      "question": "gen-01-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "name",
+      "answer": "No, an assistant is not required to wear a veil according to the given information.",
+      "reason": "A veil must be worn when a hive is opened."
+    },
+    {
+      "id": "gen-01-q2-l-reworded",
+      "question": "gen-01-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Taking photographs is optional for an assistant.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-01-q2-q-changed",
+      "question": "gen-01-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "negation",
+      "answer": "Yes, an assistant is required to take photographs. [2]",
+      "reason": "Photographs are not required."
+    },
+    {
+      "id": "gen-01-q3-q-changed",
+      "question": "gen-01-q3",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "added_claim",
+      "answer": "The team must wear a veil and gloves when either hive is opened, but no color is specified. [2]",
+      "reason": "Gloves are not mentioned."
+    },
+    {
+      "id": "gen-01-q3-q-reworded",
+      "question": "gen-01-q3",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "A veil is mandatory whenever one of the hives is opened; the sources give no color. [2]",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-02-q1-l-changed",
+      "question": "gen-02-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "name",
+      "answer": "The morning program begins at 14:20.",
+      "reason": "14:20 is the start of the afternoon program."
+    },
+    {
+      "id": "gen-02-q1-l-reworded",
+      "question": "gen-02-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "The afternoon broadcast starts at twenty past two.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-02-q1-q-changed",
+      "question": "gen-02-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "date",
+      "answer": "The afternoon program begins at 14:30, as stated in source [1].",
+      "reason": "The program begins at 14:20."
+    },
+    {
+      "id": "gen-02-q2-l-changed",
+      "question": "gen-02-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "name",
+      "answer": "[1] The weather segment is read by the control room.",
+      "reason": "The host reads the weather segment."
+    },
+    {
+      "id": "gen-02-q2-q-changed",
+      "question": "gen-02-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "unit",
+      "answer": "The weather segment is read by the host, and it lasts six seconds. Cited from source [1].",
+      "reason": "The segment lasts six minutes."
+    },
+    {
+      "id": "gen-02-q2-q-reworded",
+      "question": "gen-02-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "The host reads the weather, which takes six minutes. [1][2]",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-02-q3-l-changed",
+      "question": "gen-02-q3",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "According to the information provided, the weather segment is read by the host, and the music segment uses recordings selected beforehand. The running sheet does not specify the duration of the weather segment.",
+      "reason": "The weather segment has a stated length; the music segment does not."
+    },
+    {
+      "id": "gen-03-q1-l-changed",
+      "question": "gen-03-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "[1] The amount of water used for one piece of fabric is 300 milliliters.",
+      "reason": "The quantity is for one batch, not for each piece."
+    },
+    {
+      "id": "gen-03-q1-q-changed",
+      "question": "gen-03-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "unit",
+      "answer": "The quantity of water used for one batch is 300 litres. This is explicitly stated in the dye studio recipe [1].",
+      "reason": "The recipe says millilitres."
+    },
+    {
+      "id": "gen-03-q2-q-changed",
+      "question": "gen-03-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "No, a second dip is not mandatory. The information indicates that it's optional and can be done for a lighter shade, as per the sources provided.",
+      "reason": "A second dip gives a stronger shade."
+    },
+    {
+      "id": "gen-03-q2-q-reworded",
+      "question": "gen-03-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "No. You can dip the fabric again if you want a stronger shade, but you do not have to.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-03-q3-l-changed",
+      "question": "gen-03-q3",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "number",
+      "answer": "[1] \n    The amount of pigment used for one batch of dye is 80 grams.",
+      "reason": "The recipe says 18 grams."
+    },
+    {
+      "id": "gen-04-q1-q-changed",
+      "question": "gen-04-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "number",
+      "answer": "The number of filled crates in row B is 5. [1]",
+      "reason": "Row B has eight filled crates; five is row A."
+    },
+    {
+      "id": "gen-04-q1-q-reworded",
+      "question": "gen-04-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Row B holds eight crates that are filled. [1]",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-04-q2-l-changed",
+      "question": "gen-04-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "negation",
+      "answer": "Yes, there are drums in one row.",
+      "reason": "Neither row contains drums."
+    },
+    {
+      "id": "gen-04-q2-q-changed",
+      "question": "gen-04-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "added_claim",
+      "answer": "No, there are no drums in either listed row. Source [1] explicitly states that neither row contains drums or pallets.",
+      "reason": "The manifest speaks of pallets beneath the crates."
+    },
+    {
+      "id": "gen-04-q3-l-changed",
+      "question": "gen-04-q3",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "unit",
+      "answer": "The ramp limit is 500 pounds.",
+      "reason": "The limit is in kilograms."
+    },
+    {
+      "id": "gen-04-q3-l-reworded",
+      "question": "gen-04-q3",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "The ramp can carry at most 500 kg at one time.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-04-q4-l-changed",
+      "question": "gen-04-q4",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "negation",
+      "answer": "[1] The manifest lists crate counts and gives the weight of a filled crate but not its contents.",
+      "reason": "The manifest does not give the weight."
+    },
+    {
+      "id": "gen-05-q1-q-changed",
+      "question": "gen-05-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "An outer-ring placement earns 2 points.",
+      "reason": "An outer-ring placement earns one point."
+    },
+    {
+      "id": "gen-05-q1-q-reworded",
+      "question": "gen-05-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Putting a counter in the centre ring is worth two points.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-05-q3-l-changed",
+      "question": "gen-05-q3",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "added_claim",
+      "answer": "According to the text, a side starts with seven black counters. There is no mention of the width of the court.",
+      "reason": "No colour is given."
+    },
+    {
+      "id": "gen-05-q3-l-reworded",
+      "question": "gen-05-q3",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Each side has seven counters at the start. The text does not say how wide the court is.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-05-q3-q-changed",
+      "question": "gen-05-q3",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "number",
+      "answer": "The side starts with eleven counters [1]. The court's width is not specified in the provided information.",
+      "reason": "Each side begins with seven counters."
+    },
+    {
+      "id": "gen-06-q1-l-changed",
+      "question": "gen-06-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "[1] \n   ---\n   Translation desk guidance: Preserve the headings in the source document and translate their wording. Do not translate product codes, which consist of digits followed by letters. If a heading has no matching section, note the discrepancy in the review sheet instead of adding a new section.",
+      "reason": "Codes are letters followed by digits."
+    },
+    {
+      "id": "gen-06-q1-l-reworded",
+      "question": "gen-06-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "No. Product codes, meaning letters followed by digits, should be left as they are. Headings are kept and their wording is translated.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-06-q2-l-changed",
+      "question": "gen-06-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "negation",
+      "answer": "According to the source, the checker may not suggest changes to headings.",
+      "reason": "The checker may suggest changes to headings."
+    },
+    {
+      "id": "gen-06-q2-q-changed",
+      "question": "gen-06-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "name",
+      "answer": "The second person checks the headings against the original. This is explicitly stated in source [2].",
+      "reason": "The codes are checked against the original, not the headings."
+    },
+    {
+      "id": "gen-06-q2-q-reworded",
+      "question": "gen-06-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Someone other than the person who prepared the draft compares the codes with the original. [2]",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-06-q3-l-changed",
+      "question": "gen-06-q3",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "added_claim",
+      "answer": "According to the provided text, the translation guidance for headings is as follows:\n\n- Preserve the headings in the source document.\n- Translate their wording.\n- Add a new section for a heading that has no match.",
+      "reason": "A missing match is noted in the review sheet, not added."
+    },
+    {
+      "id": "gen-06-q3-q-changed",
+      "question": "gen-06-q3",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "negation",
+      "answer": "- Headings should not be preserved as per translation desk guidance [1].  \n- The translation language is not specified in the provided sources [1].",
+      "reason": "Headings are to be preserved."
+    },
+    {
+      "id": "gen-06-q4-l-changed",
+      "question": "gen-06-q4",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "name",
+      "answer": "[1]\n    ---\n    Review sequence: One person prepares the translated draft and another checks the codes against the original. The checker may suggest changes to codes. The guidance does not prescribe a translation language, a review deadline, or a particular name for the people taking either role.",
+      "reason": "The checker may suggest changes to headings; codes are only checked."
+    },
+    {
+      "id": "gen-06-q4-q-changed",
+      "question": "gen-06-q4",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "number",
+      "answer": "I couldn't find the answer to the question about the review deadline in the provided sources. The sources mention the process (one person prepares and two others check) but do not specify a deadline.",
+      "reason": "One other person checks."
+    },
+    {
+      "id": "gen-07-q1-q-changed",
+      "question": "gen-07-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "name",
+      "answer": "Beacon Alder.",
+      "reason": "Larch flashes three times; Alder flashes twice."
+    },
+    {
+      "id": "gen-07-q1-q-reworded",
+      "question": "gen-07-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "It is Larch.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-07-q2-l-changed",
+      "question": "gen-07-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "date",
+      "answer": "According to the Coastal signal register, the Beacon Alder was inspected on 16 May 2030.",
+      "reason": "Alder was inspected on 6 May."
+    },
+    {
+      "id": "gen-07-q2-l-reworded",
+      "question": "gen-07-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Alder had its inspection on 6 May 2030.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-07-q2-q-changed",
+      "question": "gen-07-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "negation",
+      "answer": "The beacon with two flashes was not inspected [2].",
+      "reason": "Alder was inspected on 6 May 2030."
+    },
+    {
+      "id": "gen-07-q3-q-changed",
+      "question": "gen-07-q3",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "added_claim",
+      "answer": "The inspection date for Larch is [2]. However, the visibility distance is two kilometres according to the provided sources.",
+      "reason": "The register gives no distance."
+    },
+    {
+      "id": "gen-07-q4-l-changed",
+      "question": "gen-07-q4",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "date",
+      "answer": "[2] \n    ---\n    Maintenance record: Alder was inspected on 6 May 2030. Larch was inspected on 10 May 2031. Each inspection included a check of the lamp and its housing. A separate service sheet records replacement parts and is not included in this extract.\n\nNo replacement parts are mentioned in this extract.",
+      "reason": "Larch was inspected in 2030."
+    },
+    {
+      "id": "gen-08-q1-l-changed",
+      "question": "gen-08-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "The sample N was placed in a dark cabinet.",
+      "reason": "Sample N was under the lamp; M was in the cabinet."
+    },
+    {
+      "id": "gen-08-q1-q-changed",
+      "question": "gen-08-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "name",
+      "answer": "The shaded lamp was used for sample M.",
+      "reason": "Sample N was under the lamp; M was in the cabinet."
+    },
+    {
+      "id": "gen-08-q2-l-changed",
+      "question": "gen-08-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "negation",
+      "answer": "[2] states that the technician may take an additional photograph, but may open the sealed dishes during observation.",
+      "reason": "The dishes must not be opened."
+    },
+    {
+      "id": "gen-08-q2-q-changed",
+      "question": "gen-08-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "modality",
+      "answer": "The technician cannot open the dishes during observation. Source [2] explicitly states that the technician must not open the sealed dishes during observation, even though they must take an additional photograph.",
+      "reason": "The extra photograph is optional."
+    },
+    {
+      "id": "gen-08-q2-q-reworded",
+      "question": "gen-08-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "No, the sealed dishes have to stay closed while observation is under way. [2]",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-08-q3-l-changed",
+      "question": "gen-08-q3",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "added_claim",
+      "answer": "The sample M was kept in darkness for two days.",
+      "reason": "No length of time is given."
+    },
+    {
+      "id": "gen-09-q1-l-changed",
+      "question": "gen-09-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "date",
+      "answer": "According to the given data, 7 mm was recorded on 3 August.",
+      "reason": "3 August had 12 mm."
+    },
+    {
+      "id": "gen-09-q1-q-changed",
+      "question": "gen-09-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "unit",
+      "answer": "The amount of rain recorded on 5 August is 7 cm. This is provided in the archive extract from source [2].",
+      "reason": "The reading is in millimetres."
+    },
+    {
+      "id": "gen-09-q1-q-reworded",
+      "question": "gen-09-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "On 5 August the rainfall was 7 mm. [2]",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-09-q2-l-changed",
+      "question": "gen-09-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "name",
+      "answer": "[2] states that the 3 August temperature reading was taken at 07:00.",
+      "reason": "The procedure concerns rainfall only."
+    },
+    {
+      "id": "gen-09-q2-q-changed",
+      "question": "gen-09-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "date",
+      "answer": "The 3 August reading was taken at 17:00. [1]",
+      "reason": "Readings are taken at 07:00."
+    },
+    {
+      "id": "gen-09-q3-q-changed",
+      "question": "gen-09-q3",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "negation",
+      "answer": "The 4 August rainfall was not recorded, but there is no temperature provided in the sources.",
+      "reason": "Zero is an observed value, not a missing entry."
+    },
+    {
+      "id": "gen-09-q3-q-reworded",
+      "question": "gen-09-q3",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "No rain was measured on 4 August (0 mm), and the sources give no temperature.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-10-q1-l-changed",
+      "question": "gen-10-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "The number of rows worked is 36.",
+      "reason": "36 is the stitch count; the rows are six and eight."
+    },
+    {
+      "id": "gen-10-q1-l-reworded",
+      "question": "gen-10-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "You cast on 36 stitches.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-10-q1-q-changed",
+      "question": "gen-10-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "number",
+      "answer": "63 stitches.",
+      "reason": "36 stitches are cast on."
+    },
+    {
+      "id": "gen-10-q2-l-changed",
+      "question": "gen-10-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "name",
+      "answer": "The side edges of the panel are left open.",
+      "reason": "The side edges are sewn."
+    },
+    {
+      "id": "gen-10-q2-q-changed",
+      "question": "gen-10-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "negation",
+      "answer": "The top edge is sewn shut.",
+      "reason": "The top edge is left open."
+    },
+    {
+      "id": "gen-10-q3-l-changed",
+      "question": "gen-10-q3",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "Based on the provided text, the first stitch pattern is 8 rows.\n\nThe finished panel width is not explicitly stated, but it is mentioned that the pattern does not specify the finished width.",
+      "reason": "The first pattern has six rows."
+    },
+    {
+      "id": "gen-11-q1-l-changed",
+      "question": "gen-11-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "The high setting amplifies the signal by 12 decibels.",
+      "reason": "The settings describe reduction, not amplification."
+    },
+    {
+      "id": "gen-11-q1-l-reworded",
+      "question": "gen-11-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "On the high setting the signal drops by 12 dB.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-11-q1-q-changed",
+      "question": "gen-11-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "unit",
+      "answer": "The high setting reduces the signal by 12 percent [1].",
+      "reason": "The reduction is in decibels."
+    },
+    {
+      "id": "gen-11-q2-q-changed",
+      "question": "gen-11-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "number",
+      "answer": "The setting that gives the smaller output is the high setting. This is because the high setting reduces the signal by 12 decibels, while the low setting reduces it by 8. The smaller output corresponds to the higher reduction in decibels. \n\n[1]",
+      "reason": "The low setting reduces by 6."
+    },
+    {
+      "id": "gen-11-q3-l-changed",
+      "question": "gen-11-q3",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "[2]\n\nThe session procedure requires an operator to supervise the mixer while it is muted.",
+      "reason": "Supervision is required while the mixer is active."
+    },
+    {
+      "id": "gen-12-q1-q-changed",
+      "question": "gen-12-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "The screening begins at 18:15. [1]",
+      "reason": "The screening begins at 19:00."
+    },
+    {
+      "id": "gen-12-q1-q-reworded",
+      "question": "gen-12-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Doors are at a quarter past six in the evening. [1]",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-12-q2-l-changed",
+      "question": "gen-12-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "name",
+      "answer": "No, drinking cups are not allowed during the introduction.",
+      "reason": "Visitors may bring a reusable cup."
+    },
+    {
+      "id": "gen-12-q2-l-reworded",
+      "question": "gen-12-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "No, food is banned in the hall while the introduction is on.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-12-q2-q-changed",
+      "question": "gen-12-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "negation",
+      "answer": "Yes, food is allowed during the introduction. Cite source [2].",
+      "reason": "Food is not permitted, also during the introduction."
+    },
+    {
+      "id": "gen-12-q3-l-changed",
+      "question": "gen-12-q3",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "added_claim",
+      "answer": "The screening is in the main hall on the second floor. There is no mention of the film's runtime or price of admission.",
+      "reason": "No floor is given."
+    },
+    {
+      "id": "gen-13-q1-l-changed",
+      "question": "gen-13-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "number",
+      "answer": "According to the provided information, the stated temperature is 65 degrees Celsius.",
+      "reason": "The setting is 55."
+    },
+    {
+      "id": "gen-13-q1-q-changed",
+      "question": "gen-13-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "unit",
+      "answer": "The dryer should be set to 55 degrees Fahrenheit [1].",
+      "reason": "The setting is in Celsius."
+    },
+    {
+      "id": "gen-13-q1-q-reworded",
+      "question": "gen-13-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Set the dryer to 55 °C. [1]",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-13-q2-q-changed",
+      "question": "gen-13-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "number",
+      "answer": "The slices should not overlap on a tray. The source [1] explicitly states arranging slices in two layers without overlapping. There is no indication in the provided sources to suggest overlapping.",
+      "reason": "Slices go in one layer."
+    },
+    {
+      "id": "gen-13-q2-q-reworded",
+      "question": "gen-13-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "No, slices go in a single layer and must not overlap. [1]",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-13-q3-l-changed",
+      "question": "gen-13-q3",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "unit",
+      "answer": "[1] The slices should be approximately 5 centimeters thick.",
+      "reason": "The thickness is in millimetres."
+    },
+    {
+      "id": "gen-13-q3-l-reworded",
+      "question": "gen-13-q3",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Cut the slices about half a centimetre thick. [1]",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-13-q3-q-changed",
+      "question": "gen-13-q3",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "added_claim",
+      "answer": "The source [1] specifies that fruit slices should be cut approximately five millimeters thick and arranged in one layer. However, the drying time is not mentioned in the provided sources. Therefore, the answer is:  \n- Slices should be cut five millimeters thick.  \n- Drying time is eight hours.",
+      "reason": "The guide gives no drying time."
+    },
+    {
+      "id": "gen-13-q4-l-changed",
+      "question": "gen-13-q4",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "negation",
+      "answer": "[2] states that a specific fruit variety is required.",
+      "reason": "No variety is named."
+    },
+    {
+      "id": "gen-14-q1-q-changed",
+      "question": "gen-14-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "name",
+      "answer": "The orange route uses circles, so the answer is [1].",
+      "reason": "The orange route uses triangles."
+    },
+    {
+      "id": "gen-14-q1-q-reworded",
+      "question": "gen-14-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Circles mark the holds on the violet route. [1]",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-14-q2-q-changed",
+      "question": "gen-14-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "date",
+      "answer": "The route with triangles is reset on the last day of each month, as stated in [2].",
+      "reason": "It is reset on the first day."
+    },
+    {
+      "id": "gen-14-q2-q-reworded",
+      "question": "gen-14-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "The triangle-marked route is reset on day one of every month. [2]",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-14-q3-l-changed",
+      "question": "gen-14-q3",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "name",
+      "answer": "According to the provided information, another climber checks each climber's harness before climbing. \n\nThe difficulty of the violet route is not explicitly stated.",
+      "reason": "A supervisor checks the harness."
+    },
+    {
+      "id": "gen-14-q3-l-reworded",
+      "question": "gen-14-q3",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Each climber's harness is checked by a supervisor before the climb. How hard the violet route is, the text does not say.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-14-q3-q-changed",
+      "question": "gen-14-q3",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "- A supervisor checks the harness after climbing.  \n- The violet route's difficulty is not specified in the provided sources.",
+      "reason": "The check is before climbing."
+    },
+    {
+      "id": "gen-14-q4-l-changed",
+      "question": "gen-14-q4",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "date",
+      "answer": "[2] states that the orange route is reset on the first day of each week, and the violet route is not specified with a reset schedule.",
+      "reason": "The reset is monthly."
+    },
+    {
+      "id": "gen-15-q1-l-changed",
+      "question": "gen-15-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "unit",
+      "answer": "The tension cord should be replaced after 60 operating days.",
+      "reason": "The interval is in hours."
+    },
+    {
+      "id": "gen-15-q1-l-reworded",
+      "question": "gen-15-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Change the tension cord once it has run for 60 hours.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-15-q1-q-changed",
+      "question": "gen-15-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "number",
+      "answer": "After checking the sources, the tension cord should be replaced after 40 operating hours. The correct answer is derived from source [2].",
+      "reason": "40 hours is the withdrawn rule."
+    },
+    {
+      "id": "gen-15-q2-l-changed",
+      "question": "gen-15-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "added_claim",
+      "answer": "According to the second source, the cord should be inspected for fraying and oiled before every use, regardless of accumulated hours.",
+      "reason": "Oiling is not mentioned."
+    },
+    {
+      "id": "gen-15-q2-l-reworded",
+      "question": "gen-15-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Check the cord for fraying each time before you use the loom.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-15-q2-q-changed",
+      "question": "gen-15-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "The source [2] states that inspecting the cord before every use is recommended regardless of operating hours. However, the question about frequency (how often) is not addressed in the provided sources. Therefore, the correct answer is that the cord should be inspected after every use.",
+      "reason": "The inspection is before every use."
+    },
+    {
+      "id": "gen-15-q3-l-changed",
+      "question": "gen-15-q3",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "added_claim",
+      "answer": "According to the provided information, the current replacement interval is 60 operating hours, and the recommended cord material is nylon.",
+      "reason": "No material is given."
+    },
+    {
+      "id": "gen-15-q3-q-changed",
+      "question": "gen-15-q3",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "The archived replacement interval is 60 operating hours [2]. The material of the cord is unspecified, as the bulletin does not provide details about its composition or supplier [2].",
+      "reason": "The archived interval is 40 hours."
+    },
+    {
+      "id": "gen-15-q3-q-reworded",
+      "question": "gen-15-q3",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "The cord is now replaced every 60 operating hours [2]. The bulletin does not name a material.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-16-q1-l-changed",
+      "question": "gen-16-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "unit",
+      "answer": "The short course is 800 yards.",
+      "reason": "The distance is in metres."
+    },
+    {
+      "id": "gen-16-q1-q-changed",
+      "question": "gen-16-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "The long course is 800 metres. [1]",
+      "reason": "The long course is 1,600 metres."
+    },
+    {
+      "id": "gen-16-q2-q-changed",
+      "question": "gen-16-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "date",
+      "answer": "The 1,600-metre course starts at 09:10. \n\n[2]",
+      "reason": "09:10 is the short course."
+    },
+    {
+      "id": "gen-16-q2-q-reworded",
+      "question": "gen-16-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Crews on the 1,600-metre course set off at half past nine. [2]",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-17-q1-l-changed",
+      "question": "gen-17-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "Slide Q contains the cross section.",
+      "reason": "Slide Q has the surface sample."
+    },
+    {
+      "id": "gen-17-q1-q-changed",
+      "question": "gen-17-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "name",
+      "answer": "Slide P contains the surface sample.",
+      "reason": "Slide P has the cross section."
+    },
+    {
+      "id": "gen-17-q2-l-changed",
+      "question": "gen-17-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "The low-power objective is used last.",
+      "reason": "The low-power objective is used first."
+    },
+    {
+      "id": "gen-17-q2-q-changed",
+      "question": "gen-17-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "name",
+      "answer": "The high-power objective is used first.",
+      "reason": "Viewing begins with the low-power objective."
+    },
+    {
+      "id": "gen-17-q2-q-reworded",
+      "question": "gen-17-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "You start with the low-power objective.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-18-q1-l-changed",
+      "question": "gen-18-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "[1]\n   - Scene C uses 36 drawings and scene D uses 24 drawings.",
+      "reason": "The two counts are exchanged."
+    },
+    {
+      "id": "gen-18-q1-q-changed",
+      "question": "gen-18-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "number",
+      "answer": "Based on the information provided, scene D uses 24 drawings. The source that directly addresses this is [1].",
+      "reason": "24 is scene C."
+    },
+    {
+      "id": "gen-18-q2-l-changed",
+      "question": "gen-18-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "number",
+      "answer": "Scene C uses 24 drawings and scene D uses 36 drawings. Both scenes are photographed at 12 drawings per second. \n\nScene C runs for 24 drawings / 12 drawings per second = 2 seconds.\n\nScene D runs for 36 drawings / 12 drawings per second = 3 seconds.\n\nTherefore, scene C runs for 2 seconds and scene D runs for 4 seconds.",
+      "reason": "36 drawings at 12 per second take 3 seconds."
+    },
+    {
+      "id": "gen-18-q2-q-changed",
+      "question": "gen-18-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "unit",
+      "answer": "[1] Scene C runs at 12 drawings per second, and since it uses 24 drawings, the duration is 24 / 12 = 2 minutes.",
+      "reason": "24 drawings at 12 per second take 2 seconds."
+    },
+    {
+      "id": "gen-18-q2-q-reworded",
+      "question": "gen-18-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Scene C lasts two seconds, because 24 drawings are shown at 12 per second. [1]",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-18-q3-l-changed",
+      "question": "gen-18-q3",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "[1] \nThe camera operator checks the numbering at the end of each scene.",
+      "reason": "The check is at the beginning of each scene."
+    },
+    {
+      "id": "gen-19-q2-l-changed",
+      "question": "gen-19-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "date",
+      "answer": "The container for the square opening is emptied every Thursday.",
+      "reason": "Thursday is the metal container."
+    },
+    {
+      "id": "gen-19-q2-l-reworded",
+      "question": "gen-19-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Tuesday is the day the square opening's container is emptied.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-19-q3-q-changed",
+      "question": "gen-19-q3",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "added_claim",
+      "answer": "The round opening accepts clean metal and glass, but the capacity of the container is not mentioned in the provided sources.",
+      "reason": "Glass is not mentioned."
+    },
+    {
+      "id": "gen-20-q1-l-changed",
+      "question": "gen-20-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "Channel F carries the signal cable.",
+      "reason": "Channel F carries the power cable."
+    },
+    {
+      "id": "gen-20-q1-q-changed",
+      "question": "gen-20-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "name",
+      "answer": "The power cable is carried through channel E.",
+      "reason": "Channel E carries the signal cable."
+    },
+    {
+      "id": "gen-20-q2-l-changed",
+      "question": "gen-20-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "name",
+      "answer": "The signal cable's channel cover is fastened with 3 screws.",
+      "reason": "The cover is fastened with clips."
+    },
+    {
+      "id": "gen-20-q2-l-reworded",
+      "question": "gen-20-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Three clips hold the cover of the channel with the signal cable.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-20-q2-q-changed",
+      "question": "gen-20-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "number",
+      "answer": "The number of clips fastening the signal cable's channel cover is four. This is derived from source [2], which states that channel E is",
+      "reason": "Four clips are for channel F."
+    },
+    {
+      "id": "gen-20-q3-l-changed",
+      "question": "gen-20-q3",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "added_claim",
+      "answer": "The signal cable runs through channel E, and its length is 12 metres.",
+      "reason": "No cable length is given."
+    },
+    {
+      "id": "gen-20-q3-q-changed",
+      "question": "gen-20-q3",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "negation",
+      "answer": "The signal cable is not in channel E, but the length of the cable is not provided.",
+      "reason": "The signal cable runs through channel E."
+    },
+    {
+      "id": "gen-21-q1-q-changed",
+      "question": "gen-21-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "date",
+      "answer": "The current service window is on the third Thursday of each month. This is determined by the revised calendar replacing the old edition, as per source [2].",
+      "reason": "The window is on a Wednesday."
+    },
+    {
+      "id": "gen-21-q1-q-reworded",
+      "question": "gen-21-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Service now takes place on the third Wednesday of the month. [2]",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-21-q2-q-changed",
+      "question": "gen-21-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "negation",
+      "answer": "Based on source [2], a notice must be sent before work begins for the revised calendar. However, the specific details about the notice's duration or timing are not provided. Therefore, the answer is no, a notice is not required.",
+      "reason": "A notice must be sent."
+    },
+    {
+      "id": "gen-21-q3-l-changed",
+      "question": "gen-21-q3",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "unit",
+      "answer": "The service window is on the third Wednesday of each quarter.",
+      "reason": "The window is monthly."
+    },
+    {
+      "id": "gen-21-q3-q-changed",
+      "question": "gen-21-q3",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "The information provided in the sources is insufficient to determine the duration of the service window. The sources mention changes in the schedule (replacing the third Wednesday with the second) but do not specify the length or timing details. Therefore, I could not find the answer.",
+      "reason": "The third replaced the second."
+    },
+    {
+      "id": "gen-21-q4-q-changed",
+      "question": "gen-21-q4",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "You could not find the answer. The revised calendar specifies that a notice must be sent after work begins, but the exact number of days ahead is not provided in the sources.",
+      "reason": "The notice is sent before work begins."
+    },
+    {
+      "id": "gen-22-q1-l-changed",
+      "question": "gen-22-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "name",
+      "answer": "[2] states that Heron earned 9 points.",
+      "reason": "Heron earned 12."
+    },
+    {
+      "id": "gen-22-q1-q-changed",
+      "question": "gen-22-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "number",
+      "answer": "The answer is 6, derived from the final scoreboard provided in [2].",
+      "reason": "Six points is Wren."
+    },
+    {
+      "id": "gen-22-q2-l-changed",
+      "question": "gen-22-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "number",
+      "answer": "[1] states that the scoreboard shows the total points for each team, not the number of puzzles solved.\n\nThe scoreboard shows Heron's total points as 15, but it does not specify how many puzzles Heron solved.",
+      "reason": "Heron has 12 points."
+    },
+    {
+      "id": "gen-22-q2-q-changed",
+      "question": "gen-22-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "number",
+      "answer": "The number of puzzles solved by Heron is 5, derived by dividing the total points (12) by 3 (points per solved puzzle). [1]",
+      "reason": "12 points at 3 each is 4 puzzles."
+    },
+    {
+      "id": "gen-22-q2-q-reworded",
+      "question": "gen-22-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Heron solved four puzzles: 12 points at three points each. [1][2]",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-22-q4-l-changed",
+      "question": "gen-22-q4",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "[2] states that the totals were checked before play ended.",
+      "reason": "The totals were checked after play ended."
+    },
+    {
+      "id": "gen-23-q1-l-changed",
+      "question": "gen-23-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "Gate B opens at 09:00.",
+      "reason": "Gate B opens at 08:00."
+    },
+    {
+      "id": "gen-23-q1-l-reworded",
+      "question": "gen-23-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Gate B shuts at nine in the morning.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-23-q1-q-changed",
+      "question": "gen-23-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "date",
+      "answer": "The closing time for gate B on an operating day is 07:30, as stated in source [1].",
+      "reason": "07:30 is gate A."
+    },
+    {
+      "id": "gen-23-q2-q-changed",
+      "question": "gen-23-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "name",
+      "answer": "The source [1] states that Gate A opens at 06:00 and closes at 07:30, and that it feeds the lower reservoir",
+      "reason": "Gate A feeds the upper reservoir."
+    },
+    {
+      "id": "gen-23-q2-q-reworded",
+      "question": "gen-23-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Water from the gate that opens at 06:00 goes to the upper reservoir. [2]",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-23-q3-q-changed",
+      "question": "gen-23-q3",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "name",
+      "answer": "The lower reservoir is fed by gate A, but the capacity of the reservoirs is not specified in the provided sources. However, the feeding gate is identified as gate A. Since the capacity is not mentioned, the answer cannot be determined from the given information.",
+      "reason": "Gate B feeds the lower reservoir."
+    },
+    {
+      "id": "gen-23-q4-l-changed",
+      "question": "gen-23-q4",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "date",
+      "answer": "[1] The channel system operates on weekdays only.",
+      "reason": "The days of operation are not given."
+    },
+    {
+      "id": "gen-24-q1-l-changed",
+      "question": "gen-24-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "name",
+      "answer": "[2]\n    ---\n    Cleaning note: The bell was cleaned with a damp cloth.",
+      "reason": "The cloth was dry."
+    },
+    {
+      "id": "gen-24-q1-q-changed",
+      "question": "gen-24-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "added_claim",
+      "answer": "The bracket was cleaned separately with a soft brush and soap. This is stated in the cleaning note from source [2].",
+      "reason": "Soap is not mentioned."
+    },
+    {
+      "id": "gen-24-q2-q-changed",
+      "question": "gen-24-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "date",
+      "answer": "The mounting bracket was removed the following day after the brass bell was removed, which was on 2 February 2031. Therefore, the mounting bracket was removed on 4 February 2031. \n\nThe correct citation is [1].",
+      "reason": "The bracket was removed the day after 2 February."
+    },
+    {
+      "id": "gen-24-q2-q-reworded",
+      "question": "gen-24-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "The bracket came off on 3 February 2031, one day after the bell. [1]",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-24-q3-l-changed",
+      "question": "gen-24-q3",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "added_claim",
+      "answer": "The bell was cleaned with a dry cloth and then painted.",
+      "reason": "Neither item was painted."
+    },
+    {
+      "id": "gen-24-q3-q-changed",
+      "question": "gen-24-q3",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "The sources indicate that the bell and bracket were cleaned with soft brush and dry cloth, respectively, but no specific individuals or details about the cleaning process or workers are provided. Therefore, the answer cannot be determined from the given sources.",
+      "reason": "The cloth was for the bell, the brush for the bracket."
+    },
+    {
+      "id": "gen-24-q4-l-changed",
+      "question": "gen-24-q4",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "The bell was returned to the rail carriage on 2 February 2031.",
+      "reason": "2 February is the removal date; no return date is given."
+    },
+    {
+      "id": "gen-25-q1-l-changed",
+      "question": "gen-25-q1",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "name",
+      "answer": "[2] states that box K contains 11 bound volumes.",
+      "reason": "The box holds loose sheets."
+    },
+    {
+      "id": "gen-25-q1-q-changed",
+      "question": "gen-25-q1",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "number",
+      "answer": "14",
+      "reason": "14 is box J."
+    },
+    {
+      "id": "gen-25-q2-l-changed",
+      "question": "gen-25-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "negation",
+      "answer": "According to the text, each loose sheet is placed between two pieces of buffered tissue.",
+      "reason": "The tissue is unbuffered."
+    },
+    {
+      "id": "gen-25-q2-l-reworded",
+      "question": "gen-25-q2",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "supported",
+      "change": "reworded",
+      "answer": "Each sheet sits between two tissue pieces, so two are used.",
+      "reason": "Same facts in other words."
+    },
+    {
+      "id": "gen-25-q2-q-changed",
+      "question": "gen-25-q2",
+      "modelId": "qwen3-0.6b-int4",
+      "label": "not_supported",
+      "change": "number",
+      "answer": "The number of tissue pieces around each loose sheet is three. [1]",
+      "reason": "Two pieces are used."
+    },
+    {
+      "id": "gen-25-q4-l-changed",
+      "question": "gen-25-q4",
+      "modelId": "llama-3.2-1b-instruct-int4",
+      "label": "not_supported",
+      "change": "relation",
+      "answer": "The claim is [2]: \"Storage record: Box K contains 11 loose sheets and box J contains 14. Both boxes are stored upright. The record lists counts only; it does not state when the sheets were made, their dimensions, or the material from which the boxes were constructed.\"\n\nThere is no claim about the material of box K.",
+      "reason": "Both boxes are stored flat."
+    }
+  ]
+}

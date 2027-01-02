@@ -23,6 +23,7 @@ Each numbered plan is independently reviewable. Numbers identify documents, incl
 | Conditional | [09 · Smaller embedding widths](09-embedding-widths.md) | 10 | Require reference outputs, 05 quality results and 02B for migrations. |
 | Conditional | [10 · OS-managed transfers](10-background-transfers.md) | 9 | Start after 01. Ship each platform only after device tests. |
 | Conditional | [11 · Conversation cache](11-conversation-cache.md) | 7 | Measure first. Keep one cache unless the measured gain justifies native memory. |
+| Measured | [13 · RAG prompt wording](13-rag-prompt-wording.md) | New | Another wording was measured and failed its rule. The default stays. |
 
 ## How to use the plans
 
