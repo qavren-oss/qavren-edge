@@ -32,6 +32,7 @@
        Qavren.Edge.Ingestion.Tests embeds the whole corpus: this project must never reference a
        test project, and a path walked up from the output directory breaks under ArtifactsPath. -->
   <ItemGroup>
+    <EmbeddedResource Include="fixtures\released-1.1.0.db" LogicalName="fixtures/released-1.1.0.db" />
     <EmbeddedResource Include="..\..\..\ingestion\tests\fixtures\corpus\text\three-paragraphs.txt" LogicalName="fixtures/corpus/text/three-paragraphs.txt" />
     <EmbeddedResource Include="..\..\..\ingestion\tests\fixtures\corpus\text\unicode.txt" LogicalName="fixtures/corpus/text/unicode.txt" />
     <EmbeddedResource Include="..\..\..\ingestion\tests\fixtures\corpus\markdown\headings.md" LogicalName="fixtures/corpus/markdown/headings.md" />

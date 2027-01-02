@@ -40,8 +40,8 @@
        error) because this package's only dependency, Microsoft.Extensions.DataIngestion.
        Abstractions 10.10.0-preview.1.26459.2, is itself a prerelease and nuget.org has no stable
        version of it (checked 2026-09-23) - a stable release must not depend on a prerelease.
-       Rule: a stable suite tag X.Y.Z packs this project as X.Y.Z-preview instead (consumers ask
-       for it with the dotnet CLI's prerelease flag); a prerelease suite tag (MinVerPreRelease already set, e.g.
+       Rule: a stable suite tag X.Y.Z packs this project as X.Y.Z-preview instead (consumers name
+       that exact version); a prerelease suite tag (MinVerPreRelease already set, e.g.
        X.Y.Z-rc.1) passes through untouched, since NU5104 only fires between a stable package and
        a prerelease dependency. Removal trigger: MEDI Abstractions ships a stable version - delete
        this target and flip EnablePackageValidation back to true above (see that comment). The

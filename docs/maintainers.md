@@ -72,6 +72,13 @@ serial CI runs (seven hours on 2026-11-11).
   hosted macOS runner only for a change under `foundation/native/` or to
   `native.yml`. Hosted macOS runners can be unavailable for 15 minutes, which
   cancels the job and drops the pull request.
+- A maintainer's own pull request (author listed in the `test` matrix of
+  `ci.yml`, branch inside this repo) does not run `test (macos-15)`. The
+  maintainer's Mac runs the same steps and posts the commit status
+  `macos (mini)`. That status is not a required check, so look at it before
+  you queue: no status means no macOS test until the push to `main`. The Mac
+  polls from outside. This repo has no self-hosted runner and must not get one,
+  because it is public. Forks and Dependabot keep the hosted job.
 - Repository admins can bypass the queue (`gh pr merge <n> --squash --admin`).
   That is for a jammed queue, not for skipping a red lane.
 - The ruleset is not applied from the file automatically. After editing
@@ -141,7 +148,9 @@ depending on a prerelease one — see "DataIngestion stays prerelease" below.
 6. Confirm the stable release: packages, symbol packages, native archives,
    SBOM and `SHA256SUMS.txt` all present, GitHub release not marked
    prerelease. Unlist the `1.0.0-rc.1` packages only if the rehearsal turned
-   up something wrong with them; leaving them listed is fine.
+   up something wrong with them; leaving them listed is fine. Give the exact
+   `Qavren.Edge.Ingestion.DataIngestion` version in the release notes, because
+   `--prerelease` picks `1.0.0-rc.1` over `1.0.0-preview`.
 
 A published version cannot be replaced, only unlisted — this applies to the
 rc packages too if step 6 finds a reason to pull them, and applies without

@@ -144,8 +144,8 @@ internal sealed class ConversationCache : IDisposable
     /// <param name="session">The session over that lease.</param>
     /// <param name="generator">The generator holding the KV cache.</param>
     /// <param name="cachedText">
-    /// The exact character sequence the generator has consumed and produced: the rendered prompt of
-    /// the previous turn plus the decoded text it generated.
+    /// What a follow-up's prompt has to start with: the rendered prompt of the previous turn plus the
+    /// answer it generated. The generator itself also holds that turn's thinking.
     /// </param>
     /// <param name="maxLength">The <c>max_length</c> the generator was built with.</param>
     public sealed class Entry(
@@ -168,7 +168,7 @@ internal sealed class ConversationCache : IDisposable
         /// <summary>The generator holding the KV cache.</summary>
         public IChatGenerator Generator { get; } = generator;
 
-        /// <summary>What the generator has consumed and produced, character for character.</summary>
+        /// <summary>What a follow-up's prompt has to start with to reuse the generator.</summary>
         public string CachedText { get; } = cachedText;
 
         /// <summary>The <c>max_length</c> the generator was built with.</summary>

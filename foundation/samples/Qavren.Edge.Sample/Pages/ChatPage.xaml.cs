@@ -205,10 +205,8 @@ public partial class ChatPage : ContentPage
                 ? "finished (no turn status was published)"
                 : FormatStatus(status);
 
-            if (text.Length > 0)
-            {
-                _history.Add(new ChatMessage(ChatRole.Assistant, text.ToString()));
-            }
+            // Also when it is empty (a reply can end while still thinking): the roles have to alternate.
+            _history.Add(new ChatMessage(ChatRole.Assistant, text.ToString()));
         }
         catch (OperationCanceledException)
         {

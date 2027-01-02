@@ -3,17 +3,18 @@
 ## Question and recommendation
 
 Can a small local model tell whether an answer is supported by its passages?
-**Measure more first.** The INT8 results meet the fixed bar, but the sample is small
-and artificial. Before building an interface, test answers written by a real
-on-device model against the passages it was shown.
+**No, do not build it with this model.** It met the bar on short, hand-written examples
+(first measurement, 2026-12-31) and failed on answers written by our own on-device chat
+presets (second measurement, 2027-01-01): it recognized 17% of the correct answers,
+where the bar asks for 80%.
 
 ## Candidate
 
 We measured [`cross-encoder/nli-deberta-v3-xsmall`](https://huggingface.co/cross-encoder/nli-deberta-v3-xsmall)
 at commit `a150876415327c80daeff35ca6f68f5ed8cf5c24`. Its model card declares
 Apache-2.0. The base model is MIT. SNLI is CC-BY-SA 4.0; parts of MultiNLI are
-CC-BY-SA 3.0. Whether an app may redistribute the weights remains an open licensing
-question; the card does not settle it. This measurement distributed no model.
+CC-BY-SA 3.0. The card does not settle whether an app may redistribute the weights.
+The project owner accepted that on 2027-01-01. This measurement distributed no model.
 
 The inspected [`-c` alternative](https://huggingface.co/MoritzLaurer/deberta-v3-base-zeroshot-v2.0-c)
 also uses MultiNLI and is a binary classifier, not the requested three-way NLI.
@@ -31,7 +32,53 @@ Git blob, not LFS; its pinned Git object ID and recorded SHA-256 were verified.
 INT8 and the tokenizer fit the size goal; FP32 is a comparison, not a shipping file.
 The test used Python 3.14.8 and ONNX Runtime 1.30.0.
 
-## Method and fixed bar
+## Second measurement: real answers, 2027-01-01
+
+[The fixture](../../../../chat/tests/fixtures/answer-verification-generated.json) has 25
+new scenarios of two passages (median 89 words together) with four questions each,
+answered by both chat presets through the RAG pipeline: 200 answers.
+
+| What the preset returned | Qwen3 0.6B | Llama 3.2 1B |
+|---|---:|---:|
+| States a fact, all of it supported | 61 | 58 |
+| States a fact, not fully supported | 4 | 7 |
+| Only says it cannot answer | 23 | 12 |
+| Only a citation marker such as `[1]` | 1 | 23 |
+| No visible answer after the thinking text | 11 | 0 |
+
+Labels judge the visible answer, after `</think>`. Two labelers from different vendors
+worked blind and agreed on 163 of 165 answers. The other two were settled from the
+passages before the verifier ran. Model, rule and threshold stayed as chosen on the
+first dev set, and the scoring rules were written down before any label was seen.
+
+| Answers that state a fact | False support, 95% Wilson CI | Supported recall, 95% Wilson CI |
+|---|---:|---:|
+| All | 3/11; 27.3% (9.7-56.6%) | 20/119; 16.8% (11.2-24.5%) |
+| Llama 3.2 1B | 2/7 | 16/58; 27.6% (17.8-40.2%) |
+| Qwen3 0.6B | 1/4 | 4/61; 6.6% (2.6-15.7%) |
+
+It also called 5 of 35 refusals supported. Median time was 0.039 s per answer.
+
+**Why it fails.** The evidence is longer. In the first set an answer had a median of 15.5
+words of evidence. "The afternoon program begins at 14:20" scores 0.99 against the one
+sentence that says so, 0.89 against its passage, and 0.003 against both passages joined.
+
+Shorter evidence helps, but not enough. This was tried afterwards on the same answers,
+so it describes them and does not prove a setting:
+
+| Evidence per claim | False support | Supported recall |
+|---|---:|---:|
+| Joined passages (the measured rule) | 3/11 | 20/119; 16.8% |
+| Best of joined and single passages | 4/11 | 43/119; 36.1% |
+| Best of those and single sentences | 5/11 | 72/119; 60.5% |
+
+**What this means.** Given the right passages, 119 of the 130 answers that state a fact
+were fully supported. A verifier would flag many good answers to find a few bad ones.
+Empty answers and bare markers were more common (35 of 200), and plain code finds those.
+With only 11 unsupported answers, the false-support rate is a rough number. Retrieval was
+not part of this: every question got its two passages.
+
+## First measurement: method and fixed bar
 
 [The fixture](../../../../chat/tests/fixtures/answer-verification.json) has 160
 repo-authored pairs: 80 dev and 80 held-out, with 20 per label in each split.
@@ -59,7 +106,7 @@ scenario and word-overlap reporting was added afterwards, without rerunning infe
 The fixed bar: at most 5% false support, at least 80% supported recall, and at most
 one second for three sentences against three passages with four threads.
 
-## Results
+## First measurement: results
 
 | Method | False support / not-supported, 95% Wilson CI | Supported recall, 95% Wilson CI |
 |---|---:|---:|
@@ -127,5 +174,5 @@ The INT8 file measured is the publisher's build for x64 processors with AVX2. Ph
 would need its ARM64 build, a different file whose scores can differ, so measure that one
 before choosing a threshold.
 
-Not measured: phones, other languages, real user answers, tokenizer compatibility
+Not measured: phones, other languages, questions from real users, tokenizer compatibility
 with this model in .NET, or the effect of different processors and runtime versions.

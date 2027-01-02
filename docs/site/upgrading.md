@@ -13,10 +13,10 @@ Keep every installed `Qavren.Edge.*` package on the same release version. Mixing
 
 ### The `DataIngestion` prerelease exception
 
-`Qavren.Edge.Ingestion.DataIngestion` depends on `Microsoft.Extensions.DataIngestion.Abstractions`, which ships only as a prerelease package. NuGet rule `NU5104` forbids a stable package from depending on a prerelease dependency, so on every stable suite release `X.Y.Z`, `Qavren.Edge.Ingestion.DataIngestion` is published as `X.Y.Z-preview` (and on a prerelease tag `X.Y.Z-rc.1`, as `X.Y.Z-rc.1`). Always pass `--prerelease` when adding or updating that package:
+`Qavren.Edge.Ingestion.DataIngestion` depends on `Microsoft.Extensions.DataIngestion.Abstractions`, which ships only as a prerelease package. NuGet rule `NU5104` forbids a stable package from depending on a prerelease dependency, so on every stable suite release `X.Y.Z`, `Qavren.Edge.Ingestion.DataIngestion` is published as `X.Y.Z-preview` (and on a prerelease tag `X.Y.Z-rc.1`, as `X.Y.Z-rc.1`). Name that exact version when adding or updating the package, with the `X.Y.Z` of your other `Qavren.Edge.*` packages. Do not use `--prerelease`: it installs the older `X.Y.Z-rc.1`, because NuGet sorts `rc` after `preview`.
 
 ```powershell
-dotnet add package Qavren.Edge.Ingestion.DataIngestion --prerelease
+dotnet add package Qavren.Edge.Ingestion.DataIngestion --version X.Y.Z-preview
 ```
 
 ### Transitive dependency pins
@@ -42,6 +42,10 @@ Pure-managed packages (`Core`, `Sqlite`, `VectorData`, `Ingestion`, `Ingestion.P
 `UseSqliteNative()` and `UseSqliteNativeCipher()` cannot coexist in one application (`MultipleNativeProvidersRegistered`, `1003`). Switching an existing deployment from plaintext SQLite to SQLCipher requires creating a fresh encrypted database and migrating or re-ingesting records; opening an existing plaintext database file with a SQLCipher key fails with `DatabaseKeyRejected` (`4001`).
 
 ## Behavioral changes
+
+### Chat reasoning
+
+The `<think>` block a model such as Qwen3 opens its reply with is no longer part of `ChatResponse.Text` or `update.Text`. It arrives as `TextReasoningContent` in `Contents`. Remove any code that cuts the block out of the text, and read `Contents` if the app shows the thinking. A reply that runs out of tokens while still thinking has an empty `Text`.
 
 ### iOS and Mac Catalyst startup and diagnostics
 

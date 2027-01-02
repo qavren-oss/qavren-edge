@@ -30,7 +30,7 @@ public class NativeSmokeTests
         var info = await services.GetRequiredService<IEdgeDatabase>()
             .GetInfoAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal("3.53.4", info.SqliteVersion);
+        Assert.Equal("3.55.0", info.SqliteVersion);
         Assert.Equal("v0.1.9", info.VecVersion);
     }
 

@@ -2,6 +2,12 @@
 
 Phase 4 feasibility review · [Plan 10](10-background-transfers.md) section 1. Foreground measurements complete on the Pixel and Mac mini simulator. OS adapters and Plan 11 expansion stay deferred. Review follow-up on [Plan 03](03-scoped-retrieval.md) covers identifier isolation.
 
+## Answer verifier on real answers · 2027-01-01
+
+- [Record](04-verifier-measurement.md#second-measurement-real-answers-2027-01-01). The same model and settings on 200 answers from the two chat presets: 20 of 119 correct answers recognized (17%, bar 80%) and 3 of 11 unsupported ones accepted. The verifier is not built.
+- Cause: the evidence was about 89 words instead of 16. Checking sentence by sentence reaches 61% and accepts 5 of 11.
+- The answers showed two other problems. Qwen's thinking text comes back as part of the answer, and 11 of its 100 answers had nothing after it. 23 of Llama's 100 answers were only a citation marker.
+
 ## Sleep deadline · 2026-12-31
 
 [#128](https://github.com/qavren-oss/qavren-edge/pull/128). Closes the last open item of the [second review](#second-review--2026-12-30).
@@ -14,7 +20,7 @@ Phase 4 feasibility review · [Plan 10](10-background-transfers.md) section 1. F
 ## Answer verifier measurement · 2026-12-31
 
 - [#127](https://github.com/qavren-oss/qavren-edge/pull/127), [record](04-verifier-measurement.md). On 80 held-out examples the 87 MB INT8 model accepted 2 of 60 unsupported answers and 18 of 20 supported ones, at a median of 0.132 s on Windows x64. That meets the bar set before the run.
-- Nothing is built into the library. The set is small and probably easy, the ARM64 model file was not measured, and whether an app may ship a model trained on CC-BY-SA data is the owner's decision. The next step is the same measurement on answers from an on-device chat model.
+- Nothing is built into the library. The set is small and probably easy, the ARM64 model file was not measured, and whether an app may ship a model trained on CC-BY-SA data is the owner's decision. The next step is the same measurement on answers from an on-device chat model (done, see above).
 
 ## Tokenizer reference parity · 2026-12-30
 

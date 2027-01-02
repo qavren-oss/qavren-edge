@@ -64,6 +64,13 @@ await foreach (var update in chat.GetStreamingResponseAsync("summarise my week")
     Console.Write(update.Text);
 ```
 
+A thinking model such as Qwen3 opens its reply with a `<think>` block. That
+part arrives as `TextReasoningContent` in `Contents`; `Text` holds only the
+answer. If the reply runs out of tokens while still thinking, `Text` is empty.
+Pass the response messages back as they are for a follow-up. The thinking is not
+part of the new prompt, and the conversation cache still matches unless the
+reply had no answer.
+
 Chat with retrieval, over SP2's store:
 
 ```csharp

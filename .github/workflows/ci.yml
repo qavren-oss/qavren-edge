@@ -44,7 +44,9 @@ jobs:
       matrix:
         # No macOS on the merge queue: the pull request already ran it, and the push to main runs it
         # again on the merged result. A hosted macOS runner that never arrives drops the pull request.
-        os: ${{ fromJSON(github.event_name == 'merge_group' && '["windows-2025", "ubuntu-24.04"]' || '["windows-2025", "ubuntu-24.04", "macos-15"]') }}
+        # No macOS on a maintainer's own pull request either: the maintainer's Mac runs these steps and
+        # posts the status `macos (mini)` (docs/maintainers.md, Merging). Forks and Dependabot run it here.
+        os: ${{ fromJSON((github.event_name == 'merge_group' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'stevenfackley')) && '["windows-2025", "ubuntu-24.04"]' || '["windows-2025", "ubuntu-24.04", "macos-15"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -384,7 +386,7 @@ jobs:
 
       - name: Publish JUnit results
         if: always()
-        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
+        uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
         with:
           name: device tests (android)
           path: artifacts/junit/*.xml
@@ -458,7 +460,7 @@ jobs:
 
       - name: Publish JUnit results
         if: always()
-        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
+        uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
         with:
           name: device tests (ios)
           path: artifacts/junit/*.xml
@@ -523,7 +525,7 @@ jobs:
 
       - name: Publish JUnit results
         if: always()
-        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
+        uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
         with:
           name: device tests (maccatalyst)
           path: artifacts/junit/*.xml
@@ -575,7 +577,7 @@ jobs:
 
       - name: Publish JUnit results
         if: always()
-        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
+        uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
         with:
           name: device tests (windows)
           path: artifacts/junit/*.xml
