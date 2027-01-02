@@ -292,7 +292,7 @@ has one authoritative source in the tree:
 `docs.yml` on every PR and deployed to GitHub Pages on every push to `main`.
 Repository markdown is pulled in from where it lives and mirrored under
 `repo/`; the API reference is generated from the packages' XML documentation
-(`Qavren.Edge.Maui` as `net10.0-android` from `docs/site/docfx.maui.json`, run
+(`Qavren.Edge.Maui` and `Qavren.Edge.Ingestion.Ocr` as `net10.0-android` from `docs/site/docfx.maui.json`, run
 first and ungated because DocFX warns about its `net10.0`-only project reference;
 everything else as `net10.0` from `docs/site/docfx.json`). The gated build runs with
 `--warningsAsErrors`, so an unresolved link in any README that

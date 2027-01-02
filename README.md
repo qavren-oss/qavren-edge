@@ -58,6 +58,7 @@ dotnet add package Qavren.Edge.Ingestion          # ingestion core
 dotnet add package Qavren.Edge.Ingestion.Onnx     # real tokenizer + resource-aware throttle
 dotnet add package Qavren.Edge.Ingestion.Pdf      # PDF (PdfPig, Apache-2.0, opt-in)
 dotnet add package Qavren.Edge.Ingestion.OpenXml  # DOCX
+dotnet add package Qavren.Edge.Ingestion.Ocr      # photos and scanned PDFs, OS recognizers
 dotnet add package Qavren.Edge.Ingestion.Rag      # scoped chunk retrieval
 dotnet add package Qavren.Edge.Chat.Onnx          # local chat over ONNX Runtime GenAI
 dotnet add package Qavren.Edge.Rag                # retrieval-augmented generation recipe
@@ -199,6 +200,7 @@ crosses sideways.
 | `Qavren.Edge.Ingestion` | `net10.0` | `AddIngestion()`: document model, text and Markdown extractors, three chunkers, token budget, content hashing, incremental diff, runner | `Markdig` 1.6.0, `System.IO.Hashing`, `Microsoft.ML.Tokenizers` 2.0.1 |
 | `Qavren.Edge.Ingestion.Pdf` | `net10.0` | `AddPdfExtractor()`; page-at-a-time, stream-only | `PdfPig` 0.1.16 (**Apache-2.0**, which is why this is opt-in) |
 | `Qavren.Edge.Ingestion.OpenXml` | `net10.0` | `AddDocxExtractor()` | `DocumentFormat.OpenXml` 3.5.1 (MIT; separate for size) |
+| `Qavren.Edge.Ingestion.Ocr` | `net10.0-android`, `-ios`, `-maccatalyst`, `-windows10.0.19041.0` | `AddPlatformOcr()`: Apple Vision and Windows OCR, and PDF page rendering on all four. Android apps supply the recognizer | none |
 | `Qavren.Edge.Ingestion.Onnx` | `net10.0` | `AddOnnxIngestion()`: the embedding preset's tokenizer as the chunk tokenizer, a throttle over the resource monitor | none new |
 | `Qavren.Edge.Ingestion.Rag` | `net10.0` | Scoped retrieval and citations for ingested chunks | `Qavren.Edge.Ingestion`, `Qavren.Edge.Rag` |
 | `Qavren.Edge.Ingestion.DataIngestion` | `net10.0` | The `Microsoft.Extensions.DataIngestion` shim, both directions. Prerelease only | `Microsoft.Extensions.DataIngestion.Abstractions` 10.10.0-preview |

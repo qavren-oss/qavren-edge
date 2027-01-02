@@ -20,6 +20,24 @@ public static class IngestionMediaTypes
     /// <summary>Word Open XML: <c>.docx</c>.</summary>
     public const string Docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
+    /// <summary>PNG raster image: <c>.png</c>.</summary>
+    public const string Png = "image/png";
+
+    /// <summary>JPEG raster image: <c>.jpg</c>, <c>.jpeg</c>.</summary>
+    public const string Jpeg = "image/jpeg";
+
+    /// <summary>WebP raster image: <c>.webp</c>.</summary>
+    public const string Webp = "image/webp";
+
+    /// <summary>HEIC raster image: <c>.heic</c>.</summary>
+    public const string Heic = "image/heic";
+
+    /// <summary>HEIF raster image: <c>.heif</c>.</summary>
+    public const string Heif = "image/heif";
+
+    /// <summary>TIFF raster image: <c>.tif</c>, <c>.tiff</c>.</summary>
+    public const string Tiff = "image/tiff";
+
     /// <summary>
     /// The value handed back for anything unmapped.
     /// </summary>
@@ -35,6 +53,14 @@ public static class IngestionMediaTypes
         [".markdown"] = Markdown,
         [".pdf"] = Pdf,
         [".docx"] = Docx,
+        [".png"] = Png,
+        [".jpg"] = Jpeg,
+        [".jpeg"] = Jpeg,
+        [".webp"] = Webp,
+        [".heic"] = Heic,
+        [".heif"] = Heif,
+        [".tif"] = Tiff,
+        [".tiff"] = Tiff,
     };
 
     /// <summary>

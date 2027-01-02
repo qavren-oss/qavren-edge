@@ -43,4 +43,16 @@ public sealed class PdfExtractorOptions
 
     /// <summary>PdfPig's recursion guard for nested resources and forms. 50.</summary>
     public int MaxStackDepth { get; set; } = 50;
+
+    /// <summary>
+    /// Controls whether pages with an empty text layer (<c>page.Letters.Count == 0</c>) are passed
+    /// through a registered <see cref="IOcrTextRecognizer"/>. Defaults to <see cref="PdfOcrMode.Disabled"/>.
+    /// </summary>
+    public PdfOcrMode OcrMode { get; set; } = PdfOcrMode.Disabled;
+
+    /// <summary>
+    /// Maximum width or height in pixels requested from an <see cref="IPdfPageRasterizer"/> when a
+    /// scanned page carries no directly extractable embedded PNG/JPEG image. Defaults to 2048.
+    /// </summary>
+    public int MaxOcrPixelDimension { get; set; } = 2048;
 }

@@ -38,6 +38,7 @@
   <Folder Name="/ingestion/src/">
     <Project Path="ingestion/src/Qavren.Edge.Ingestion/Qavren.Edge.Ingestion.csproj" />
     <Project Path="ingestion/src/Qavren.Edge.Ingestion.Pdf/Qavren.Edge.Ingestion.Pdf.csproj" />
+    <Project Path="ingestion/src/Qavren.Edge.Ingestion.Ocr/Qavren.Edge.Ingestion.Ocr.csproj" />
     <Project Path="ingestion/src/Qavren.Edge.Ingestion.OpenXml/Qavren.Edge.Ingestion.OpenXml.csproj" />
     <Project Path="ingestion/src/Qavren.Edge.Ingestion.Onnx/Qavren.Edge.Ingestion.Onnx.csproj" />
     <Project Path="ingestion/src/Qavren.Edge.Ingestion.DataIngestion/Qavren.Edge.Ingestion.DataIngestion.csproj" />

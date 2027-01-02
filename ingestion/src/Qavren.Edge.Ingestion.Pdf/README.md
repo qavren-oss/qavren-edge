@@ -35,6 +35,9 @@ to `AddIngestion`. A consumer who constructs `new PdfTextExtractor(options)` and
 - A page with no letters and at least one image has no text layer. A document with no text-layer
   page at all comes back with `HasTextLayer = false`; the pipeline records it `NoTextLayer` with its
   content hash stored, so it is not re-parsed on every run. That is an outcome, not an error.
+- `PdfExtractorOptions.OcrMode = PdfOcrMode.ScannedPages` reads pages without letters through a
+  registered `IOcrTextRecognizer` (off by default). See
+  [`Qavren.Edge.Ingestion.Ocr`](../Qavren.Edge.Ingestion.Ocr/README.md).
 - Encrypted documents are tried against `PdfExtractorOptions.Passwords` (after the empty user
   password) and fail with `DocumentEncrypted` (6103) when none opens them. A malformed document is
   `DocumentMalformed` (6104) with PdfPig's exception preserved as the inner exception. One bad PDF

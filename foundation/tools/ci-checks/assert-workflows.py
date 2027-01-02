@@ -255,7 +255,7 @@ for token in ("uses: NuGet/login@", "steps.login.outputs.NUGET_API_KEY"):
 if "secrets.NUGET_API_KEY" in rel_text:
     problems.append("release.yml still reads secrets.NUGET_API_KEY; publishing is OIDC trusted publishing")
 for token in ("'release-dry-run'", "'release-assets'", "prerelease: ${{ contains(github.ref_name, '-') }}",
-              "assert-packages.ps1", "expected 18 .nupkg"):
+              "assert-packages.ps1", "expected 19 .nupkg"):
     if token not in rel_text:
         problems.append("release.yml missing " + token)
 
